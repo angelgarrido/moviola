@@ -50,6 +50,12 @@ interface Movie extends Card {
 	saga?: { id: number; name: string } | null
 }
 
+/** The film's title in its own language, when TMDB gives one and it is not the title already shown */
+function originalTitle(movie: Movie): string | undefined {
+	const original = movie.original?.trim()
+	return original && norm(original) !== norm(movie.title) ? original : undefined
+}
+
 /** Lo que la pantalla sabe del turno y nadie más debe ver hasta el final */
 interface Turn {
 	movie: Movie
@@ -667,7 +673,7 @@ export class Game {
 	private uncover() {
 		const s = this.snap
 		const { movie } = this.current!
-		s.guess!.answer = { title: movie.title, saga: movie.saga?.name }
+		s.guess!.answer = { title: movie.title, original: originalTitle(movie), saga: movie.saga?.name }
 		this.fx('uncover', s.actor, movie.title) // the title is public from here on
 		this.emit()
 	}
@@ -924,7 +930,7 @@ export class Game {
 		s.kind = 'turn'
 		s.clue = undefined
 		s.frame = { path: main, zoomed: false, pos, n: ++this.frameId }
-		s.reveal = { title: movie.title, year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length }
+		s.reveal = { title: movie.title, original: originalTitle(movie), year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length }
 		this.emit()
 	}
 
