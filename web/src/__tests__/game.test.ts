@@ -415,6 +415,70 @@ describe('pista y fin de partida', () => {
 	})
 })
 
+describe('ending the game from a controller', () => {
+	/** A one-round game played to its end */
+	const finishedGame = async () => {
+		const played = await newGame({ steal: false, rebound: false, lineRebound: false, rounds: 1 })
+		const { game, s } = played
+		for (const team of [0, 1]) {
+			await game.command(team, { a: 'giveup' })
+			await game.command(team, { a: 'slot', i: 0 })
+			await game.command(team, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		expect(s.phase).toBe('end')
+		return played
+	}
+
+	it.each([0, 1])('team %i\'s controller starts another game with the same teams and settings', async (team) => {
+		const { game, s } = await finishedGame()
+		const names = s.teams.map((t) => t.name)
+		s.teams[0].score = 7
+		await game.command(team, { a: 'again' })
+		expect(s.phase).toBe('guess')
+		expect(s.turn).toBe(0)
+		expect(s.teams.map((t) => t.name)).toEqual(names)
+		expect(s.teams.map((t) => [t.score, t.timeline.length])).toEqual([[0, 1], [0, 1]])
+		expect(s.opts.rounds).toBe(1)
+	})
+
+	it('a controller sends everyone back to the lobby to change teams or settings', async () => {
+		const { game, s } = await finishedGame()
+		await game.command(1, { a: 'setup' })
+		expect(s.phase).toBe('lobby')
+		expect(s.reveal).toBeUndefined()
+		expect(s.teams).toHaveLength(2)
+	})
+
+	it.each(['again', 'setup'] as const)('«%s» does nothing while a game is being played', async (order) => {
+		const { game, s } = await newGame()
+		const before = [s.phase, s.turn, s.actor]
+		await game.command(0, { a: order })
+		await game.command(1, { a: order })
+		expect([s.phase, s.turn, s.actor]).toEqual(before)
+	})
+
+	it.each(['again', 'setup'] as const)('«%s» does nothing in the lobby', async (order) => {
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		await game.command(0, { a: order })
+		expect(game.snap.phase).toBe('lobby')
+	})
+
+	it('only game buttons work at the end: any other order is ignored', async () => {
+		const { game, s } = await finishedGame()
+		await game.command(0, { a: 'next' })
+		await game.command(0, { a: 'steal' })
+		await game.command(0, { a: 'rename', name: 'Otro' })
+		expect(s.phase).toBe('end')
+	})
+
+	it('a team that does not exist cannot restart the game', async () => {
+		const { game, s } = await finishedGame()
+		await game.command(7, { a: 'again' })
+		expect(s.phase).toBe('end')
+	})
+})
+
 describe('what the answer is worth right now', () => {
 	it('starts at 3, drops to 2 with the wider shot and 1 with the moviola', async () => {
 		const { game, s } = await newGame({ steal: false, zoom: true, clues: ['frame'] })

@@ -274,9 +274,13 @@ async function join(room: string) {
 			<p class="muted">Después podréis cambiar el nombre del equipo, o cambiar de equipo.</p></div></div>`
 	}
 
-	/** Back to the picker. A reload is the simplest way to drop the running screen and its listeners. */
-	function changeTeam() {
-		sessionStorage.removeItem(teamKey)
+	/**
+	 * Plays for another team, or goes back to the picker when none is given. A reload is the simplest
+	 * way to drop the running screen and its listeners; the stored team is what it comes back as.
+	 */
+	function changeTeam(team?: number) {
+		if (team === undefined) sessionStorage.removeItem(teamKey)
+		else sessionStorage.setItem(teamKey, String(team))
 		location.reload()
 	}
 
