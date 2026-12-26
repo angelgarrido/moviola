@@ -142,6 +142,59 @@ describe('rebote de película', () => {
 	})
 })
 
+describe('the saga point when the title is typed by a rebound team or a thief', () => {
+	/** A typed game advanced to a turn whose film is in the test saga (ids divisible by 4) */
+	const sagaTurn = async (options: Partial<Options>) => {
+		const played = await newGame({ lineRebound: false, rounds: 12, ...options })
+		const { game, s } = played
+		while (secret(game).id % 4 !== 0) {
+			await game.command(s.actor, { a: 'giveup' })
+			if (s.kind === 'rebound') await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'slot', i: slotFor(game, s.actor, false) })
+			await game.command(0, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		const scores = s.teams.map((team) => team.score)
+		const sibling = { a: 'guess' as const, id: secret(game).id === 4 ? 8 : 4, title: 'Otra de la saga' }
+		return { ...played, scores, sibling, owner: s.owner, rival: (s.owner + 1) % 2 }
+	}
+
+	it('a rebound team that types another film of the saga gets the saga point, not the penalty', async () => {
+		const { game, s, scores, sibling, owner, rival } = await sagaTurn({ steal: false })
+		await game.command(owner, { a: 'giveup' })
+		expect([s.actor, s.kind]).toEqual([rival, 'rebound'])
+		await game.command(rival, sibling)
+		expect(s.teams[rival].score).toBe(scores[rival] + POINTS.saga)
+		expect(s.teams[owner].score).toBe(scores[owner])
+		// Its one attempt is spent: the team in turn places, as after any rebound
+		expect([s.phase, s.actor, s.kind]).toEqual(['place', owner, 'turn'])
+	})
+
+	it('a thief that types another film of the saga gets the saga point, not the −3, and the turn goes back', async () => {
+		const { game, s, scores, sibling, owner, rival } = await sagaTurn({ rebound: false })
+		const steals = s.teams[rival].steals
+		await game.command(rival, { a: 'steal' })
+		await game.command(rival, sibling)
+		expect(s.teams[rival].score).toBe(scores[rival] + POINTS.saga)
+		expect(s.teams[rival].steals).toBe(steals - 1)
+		expect(s.teams[owner].score).toBe(scores[owner])
+		// The title is still hidden, so the team in turn carries on guessing
+		expect([s.phase, s.actor, s.kind]).toEqual(['guess', owner, 'turn'])
+		expect(JSON.stringify(s)).not.toContain(`"${secret(game).title}"`)
+	})
+
+	it.each([
+		['a rebound team', { steal: false }, POINTS.wrong],
+		['a thief', { rebound: false }, POINTS.stealPenalty],
+	] as const)('a film from another saga is still a plain miss for %s', async (_, options, penalty) => {
+		const { game, s, scores, owner, rival } = await sagaTurn(options)
+		if (penalty === POINTS.wrong) await game.command(owner, { a: 'giveup' })
+		else await game.command(rival, { a: 'steal' })
+		await game.command(rival, { a: 'guess', id: secret(game).id + 1, title: 'Otra cualquiera' })
+		expect(s.teams[rival].score).toBe(scores[rival] + penalty)
+	})
+})
+
 describe('rebote de línea', () => {
 	it('si el dueño coloca mal, el siguiente puede quedársela', async () => {
 		const { game, s } = await newGame({ steal: false })

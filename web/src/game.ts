@@ -443,18 +443,23 @@ export class Game {
 		const actor = s.teams[s.actor]
 		const revealed = !!s.guess!.answer
 		const answered = !!guess || judgedWrong
+		// A rebound team or a thief that types another film of the saga: the saga point and no penalty,
+		// the same as «Solo la saga» gives them in voice mode
+		if (guess && s.kind !== 'turn' && (await this.isSameSaga(guess.id))) {
+			if (this.current !== turn) return
+			this.award(actor, POINTS.saga)
+			this.log(`«${guess.title}» es de la misma saga: ${actor.name} se lleva +${POINTS.saga}.`, 'good')
+			if (s.kind === 'rebound') return this.toPlace(s.owner, 'turn')
+			return this.backToOwner(`${actor.name} acierta la saga. Sigue ${s.teams[s.owner].name}.`)
+		}
+		if (this.current !== turn) return
 		if (answered || s.kind === 'steal') this.fx('wrong', actor.id)
 
 		if (s.kind === 'steal') {
 			this.award(actor, POINTS.stealPenalty)
 			this.log(`Robo fallido de ${actor.name}: ${POINTS.stealPenalty}.`, 'bad')
 			if (revealed) return this.toPlace(s.owner, 'turn') // con el título a la vista ya nadie puede adivinar
-			this.setActor(s.owner, 'turn')
-			this.setGuess(`Robo fallido de ${actor.name}. Sigue ${s.teams[s.owner].name}.`, TRIES_PER_TURN - turn.tries)
-			this.endGuestClock(turn)
-			// The team in turn carries on against its clock, once the curtain is open
-			if (turn.clock?.ready && !turn.clock.held) this.startClock(turn, turn.clock)
-			return this.emit()
+			return this.backToOwner(`Robo fallido de ${actor.name}. Sigue ${s.teams[s.owner].name}.`)
 		}
 		if (s.kind === 'rebound') {
 			if (answered) this.award(actor, POINTS.wrong)
@@ -491,6 +496,18 @@ export class Game {
 		if (!s.opts.rebound || s.teams.length < 2 || revealed) return this.toPlace(s.owner, 'turn')
 		if (this.severalRivals()) return this.offerRebound('rebound', s.owner)
 		this.giveFilmRebound(this.nextTeam(s.owner))
+	}
+
+	/** After a steal that did not take the film, with the title still hidden: the team in turn carries on */
+	private backToOwner(msg: string) {
+		const s = this.snap
+		const turn = this.current!
+		this.setActor(s.owner, 'turn')
+		this.setGuess(msg, TRIES_PER_TURN - turn.tries)
+		this.endGuestClock(turn)
+		// The team in turn carries on against its clock, once the curtain is open
+		if (turn.clock?.ready && !turn.clock.held) this.startClock(turn, turn.clock)
+		this.emit()
 	}
 
 	// ── Rebounds ────────────────────────────────────────────────────────────────
