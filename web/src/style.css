@@ -473,3 +473,7 @@ button.stop { font-size: 26px; padding: 20px; animation: stopPulse .9s ease-in-o
 
 /* Home: which version is loaded and the button to fetch the latest */
 .version { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; font-size: 13px; }
+
+/* A button that has just appeared and does not take taps yet (see guard.ts) */
+button.arming { animation: arming var(--arming, 1500ms) linear both; cursor: wait; }
+@keyframes arming { from { opacity: .35; filter: saturate(.3); } 85% { opacity: .6; filter: saturate(.6); } to { opacity: 1; filter: none; } }
