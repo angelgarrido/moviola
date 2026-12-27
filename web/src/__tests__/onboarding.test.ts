@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHARACTERS } from '../characters'
-import { POINTS, defaultOptions } from '../game'
+import { defaultOptions, POINTS } from '../game'
 import { GUIDE_PAGES, guideKey, movePage, primaryLabel } from '../onboarding'
 
 describe('guide pages', () => {

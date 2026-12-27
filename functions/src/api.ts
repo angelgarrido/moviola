@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
 import { sameSecret, tmdbRequest } from './access.js'
-import { type Role, inviteFor, isRoomCode, isValidInvite, newRoomCode, signToken, verifyToken } from './token.js'
+import { inviteFor, isRoomCode, isValidInvite, newRoomCode, type Role, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
 const JOIN_ROLES: Role[] = ['pad', 'viewer']

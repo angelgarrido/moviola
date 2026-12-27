@@ -6,7 +6,7 @@ name: Deploy
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
       id-token: write # to ask AWS for short-lived credentials; no AWS keys are stored in GitHub
     env:
       STAGE: ${{ github.ref_type == 'tag' && 'prod' || 'dev' }}
-      SST_TELEMETRY_DISABLED: '1'
+      SST_TELEMETRY_DISABLED: "1"
     steps:
       - name: Checkout
         run: eval "$CHECKOUT"

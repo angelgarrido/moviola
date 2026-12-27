@@ -20,15 +20,18 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 	return {
 		async complete(request: LlmRequest): Promise<LlmResponse | null> {
 			try {
-				const message = await client.beta.messages.create({
-					model: request.model,
-					max_tokens: request.maxOutputTokens,
-					system: request.system,
-					messages: [{ role: 'user', content: request.user }],
-					output_config: { effort: request.effort, ...(request.schema ? { format: { type: 'json_schema', schema: request.schema } } : {}) },
-					betas: [FALLBACK_BETA],
-					fallbacks: 'default',
-				}, { timeout: request.timeoutMs })
+				const message = await client.beta.messages.create(
+					{
+						model: request.model,
+						max_tokens: request.maxOutputTokens,
+						system: request.system,
+						messages: [{ role: 'user', content: request.user }],
+						output_config: { effort: request.effort, ...(request.schema ? { format: { type: 'json_schema', schema: request.schema } } : {}) },
+						betas: [FALLBACK_BETA],
+						fallbacks: 'default',
+					},
+					{ timeout: request.timeoutMs },
+				)
 				// The whole chain declined: nothing to read
 				if (message.stop_reason === 'refusal') {
 					console.error(JSON.stringify({ llm: 'complete', refusal: message.stop_details?.category ?? null }))
@@ -61,13 +64,16 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 	/** One web search; `retry` allows one more try without the domains the API refused */
 	async function searchOnce(request: SearchRequest, retry: boolean): Promise<SearchHit[] | null> {
 		try {
-			const message = await client.messages.create({
-				model: request.model,
-				max_tokens: 4000,
-				output_config: { effort: 'low' },
-				tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: request.maxUses, allowed_domains: request.allowedDomains }],
-				messages: [{ role: 'user', content: `Search the web for: ${request.query}\nOnly search; there is no need to answer.` }],
-			}, { timeout: request.timeoutMs })
+			const message = await client.messages.create(
+				{
+					model: request.model,
+					max_tokens: 4000,
+					output_config: { effort: 'low' },
+					tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: request.maxUses, allowed_domains: request.allowedDomains }],
+					messages: [{ role: 'user', content: `Search the web for: ${request.query}\nOnly search; there is no need to answer.` }],
+				},
+				{ timeout: request.timeoutMs },
+			)
 			const hits: SearchHit[] = []
 			for (const block of message.content) {
 				// A failed search is an error object instead of a list: skip it

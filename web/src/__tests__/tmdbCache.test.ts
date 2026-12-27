@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PAGES, PAGE_TTL_MS, cachedDiscover } from '../tmdbCache'
+import { cachedDiscover, MAX_PAGES, PAGE_TTL_MS } from '../tmdbCache'
 import type { Tmdb } from '../types'
 
 /** In-memory stand-in for localStorage */
@@ -19,7 +19,8 @@ function countingTmdb() {
 		calls.push(`${path}?page=${params.page}`)
 		const page = Number(params.page ?? 1)
 		return {
-			total_pages: 9, total_results: 180,
+			total_pages: 9,
+			total_results: 180,
 			results: [{ id: page, title: `T${page}`, original_title: `O${page}`, release_date: '2001-02-03', poster_path: '/p.jpg', backdrop_path: '/b.jpg', overview: 'long text the game never uses' }],
 		}
 	}
@@ -85,7 +86,15 @@ describe('TMDB page cache', () => {
 
 	it.each([
 		['no storage at all', null],
-		['storage that refuses to save', { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError') } }],
+		[
+			'storage that refuses to save',
+			{
+				getItem: () => null,
+				setItem: () => {
+					throw new Error('QuotaExceededError')
+				},
+			},
+		],
 		['storage holding garbage', { getItem: () => '{not json', setItem: () => {} }],
 	])('still answers with %s', async (_, storage) => {
 		const { tmdb, calls } = countingTmdb()

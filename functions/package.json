@@ -1,16 +1,16 @@
 {
-  "name": "@moviola/functions",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@anthropic-ai/sdk": "1.20.0",
-    "@aws-sdk/client-dynamodb": "3.1189.0",
-    "@aws-sdk/client-sqs": "3.1189.0",
-    "@aws-sdk/lib-dynamodb": "3.1189.0",
-    "sst": "4.17.1"
-  },
-  "devDependencies": {
-    "@types/aws-lambda": "^8.10.145",
-    "@types/node": "^22.0.0"
-  }
+	"name": "@moviola/functions",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@anthropic-ai/sdk": "1.20.0",
+		"@aws-sdk/client-dynamodb": "3.1189.0",
+		"@aws-sdk/client-sqs": "3.1189.0",
+		"@aws-sdk/lib-dynamodb": "3.1189.0",
+		"sst": "4.17.1"
+	},
+	"devDependencies": {
+		"@types/aws-lambda": "^8.10.145",
+		"@types/node": "^22.0.0"
+	}
 }

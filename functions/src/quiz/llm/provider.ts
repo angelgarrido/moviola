@@ -2,7 +2,9 @@
 // the model; only the files in this folder know a vendor. A new provider is a new implementation of
 // this port and one line in the registry.
 
-export enum LlmProviderCode { Anthropic = 'anthropic' }
+export enum LlmProviderCode {
+	Anthropic = 'anthropic',
+}
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
@@ -34,7 +36,10 @@ export interface SearchRequest {
 	timeoutMs: number
 }
 
-export interface SearchHit { url: string; title: string }
+export interface SearchHit {
+	url: string
+	title: string
+}
 
 export interface LlmProvider {
 	/** null on a transport failure, a timeout or a refusal; a configuration fault throws when the provider is built */

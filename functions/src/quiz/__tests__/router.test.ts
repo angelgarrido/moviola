@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LlmProvider, LlmRequest } from '../llm/provider'
+import { type RouterDeps, runTask } from '../router'
 import { QuizTask, TASKS } from '../tasks'
-import { runTask, type RouterDeps } from '../router'
 
 const prompt = 'Sistema {{lang}}\n<!-- user -->\nPágina: {{page}}\nEntidades: {{entities}}'
 

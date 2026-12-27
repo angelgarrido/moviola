@@ -10,7 +10,11 @@ describe('cleaning a URL so the same page is recorded once', () => {
 		expect(cleanUrl(url)).toBe(clean)
 	})
 
-	it.each([['not a URL', 'hola'], ['another scheme', 'ftp://example.org/a'], ['javascript', 'javascript:alert(1)']])('refuses %s', (_, url) => {
+	it.each([
+		['not a URL', 'hola'],
+		['another scheme', 'ftp://example.org/a'],
+		['javascript', 'javascript:alert(1)'],
+	])('refuses %s', (_, url) => {
 		expect(cleanUrl(url)).toBeNull()
 	})
 

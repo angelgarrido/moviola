@@ -2,7 +2,7 @@
 // lobby's repaints never touch it, and closing it leaves the screen exactly as it was.
 // All its text is constant (onboarding.ts), so nothing here needs escaping.
 import { characterSvg } from './characters'
-import { type GuideAction, GUIDE_PAGES, guideKey, movePage, primaryLabel } from './onboarding'
+import { GUIDE_PAGES, type GuideAction, guideKey, movePage, primaryLabel } from './onboarding'
 
 export function openGuide() {
 	if (document.querySelector('.guide')) return

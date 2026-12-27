@@ -4,9 +4,9 @@
 // their plan, so nothing is planned or written twice.
 
 import type { WriteJob } from './collect.js'
-import { CreatedBy, Domain, QuestionKind, QuestionPurpose, QuestionStatus, type Question, type QuestionBody } from './model.js'
+import { CreatedBy, Domain, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus } from './model.js'
 import { WORTH_WRITING } from './outputs.js'
-import { runTask, type RouterDeps } from './router.js'
+import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
 import type { BankStore, EntityItem, FactItem } from './store.js'
 import { QuizTask } from './tasks.js'
@@ -34,24 +34,36 @@ export type WriteSummary =
 /** How a question reads for the check: its text, its answer and its options */
 export function describeBody(body: QuestionBody): string {
 	switch (body.kind) {
-		case QuestionKind.Open: case QuestionKind.Choice:
+		case QuestionKind.Open:
+		case QuestionKind.Choice:
 			return `${body.text}\nRespuesta: ${body.answer}${body.options.length ? `\nOpciones incorrectas: ${body.options.join(' | ')}` : ''}`
-		case QuestionKind.Number: return `${body.text}\nRespuesta: ${body.answer}`
-		case QuestionKind.TrueFalse: return `${body.text}\nRespuesta: ${body.answer ? 'verdadero' : 'falso'}`
-		case QuestionKind.Truths: return `${body.text}\nVerdades: ${body.truths.join(' | ')}\nMentira: ${body.lie}`
-		case QuestionKind.Quote: return `«${body.quote}»\nRespuesta: ${body.answer}`
-		case QuestionKind.Audio: return `${body.track.title} (${body.track.artist})\nRespuesta: ${body.answer}`
+		case QuestionKind.Number:
+			return `${body.text}\nRespuesta: ${body.answer}`
+		case QuestionKind.TrueFalse:
+			return `${body.text}\nRespuesta: ${body.answer ? 'verdadero' : 'falso'}`
+		case QuestionKind.Truths:
+			return `${body.text}\nVerdades: ${body.truths.join(' | ')}\nMentira: ${body.lie}`
+		case QuestionKind.Quote:
+			return `«${body.quote}»\nRespuesta: ${body.answer}`
+		case QuestionKind.Audio:
+			return `${body.track.title} (${body.track.artist})\nRespuesta: ${body.answer}`
 	}
 }
 
 /** Everything a question shows before its answer, to check it never names the film it asks for */
 function shownText(body: QuestionBody): string {
 	switch (body.kind) {
-		case QuestionKind.Truths: return [body.text, ...body.truths, body.lie].join(' ')
-		case QuestionKind.Choice: case QuestionKind.Open: return [body.text, ...body.options].join(' ')
-		case QuestionKind.Quote: return body.quote
-		case QuestionKind.Audio: return ''
-		default: return body.text
+		case QuestionKind.Truths:
+			return [body.text, ...body.truths, body.lie].join(' ')
+		case QuestionKind.Choice:
+		case QuestionKind.Open:
+			return [body.text, ...body.options].join(' ')
+		case QuestionKind.Quote:
+			return body.quote
+		case QuestionKind.Audio:
+			return ''
+		default:
+			return body.text
 	}
 }
 
@@ -72,7 +84,10 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	let usage = emptyUsage()
 
 	// 1. Plan the facts that have no plan yet
-	const toPlan = selectFacts(unused.filter((fact) => !fact.plan), PLAN_FACTS)
+	const toPlan = selectFacts(
+		unused.filter((fact) => !fact.plan),
+		PLAN_FACTS,
+	)
 	let planned = 0
 	if (toPlan.length) {
 		const list = toPlan.map((fact, i) => `${i}. [${[fact.topic, fact.refersTo].filter(Boolean).join(', ')}] ${fact.statement}`).join('\n')
@@ -92,12 +107,24 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	const worthwhile = unused.filter((fact) => fact.plan && fact.plan.worth >= WORTH_WRITING)
 	const skipped = toPlan.filter((fact) => fact.plan && fact.plan.worth < WORTH_WRITING).length
 	const facts = selectFacts(worthwhile, WRITE_FACTS, (fact) => fact.plan!.worth)
-	const done = (counts: { written: number; passed: number; dropped: number; reasons: string[] }) =>
-		({ outcome: 'done' as const, planned, skipped, ...counts, rejected: counts.written - counts.passed, usage, costUsd: estimateCostUsd(usage) })
+	const done = (counts: { written: number; passed: number; dropped: number; reasons: string[] }) => ({
+		outcome: 'done' as const,
+		planned,
+		skipped,
+		...counts,
+		rejected: counts.written - counts.passed,
+		usage,
+		costUsd: estimateCostUsd(usage),
+	})
 	if (!facts.length) return done({ written: 0, passed: 0, dropped: 0, reasons: [] })
 
 	// 2. Write, following each fact's plan
-	const factList = facts.map((fact, i) => `${i}. [${[fact.topic, fact.refersTo, fact.timeSensitive ? 'time-sensitive' : ''].filter(Boolean).join(', ')}] ${fact.statement}\n   → purpose: ${fact.plan!.purpose}; kinds: ${fact.plan!.kinds.join(', ')}; answer: ${fact.plan!.answerType}`).join('\n')
+	const factList = facts
+		.map(
+			(fact, i) =>
+				`${i}. [${[fact.topic, fact.refersTo, fact.timeSensitive ? 'time-sensitive' : ''].filter(Boolean).join(', ')}] ${fact.statement}\n   → purpose: ${fact.plan!.purpose}; kinds: ${fact.plan!.kinds.join(', ')}; answer: ${fact.plan!.answerType}`,
+		)
+		.join('\n')
 	const written = await runTask(QuizTask.Write, { lang: 'español', entity: titleOf(entity), facts: factList }, deps.router, facts.length)
 	if (!written.ok) return { outcome: 'failed' }
 	usage = addUsage(usage, written)
@@ -122,14 +149,37 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		if (!verdicts[i].ok) continue
 		const fact = facts[q.fact]
 		const question: Question = {
-			id: deps.newId(), domain: Domain.Film, about: entity.id, related: entity.related, lang: 'es', topic: fact.topic, difficulty: q.difficulty,
-			body: q.body, sources: fact.sources, ...(fact.refersTo ? { refersTo: fact.refersTo } : {}), timeSensitive: fact.timeSensitive,
-			status: QuestionStatus.Active, createdBy: CreatedBy.Pipeline, model: written.model, prompt: written.prompt, facts: [fact.id], purpose: fact.plan!.purpose,
-			createdAt: deps.now().toISOString(), shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0,
+			id: deps.newId(),
+			domain: Domain.Film,
+			about: entity.id,
+			related: entity.related,
+			lang: 'es',
+			topic: fact.topic,
+			difficulty: q.difficulty,
+			body: q.body,
+			sources: fact.sources,
+			...(fact.refersTo ? { refersTo: fact.refersTo } : {}),
+			timeSensitive: fact.timeSensitive,
+			status: QuestionStatus.Active,
+			createdBy: CreatedBy.Pipeline,
+			model: written.model,
+			prompt: written.prompt,
+			facts: [fact.id],
+			purpose: fact.plan!.purpose,
+			createdAt: deps.now().toISOString(),
+			shown: 0,
+			asked: 0,
+			correct: 0,
+			likes: 0,
+			dislikes: 0,
+			wrong: 0,
 		}
 		await deps.store.putQuestion(question)
 		passed++
 	}
-	const reasons = verdicts.filter((verdict) => !verdict.ok).map((verdict) => verdict.reason).slice(0, REASONS_LOGGED)
+	const reasons = verdicts
+		.filter((verdict) => !verdict.ok)
+		.map((verdict) => verdict.reason)
+		.slice(0, REASONS_LOGGED)
 	return done({ written: questions.length, passed, dropped, reasons })
 }

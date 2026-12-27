@@ -14,8 +14,8 @@ export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis'
 
 /** A quiz clue as everyone sees it. It never carries the title or the year. */
 export type Clue =
-	| { kind: 'poster'; path: string; /** 2 is the blurriest, 0 almost clear */ blur: number; /** How the timed poster hides itself this turn */ effect?: PosterEffect }
-	| { kind: 'cast'; people: { name: string; photo?: string; /** Only a voice in the film: animated, or credited as «(voice)» */ voice?: boolean }[] }
+	| { kind: 'poster'; path: string /** 2 is the blurriest, 0 almost clear */; blur: number /** How the timed poster hides itself this turn */; effect?: PosterEffect }
+	| { kind: 'cast'; people: { name: string; photo?: string /** Only a voice in the film: animated, or credited as «(voice)» */; voice?: boolean }[] }
 	| { kind: 'characters'; names: string[]; extra: string[] }
 	| { kind: 'synopsis'; text: string; extra: string[] }
 
@@ -183,7 +183,7 @@ export type Command =
 
 /** Lo que viaja de un mando a la pantalla */
 export type PadMessage =
-	| { t: 'hello'; pad: string; team: number | null; /** A friendly name for the TV's join bubble (untrusted) */ device?: string }
+	| { t: 'hello'; pad: string; team: number | null /** A friendly name for the TV's join bubble (untrusted) */; device?: string }
 	| { t: 'cmd'; pad: string; team: number; cmd: Command }
 	/** From the team picker, before the phone belongs to any team, so it cannot be a team's `Command` */
 	| { t: 'addTeam'; pad: string }

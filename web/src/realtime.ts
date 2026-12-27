@@ -31,7 +31,13 @@ function openLocalChannel(listen: string, speak: string, onMessage: (message: an
 	const output = new BroadcastChannel(speak)
 	input.onmessage = (event) => onMessage(event.data)
 	queueMicrotask(() => onStatus('online'))
-	return { publish: (message) => output.postMessage(message), close: () => { input.close(); output.close() } }
+	return {
+		publish: (message) => output.postMessage(message),
+		close: () => {
+			input.close()
+			output.close()
+		},
+	}
 }
 
 function openMqttChannel(session: Session, listen: string, speak: string, onMessage: (message: any) => void, onStatus: (status: ChannelStatus) => void): Channel {
@@ -63,7 +69,9 @@ function openMqttChannel(session: Session, listen: string, speak: string, onMess
 	client.on('close', () => onStatus('offline'))
 	client.on('error', () => onStatus('offline'))
 	return {
-		publish: (message) => { if (client.connected) client.publish(speak, JSON.stringify(message), { qos: 0 }) },
+		publish: (message) => {
+			if (client.connected) client.publish(speak, JSON.stringify(message), { qos: 0 })
+		},
 		close: () => client.end(true),
 	}
 }

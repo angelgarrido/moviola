@@ -2,10 +2,19 @@
 
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import type { Question } from '../model'
-import { DEFAULT_SETTINGS, type BankSettings, type BankStore, type EntityItem, type FactItem, type RunItem, type SourceItem } from '../store'
+import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem } from '../store'
 
-export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & { data: { entities: Map<string, EntityItem>; runs: Map<string, RunItem>; facts: FactItem[]; questions: Question[]; sources: Map<string, SourceItem>; days: Map<string, number> } } {
-	const data = { entities: new Map<string, EntityItem>(), runs: new Map<string, RunItem>(), facts: [] as FactItem[], questions: [] as Question[], sources: new Map<string, SourceItem>(), days: new Map<string, number>() }
+export function memoryStore(
+	settings: Partial<BankSettings> = {},
+): BankStore & { data: { entities: Map<string, EntityItem>; runs: Map<string, RunItem>; facts: FactItem[]; questions: Question[]; sources: Map<string, SourceItem>; days: Map<string, number> } } {
+	const data = {
+		entities: new Map<string, EntityItem>(),
+		runs: new Map<string, RunItem>(),
+		facts: [] as FactItem[],
+		questions: [] as Question[],
+		sources: new Map<string, SourceItem>(),
+		days: new Map<string, number>(),
+	}
 	return {
 		data,
 		settings: async () => ({ ...DEFAULT_SETTINGS, ...settings }),
@@ -34,7 +43,10 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 }
 
 /** A model that answers each task from a script, keyed by the prompt file the request came from */
-export function scriptedProvider(answers: { byPrompt: (request: LlmRequest) => unknown; search?: (request: SearchRequest) => SearchHit[] | null }): LlmProvider & { requests: LlmRequest[]; searches: SearchRequest[] } {
+export function scriptedProvider(answers: {
+	byPrompt: (request: LlmRequest) => unknown
+	search?: (request: SearchRequest) => SearchHit[] | null
+}): LlmProvider & { requests: LlmRequest[]; searches: SearchRequest[] } {
 	const requests: LlmRequest[] = []
 	const searches: SearchRequest[] = []
 	return {
@@ -52,7 +64,10 @@ export function scriptedProvider(answers: { byPrompt: (request: LlmRequest) => u
 	}
 }
 
-export const clock = (iso = '2026-12-27T10:00:00Z') => () => new Date(iso)
+export const clock =
+	(iso = '2026-12-27T10:00:00Z') =>
+	() =>
+		new Date(iso)
 export function counter(prefix = 'id') {
 	let n = 0
 	return () => `${prefix}${++n}`

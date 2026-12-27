@@ -47,12 +47,9 @@ describe('tmdbRequest', () => {
 		expect(tmdbRequest(role, path, query({ language: 'es-ES' }))).toEqual({ ok: false, status: 403, error: 'Este mando no puede pedir eso.' })
 	})
 
-	it.each(['person/popular', 'movie/603/credits', 'movie/abc', 'discover/tv', 'account', '', 'movie/603/../../account', 'search/movie/extra'])(
-		'has no route for «%s», whoever asks',
-		(path) => {
-			expect(tmdbRequest('host', path, query({}))).toEqual({ ok: false, status: 404, error: 'Ruta no permitida' })
-		},
-	)
+	it.each(['person/popular', 'movie/603/credits', 'movie/abc', 'discover/tv', 'account', '', 'movie/603/../../account', 'search/movie/extra'])('has no route for «%s», whoever asks', (path) => {
+		expect(tmdbRequest('host', path, query({}))).toEqual({ ok: false, status: 404, error: 'Ruta no permitida' })
+	})
 
 	it.each([
 		['host', 'discover/movie', 'with_cast'],

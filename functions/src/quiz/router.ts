@@ -4,7 +4,7 @@
 
 import type { LlmProvider, LlmProviderCode } from './llm/provider.js'
 import { renderPrompt } from './prompts.js'
-import { TASKS, type QuizTask, type TaskContext, type TaskOutput } from './tasks.js'
+import { type QuizTask, TASKS, type TaskContext, type TaskOutput } from './tasks.js'
 
 export interface RouterDeps {
 	providers: Partial<Record<LlmProviderCode, LlmProvider>>
@@ -25,7 +25,15 @@ export async function runTask<T extends QuizTask>(task: T, vars: Record<string, 
 	const provider = deps.providers[profile.provider]
 	if (!provider) return { ok: false, reason: 'provider' }
 	const { system, user } = renderPrompt(deps.loadPrompt(profile.prompt), vars)
-	const response = await provider.complete({ model: profile.model, system, user, maxOutputTokens: profile.maxOutputTokens, effort: profile.effort, timeoutMs: profile.timeoutMs, schema: profile.schema })
+	const response = await provider.complete({
+		model: profile.model,
+		system,
+		user,
+		maxOutputTokens: profile.maxOutputTokens,
+		effort: profile.effort,
+		timeoutMs: profile.timeoutMs,
+		schema: profile.schema,
+	})
 	if (!response) return { ok: false, reason: 'provider' }
 	const output = (profile.parse as (json: unknown, context: TaskContext<T>) => TaskOutput<T> | null)(response.json, context)
 	if (!output) return { ok: false, reason: 'invalid', detail: `${task} answer does not follow its schema` }

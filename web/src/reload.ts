@@ -36,7 +36,9 @@ export async function reloadLatest(env: ReloadEnv) {
 	// The page first, then everything it had loaded: the files without a hash in their name (the logo,
 	// the sounds) keep their address across deploys, so only a fresh fetch replaces the stored copy
 	let files: string[] = []
-	await attempt(async () => { files = env.loaded() })
+	await attempt(async () => {
+		files = env.loaded()
+	})
 	for (const file of new Set([env.path, ...files])) await attempt(() => env.refetch(file))
 	// A new query string is a new address, so even a browser that ignored all of the above asks again
 	const query = new URLSearchParams(env.search)
@@ -51,7 +53,12 @@ export function browserReloadEnv(): ReloadEnv {
 		deleteCache: (key) => caches.delete(key),
 		workers: async () => [...(await navigator.serviceWorker.getRegistrations())],
 		refetch: (path) => fetch(path, { cache: 'reload' }),
-		loaded: () => performance.getEntriesByType('resource').map((entry) => new URL(entry.name)).filter((url) => url.origin === location.origin).map((url) => url.pathname + url.search),
+		loaded: () =>
+			performance
+				.getEntriesByType('resource')
+				.map((entry) => new URL(entry.name))
+				.filter((url) => url.origin === location.origin)
+				.map((url) => url.pathname + url.search),
 		path: location.pathname,
 		search: location.search,
 		now: () => Date.now(),

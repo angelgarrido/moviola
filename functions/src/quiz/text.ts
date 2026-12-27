@@ -25,12 +25,19 @@ export function siteOf(raw: string): string {
 
 /** A page's key in the inventory of sources: the hash of its clean URL */
 export function sourceKey(raw: string): string {
-	return createHash('sha256').update(cleanUrl(raw) ?? raw).digest('hex')
+	return createHash('sha256')
+		.update(cleanUrl(raw) ?? raw)
+		.digest('hex')
 }
 
 /** Lowercase, no accents, no punctuation, single spaces */
 export function normalise(text: string): string {
-	return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+	return text
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, ' ')
+		.trim()
 }
 
 /** The key that finds an entity again by its name (and, for a film, its year) */

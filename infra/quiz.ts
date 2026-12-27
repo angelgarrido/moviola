@@ -39,28 +39,34 @@ export const collectQueue = new sst.aws.Queue('QuizCollectQueue', {
 	visibilityTimeout: '15 minutes',
 })
 
-collectQueue.subscribe({
-	handler: 'functions/src/quiz/workers.collect',
-	link: [table, writeQueue, anthropicKey, tmdbToken],
-	timeout: '14 minutes',
-	memory: '512 MB',
-	copyFiles: prompts,
-}, {
-	// One film per invocation, and at most two at once: kind to the sites we read and to the model budget
-	batch: { size: 1, partialResponses: true },
-	transform: { eventSourceMapping: { scalingConfig: { maximumConcurrency: 2 } } },
-})
+collectQueue.subscribe(
+	{
+		handler: 'functions/src/quiz/workers.collect',
+		link: [table, writeQueue, anthropicKey, tmdbToken],
+		timeout: '14 minutes',
+		memory: '512 MB',
+		copyFiles: prompts,
+	},
+	{
+		// One film per invocation, and at most two at once: kind to the sites we read and to the model budget
+		batch: { size: 1, partialResponses: true },
+		transform: { eventSourceMapping: { scalingConfig: { maximumConcurrency: 2 } } },
+	},
+)
 
-writeQueue.subscribe({
-	handler: 'functions/src/quiz/workers.write',
-	link: [table, anthropicKey],
-	timeout: '10 minutes',
-	memory: '512 MB',
-	copyFiles: prompts,
-}, {
-	batch: { size: 1, partialResponses: true },
-	transform: { eventSourceMapping: { scalingConfig: { maximumConcurrency: 2 } } },
-})
+writeQueue.subscribe(
+	{
+		handler: 'functions/src/quiz/workers.write',
+		link: [table, anthropicKey],
+		timeout: '10 minutes',
+		memory: '512 MB',
+		copyFiles: prompts,
+	},
+	{
+		batch: { size: 1, partialResponses: true },
+		transform: { eventSourceMapping: { scalingConfig: { maximumConcurrency: 2 } } },
+	},
+)
 
 // Films that waited for the day's cap go back in the queue
 new sst.aws.CronV2('QuizNightly', {
