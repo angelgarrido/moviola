@@ -53,7 +53,7 @@ Desplegar desde el portátil (`npm run deploy:dev`) sigue funcionando, pero solo
 
 ### Preparar el despliegue desde GitHub (una vez por cuenta)
 
-Ya está hecho en GitHub: los entornos `dev` (solo despliega desde `main`) y `prod` (solo desde etiquetas `v*`), cada uno con la variable `AWS_ROLE_ARN`. En AWS hacen falta el proveedor OIDC de GitHub y el rol `moviola-github-deploy`, que solo acepta esos dos entornos de este repositorio:
+Ya está hecho en GitHub: los entornos `dev` (solo despliega desde `main`) y `prod` (solo desde etiquetas `v*`), cada uno con la variable `AWS_ROLE_ARN`. En AWS hacen falta el proveedor OIDC de GitHub y el rol `moviola-github-deploy`, que solo acepta esos dos entornos de este repositorio. GitHub identifica el repositorio por sus ids inmutables (`repo:<usuario>@<id>/<repo>@<id>`), no solo por el nombre; el prefijo exacto lo da `gh api repos/angelgarrido/moviola/actions/oidc/customization/sub`:
 
 ```bash
 ACC=$(aws sts get-caller-identity --profile moviola-temp --query Account --output text)
@@ -74,8 +74,8 @@ cat > /tmp/moviola-trust.json <<JSON
     "Condition": { "StringEquals": {
       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
       "token.actions.githubusercontent.com:sub": [
-        "repo:angelgarrido/moviola:environment:dev",
-        "repo:angelgarrido/moviola:environment:prod"
+        "repo:angelgarrido@10210591/moviola@1511486668:environment:dev",
+        "repo:angelgarrido@10210591/moviola@1511486668:environment:prod"
       ]
     } }
   }]
