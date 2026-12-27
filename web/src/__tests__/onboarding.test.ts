@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHARACTERS } from '../characters'
+import { POINTS, defaultOptions } from '../game'
 import { GUIDE_PAGES, guideKey, movePage, primaryLabel } from '../onboarding'
 
 describe('guide pages', () => {
@@ -21,10 +22,22 @@ describe('guide pages', () => {
 		}
 	})
 
-	it('keeps the points it quotes in the owner\'s wording', () => {
-		expect(GUIDE_PAGES[2].text).toBe('Pulsadlo y decidlo en voz alta. Un rival destapa el título y dice si acertasteis. 3 puntos sin ayuda, 2 con el plano abierto, 1 con la moviola.')
-		expect(GUIDE_PAGES[4].text).toContain('si falla, −3.')
-		expect(GUIDE_PAGES[5].text).toBe('«No lo sé» nunca resta. Gana el equipo con más puntos al acabar las rondas.')
+	// The numbers come from the rules, so a change to POINTS can't leave the guide saying something else
+	const signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`)
+	it.each([
+		{ page: 2, quotes: [`${POINTS.clean} puntos sin ayuda`, `${POINTS.opened} con el plano abierto`, `${POINTS.hinted} con la moviola`] },
+		{ page: 3, quotes: [`Hueco correcto: ${signed(POINTS.placed)}`, `hueco equivocado: ${signed(POINTS.misplaced)}`] },
+		{ page: 4, quotes: [`(${defaultOptions().stealsPerTeam} por partida)`, `si falláis, ${signed(POINTS.stealPenalty)}`] },
+		{ page: 5, quotes: ['«No lo sé» nunca resta'] },
+	])('page $page quotes the rules as they are', ({ page, quotes }) => {
+		for (const quote of quotes) expect(GUIDE_PAGES[page].text).toContain(quote)
+	})
+
+	it('promises neither a rebound for the next team nor a steal at any moment', () => {
+		// With three or more teams a rebound goes to whoever asks first, and a steal only fits while another team guesses
+		expect(GUIDE_PAGES[4].text).not.toContain('el siguiente equipo')
+		expect(GUIDE_PAGES[4].text).not.toContain('en cualquier momento')
+		expect(GUIDE_PAGES[4].text).toContain('mientras otro equipo adivina')
 	})
 })
 
@@ -85,5 +98,17 @@ describe('TV remote keys', () => {
 		{ key: ' ', keyCode: 32 },
 	])('$key ($keyCode) is left alone', ({ key, keyCode }) => {
 		expect(guideKey({ key, keyCode })).toBeNull()
+	})
+
+	// A remote repeats a held Enter: after «¡A jugar!» closes the guide, the repeat would press the button that opened it
+	it.each([
+		{ key: 'Enter', keyCode: 13 },
+		{ key: 'Unidentified', keyCode: 13 },
+	])('a held $key is swallowed, not pressed', ({ key, keyCode }) => {
+		expect(guideKey({ key, keyCode, repeat: true })).toBe('swallow')
+	})
+
+	it('a held arrow still moves', () => {
+		expect(guideKey({ key: 'ArrowRight', keyCode: 39, repeat: true })).toBe('next')
 	})
 })

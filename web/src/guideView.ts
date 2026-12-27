@@ -36,7 +36,7 @@ export function openGuide() {
 		back.disabled = page === 0
 		next.textContent = primaryLabel(page)
 		// A disabled «Anterior» drops the focus: the remote must always have a button to press
-		if (!overlay.contains(document.activeElement) || document.activeElement === back && back.disabled) next.focus()
+		if (!overlay.contains(document.activeElement) || (document.activeElement === back && back.disabled)) next.focus()
 	}
 
 	function go(action: GuideAction) {
@@ -50,6 +50,7 @@ export function openGuide() {
 		document.removeEventListener('keydown', onKey, true)
 		document.removeEventListener('focusin', keepFocus, true)
 		overlay.remove()
+		swallowHeldEnter()
 		// The opener may have been repainted while the guide was open: fall back to its twin
 		const restore = opener?.isConnected ? opener : document.querySelector<HTMLElement>('[data-guide-open]')
 		restore?.focus()
@@ -61,10 +62,25 @@ export function openGuide() {
 		// Nothing behind the popup may react, and Backspace must not take the browser back
 		event.preventDefault()
 		event.stopPropagation()
+		if (action === 'swallow') return
 		if (action !== 'press') return go(action)
 		const focused = document.activeElement
 		if (focused instanceof HTMLButtonElement && overlay.contains(focused)) focused.click()
 		else next.click()
+	}
+
+	/**
+	 * The Enter that closed the guide may still be held: its repeats would press the opener, which
+	 * has the focus back, and open the guide again. They are dropped until the key comes up.
+	 */
+	function swallowHeldEnter() {
+		const drop = (event: KeyboardEvent) => {
+			if (guideKey(event) !== 'swallow') return
+			event.preventDefault()
+			event.stopPropagation()
+		}
+		document.addEventListener('keydown', drop, true)
+		document.addEventListener('keyup', () => document.removeEventListener('keydown', drop, true), { capture: true, once: true })
 	}
 
 	/** Focus stays in the popup while it is open */
