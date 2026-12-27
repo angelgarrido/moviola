@@ -1,0 +1,71 @@
+name: Deploy
+
+# `dev` deploys on every push to main (a merged PR); `prod` deploys when a version tag (v1.2.3) is pushed.
+# The GitHub environments only accept main (dev) and v* tags (prod), and the AWS role only trusts those
+# two environments, so a pull request or a fork can never deploy.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# One deploy per stage at a time, and never cancel one halfway: SST would leave its state locked
+concurrency:
+  group: deploy-${{ github.ref_type == 'tag' && 'prod' || 'dev' }}
+  cancel-in-progress: false
+
+# Same checkout as ci.yml: the repository uses SHA-256 objects, which actions/checkout can't fetch
+env:
+  CHECKOUT: |
+    git init --quiet --object-format=sha256 .
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+    git fetch --quiet --no-tags origin "+$GITHUB_REF:refs/ci/under-test"
+    git checkout --quiet --detach refs/ci/under-test
+    git log -1 --format='Checked out %H (%s)'
+
+jobs:
+  # A tag can point at any commit, so the checks run again here instead of trusting another workflow
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        run: eval "$CHECKOUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:coverage
+      - run: npm run typecheck
+      - run: npm run build
+
+  deploy:
+    name: deploy
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_type == 'tag' && 'prod' || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write # to ask AWS for short-lived credentials; no AWS keys are stored in GitHub
+    env:
+      STAGE: ${{ github.ref_type == 'tag' && 'prod' || 'dev' }}
+      SST_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout
+        run: eval "$CHECKOUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: moviola-${{ github.run_id }}
+          aws-region: eu-west-3
+      # The stage's secrets are already stored in the account by `npm run secrets:load-<stage>`; the
+      # deploy reuses them, so GitHub holds none. `CI` is set, so sst.config.ts drops the local profile.
+      - run: npx sst deploy --stage "$STAGE"

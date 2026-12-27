@@ -18,5 +18,5 @@ Until version 1 is out, ADRs can be renamed, renumbered, rewritten or removed; f
 | [0010](0010-realtime-over-iot-core.md) | Real time over AWS IoT Core | Accepted |
 | [0011](0011-pure-engine-and-tests.md) | Pure engine, deterministic tests and a coverage floor | Accepted |
 | [0012](0012-player-data-in-the-browser.md) | Player data stays in the browser | Accepted |
-| [0013](0013-deploy-from-github-actions.md) | Deploy from GitHub Actions through AWS OIDC | Accepted, not built |
+| [0013](0013-deploy-from-github-actions.md) | Deploy from GitHub Actions through AWS OIDC | Accepted |
 | [0014](0014-shared-package.md) | A shared package with La Gira | Accepted, not built |
