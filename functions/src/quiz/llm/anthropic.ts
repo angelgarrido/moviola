@@ -3,6 +3,11 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { LlmProvider, LlmRequest, LlmResponse, SearchHit, SearchRequest } from './provider.js'
 
+/** One line per failed call, so a failure shows in the logs instead of looking like an empty answer. Never the key. */
+function logFailure(call: string, error: InstanceType<typeof Anthropic.APIError>) {
+	console.error(JSON.stringify({ llm: call, status: error.status, type: error.name, message: error.message.slice(0, 300), requestId: error.requestID }))
+}
+
 /** On a refusal, Anthropic picks the fallback model by the refusal's category */
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 
@@ -24,7 +29,10 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 					fallbacks: 'default',
 				}, { timeout: request.timeoutMs })
 				// The whole chain declined: nothing to read
-				if (message.stop_reason === 'refusal') return null
+				if (message.stop_reason === 'refusal') {
+					console.error(JSON.stringify({ llm: 'complete', refusal: message.stop_details?.category ?? null }))
+					return null
+				}
 				const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
 				let json: unknown = text
 				if (request.schema) {
@@ -36,7 +44,10 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 				}
 				return { json, stopReason: message.stop_reason ?? '', inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens }
 			} catch (error) {
-				if (error instanceof Anthropic.APIError) return null
+				if (error instanceof Anthropic.APIError) {
+					logFailure('complete', error)
+					return null
+				}
 				throw error
 			}
 		},
@@ -58,7 +69,10 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 				}
 				return hits
 			} catch (error) {
-				if (error instanceof Anthropic.APIError) return null
+				if (error instanceof Anthropic.APIError) {
+					logFailure('search', error)
+					return null
+				}
 				throw error
 			}
 		},

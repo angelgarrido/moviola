@@ -68,13 +68,23 @@ async function eachRecord(event: SQSEvent, work: (body: unknown) => Promise<unkn
 	return { batchItemFailures: failures }
 }
 
-export const collect = (event: SQSEvent) => eachRecord(event, (job) => collectEntity(job as CollectJob, {
-	store, router: routerDeps(), fetchText, resolveFilm,
-	queueWrite: (next) => send(Resource.QuizWriteQueue.url, next),
-	now: () => new Date(), newId: randomUUID, sites: FILM_SITES,
-}))
+export const collect = (event: SQSEvent) => eachRecord(event, async (job) => {
+	const summary = await collectEntity(job as CollectJob, {
+		store, router: routerDeps(), fetchText, resolveFilm,
+		queueWrite: (next) => send(Resource.QuizWriteQueue.url, next),
+		now: () => new Date(), newId: randomUUID, sites: FILM_SITES,
+	})
+	// The provider failed: the message comes back, and after its retries lands in the dead-letter queue (and its alarm)
+	if (summary.outcome === 'failed') throw new Error('Model provider failed; see the llm log lines above')
+	return summary
+})
 
-export const write = (event: SQSEvent) => eachRecord(event, (job) => writeEntity(job as WriteJob, { store, router: routerDeps(), now: () => new Date(), newId: randomUUID }))
+export const write = (event: SQSEvent) => eachRecord(event, async (job) => {
+	const summary = await writeEntity(job as WriteJob, { store, router: routerDeps(), now: () => new Date(), newId: randomUUID })
+	// Retried, so new facts are never dropped because one call failed
+	if (summary.outcome === 'failed') throw new Error('Writing questions failed; see the llm log lines above')
+	return summary
+})
 
 /** Every night: films that waited for the day's cap go back in the queue, as many as today's cap allows */
 export async function nightly() {
