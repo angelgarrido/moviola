@@ -116,6 +116,12 @@ export interface Snapshot {
 	timer?: { total: number; elapsed: number; running: boolean }
 	/** How far the hidden poster has revealed itself; it stays after its clock, e.g. during a rebound */
 	unveil?: { total: number; elapsed: number; running: boolean }
+	/**
+	 * On the reveal and the clapperboard, «Siguiente turno» and «¡Acción!» press themselves after `total`
+	 * ms, because the room is looking at the TV, not at a phone. `paused` once a team asked to wait:
+	 * then only the button goes on.
+	 */
+	autoPress?: { total: number; paused: boolean }
 	reveal?: { title: string; original?: string; year: number; poster?: string; saga?: string; log: LogLine[]; last: boolean }
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
@@ -150,6 +156,8 @@ export type Command =
 	| { a: 'slot'; i: number }
 	| { a: 'next' }
 	| { a: 'ready' }
+	/** On the reveal or the clapperboard, from any team: stop the countdown that would press the button by itself */
+	| { a: 'wait' }
 	/** End of the game only, from any team's controller: play another game, or go back to the lobby */
 	| { a: 'again' }
 	| { a: 'setup' }

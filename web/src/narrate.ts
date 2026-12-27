@@ -9,10 +9,13 @@ export interface Narration {
 }
 
 const info = (text: string): Narration => ({ text, tone: 'info' })
+/** The button is about to press itself: nobody asked to wait */
+const counting = (s: Snapshot) => s.autoPress?.paused === false
+const seconds = (s: Snapshot) => Math.round((s.autoPress?.total ?? 0) / 1000)
 
 export function tvLine(s: Snapshot): Narration | null {
 	const actor = s.teams[s.actor]?.name ?? ''
-	if (s.phase === 'pass') return info(`Le toca a ${actor}: que pulse «¡Acción!»`)
+	if (s.phase === 'pass') return info(counting(s) ? `Le toca a ${actor}: ¡acción en ${seconds(s)} segundos!` : `Le toca a ${actor}: que pulse «¡Acción!»`)
 	if (s.phase === 'loading') return info(s.error ? s.error : 'Preparando la película…')
 	if (s.phase === 'reveal' && s.reveal) return info(`Era «${s.reveal.title}» (${s.reveal.year})`)
 	if (s.phase === 'rebound' && s.offer) {
@@ -46,6 +49,7 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 	if (team == null || !s.teams[team]) return null
 	const ours = team === s.actor
 	const actor = s.teams[s.actor]?.name ?? ''
+	if (s.phase === 'pass' && counting(s)) return info(ours ? `Os toca: empieza en ${seconds(s)} segundos. ¿No estáis listos? Pulsad «¡Esperad!».` : `Le toca a ${actor}: empieza en ${seconds(s)} segundos.`)
 	if (s.phase === 'pass') return info(ours ? 'Os toca: pulsad «¡Acción!» cuando estéis listos.' : `Le toca a ${actor}.`)
 	if (s.phase === 'rebound' && s.offer) {
 		if (team === s.offer.from) return info('El rebote está en juego: a ver quién lo pide.')
