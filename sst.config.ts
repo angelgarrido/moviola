@@ -68,6 +68,8 @@ export default $config({
 				VITE_STAGE: $app.stage,
 				// Shown on the home screen, to tell at a glance whether a TV is running the latest deploy
 				VITE_BUILD_TIME: new Date().toISOString(),
+				// Shown in every footer: the release tag on prod (v1.0.0), the short commit on dev; empty on a laptop deploy
+				VITE_VERSION: process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : (process.env.GITHUB_SHA ?? '').slice(0, 7),
 			},
 		})
 

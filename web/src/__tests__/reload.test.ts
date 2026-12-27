@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type ReloadEnv, buildLabel, offersReload, reloadLatest } from '../reload'
+import { type ReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from '../reload'
 
 function fakeEnv(overrides: Partial<ReloadEnv> = {}) {
 	const deleted: string[] = []
@@ -83,6 +83,20 @@ describe('buildLabel', () => {
 
 	it.each([[undefined], [''], ['not a date']])('says nothing without a build time (%j)', (stamp) => {
 		expect(buildLabel(stamp, 'Europe/Madrid')).toBe('')
+	})
+})
+
+describe('versionLabel', () => {
+	// Always in the footer, so a TV and a phone can be compared at a glance, also in production
+	it.each([
+		{ version: 'v1.0.0', stamp: '2026-12-27T13:52:00Z', label: 'v1.0.0 · 27 dic, 14:52' },
+		{ version: 'a1b2c3d', stamp: '2026-12-27T13:52:00Z', label: 'a1b2c3d · 27 dic, 14:52' },
+		{ version: 'v1.0.0', stamp: undefined, label: 'v1.0.0' },
+		{ version: undefined, stamp: '2026-12-27T13:52:00Z', label: '27 dic, 14:52' },
+		{ version: '', stamp: 'not a date', label: '' },
+		{ version: undefined, stamp: undefined, label: '' },
+	])('$version built at $stamp reads «$label»', ({ version, stamp, label }) => {
+		expect(versionLabel(version, stamp, 'Europe/Madrid')).toBe(label)
 	})
 })
 

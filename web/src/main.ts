@@ -10,7 +10,7 @@ import { Game, MAX_TEAMS, type PlayedMovies } from './game'
 import { openGuide } from './guideView'
 import { INVITE_REFRESH_MS, INVITE_RETRY_MS, formatJoinCode, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
-import { browserReloadEnv, buildLabel, offersReload, reloadLatest } from './reload'
+import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
 import { readSavedHost, readSavedPad } from './session'
 import { unlockSound } from './sound'
 import { cachedDiscover } from './tmdbCache'
@@ -31,6 +31,9 @@ const HEARTBEAT_MS = 4000
 const PAD_HELLO_MS = 15000
 const PAD_TIMEOUT_MS = 40000
 const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+// In the footer of every screen, so a TV and a phone can be checked against the latest release at a glance
+document.getElementById('buildVersion')!.textContent = versionLabel(import.meta.env.VITE_VERSION, import.meta.env.VITE_BUILD_TIME)
 
 function withParams(extra: Record<string, string>) {
 	const next = new URLSearchParams(DEMO && params.has('demo') ? { demo: '' } : {})
