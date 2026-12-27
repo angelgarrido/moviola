@@ -1,5 +1,6 @@
 // What the screen keeps in its tab so a reload goes back into the same room: the room session
-// and the saved game. Pure: the caller reads and writes the storage.
+// and the saved game. A phone keeps its room session too, because the invite it joined with
+// lasts minutes and a reload must not need a new one. Pure: the caller reads and writes the storage.
 import type { Session } from './api'
 
 /** Too close to expiring to be worth going back in: the room would close mid-turn */
@@ -21,9 +22,26 @@ export function readSavedHost(raw: string | null, now = Date.now()): SavedHost |
 	}
 	const session = parsed?.session
 	if (!session || session.role !== 'host' || typeof session.room !== 'string' || typeof session.token !== 'string') return null
-	if (session.token !== 'demo' && !(expiresAt(session.token) > now + MARGIN_MS)) return null
-	return { session, game: parsed?.game }
+	if (!stillGood(session.token, now)) return null
+	// Rebuilt rather than passed on, so nothing else saved (such as an old invite) comes back with it
+	return { session: { room: session.room, role: session.role, token: session.token }, game: parsed?.game }
 }
+
+/** The phone's saved session for `room`, or null when there is none, it is for another room, or its token has run out */
+export function readSavedPad(raw: string | null, room: string, now = Date.now()): Session | null {
+	if (!raw) return null
+	let session: Partial<Session> | null
+	try {
+		session = JSON.parse(raw)
+	} catch {
+		return null
+	}
+	if (!session || session.role !== 'pad' || session.room !== room || typeof session.token !== 'string') return null
+	if (!stillGood(session.token, now)) return null
+	return { room, role: 'pad', token: session.token }
+}
+
+const stillGood = (token: string, now: number) => token === 'demo' || expiresAt(token) > now + MARGIN_MS
 
 /** When a room token expires, in ms; 0 when it can't be read. Only reads it: the server checks the signature. */
 function expiresAt(token: string): number {

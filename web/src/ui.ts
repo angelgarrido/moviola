@@ -24,7 +24,9 @@ export interface UiContext {
 	search: Tmdb
 	/** Solo en la pantalla: acciones de sala de espera y corrección del marcador */
 	host?: Game
+	/** Only on the screen, once it has an invite: the QR's link and the code to type, both with the invite */
 	joinUrl?: string
+	joinCode?: string
 	/** Controllers and viewers: play for `team` instead, or go back to the team picker when none is given */
 	changeTeam?: (team?: number) => void
 }
@@ -612,8 +614,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="panel join">
 				<h2>Unirse con el móvil</h2>
 				<div class="qr">${ctx.joinUrl ? qrSvg(ctx.joinUrl) : ''}</div>
-				<p class="code">${esc(s.room)}</p>
-				<p class="muted">Escanead el código o entrad en <b>${esc((ctx.joinUrl ?? '').replace(/^https?:\/\//, '').replace(/\?.*$/, ''))}</b> y escribid el código de sala. Cada móvil elige ser mando de un equipo o espectador.</p>
+				<p class="code">${esc(ctx.joinCode ?? s.room)}</p>
+				<p class="muted">Escanead el QR o entrad en <b>${esc((ctx.joinUrl ?? '').replace(/^https?:\/\//, '').replace(/\?.*$/, ''))}</b> y escribid este código. Cambia cada pocos minutos. Cada móvil elige ser mando de un equipo o espectador.</p>
 				<p class="muted">Los equipos sin mando juegan desde esta pantalla.</p>
 			</div>
 			<div class="panel">
@@ -918,6 +920,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 					if (card) showAnnouncement(s, card)
 				}
 			}
+		},
+		/** The screen's new invite: only the lobby shows it, so only the lobby is drawn again */
+		setJoin(joinUrl: string, joinCode: string) {
+			ctx.joinUrl = joinUrl
+			ctx.joinCode = joinCode
+			if (snap?.phase === 'lobby') setHtml('full', lobbyHtml(snap))
 		},
 		/** A short bubble in a corner of the screen, such as a phone joining a team */
 		toast(text: string) {

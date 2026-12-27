@@ -309,7 +309,7 @@ button.slot.aimed { background: color-mix(in srgb, var(--c) 40%, transparent); b
 .join { align-items: center; text-align: center; }
 .qr { background: #fff; border-radius: 14px; padding: 8px; width: min(260px, 70%); }
 .qr svg { display: block; width: 100%; height: auto; }
-.code { font-family: var(--display); font-size: 72px; line-height: 1; letter-spacing: .18em; color: var(--amber); }
+.code { font-family: var(--display); font-size: clamp(28px, 4vw, 56px); line-height: 1; letter-spacing: .08em; color: var(--amber); white-space: nowrap; } /* room + invite: 12 characters that must fit the join panel */
 .checks { align-items: center; }
 .teams-pick { display: flex; flex-direction: column; gap: 10px; }
 button.team-pick { display: flex; align-items: center; gap: 12px; text-align: left; border-left: 8px solid var(--c); font-size: 18px; }

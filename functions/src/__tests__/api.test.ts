@@ -7,7 +7,7 @@ vi.mock('sst', () => ({
 }))
 
 import { handler } from '../api'
-import { signToken, verifyToken } from '../token'
+import { inviteFor, signToken, verifyToken } from '../token'
 
 function request(method: string, path: string, options: { body?: unknown; token?: string; query?: string } = {}) {
 	return {
@@ -25,15 +25,24 @@ async function call(...args: Parameters<typeof request>) {
 }
 
 const fetchMock = vi.fn(async () => new Response(JSON.stringify({ results: [] }), { status: 200 }))
-beforeEach(() => vi.stubGlobal('fetch', fetchMock))
+// A fixed clock, so which invites are still good never depends on when the tests run
+const NOW_MS = 1_800_000_000_000
+beforeEach(() => {
+	vi.stubGlobal('fetch', fetchMock)
+	vi.useFakeTimers({ toFake: ['Date'] })
+	vi.setSystemTime(NOW_MS)
+})
 afterEach(() => {
 	vi.unstubAllGlobals()
+	vi.useRealTimers()
 	fetchMock.mockClear()
 })
 
+const invite = (room = 'BCDFG', secondsAgo = 0) => inviteFor(room, 'firma-de-prueba', NOW_MS / 1000 - secondsAgo)
+
 const hostToken = async () => (await call('POST', '/rooms', { body: { code: 'la casa de la moviola' } })).data.token as string
-const padToken = async () => (await call('POST', '/rooms/BCDFG/join', { body: { role: 'pad' } })).data.token as string
-const viewerToken = async () => (await call('POST', '/rooms/BCDFG/join', { body: { role: 'viewer' } })).data.token as string
+const padToken = async () => (await call('POST', '/rooms/BCDFG/join', { body: { role: 'pad', invite: invite() } })).data.token as string
+const viewerToken = async () => (await call('POST', '/rooms/BCDFG/join', { body: { role: 'viewer', invite: invite() } })).data.token as string
 
 describe('creating a room', () => {
 	it('gives a host token to whoever knows the host code', async () => {
@@ -63,11 +72,62 @@ describe('creating a room', () => {
 })
 
 describe('joining a room', () => {
-	it('still needs no code, and never gives a host token', async () => {
-		const pad = await call('POST', '/rooms/BCDFG/join', { body: { role: 'pad' } })
-		expect([pad.status, pad.data.role]).toEqual([200, 'pad'])
-		const asHost = await call('POST', '/rooms/BCDFG/join', { body: { role: 'host', code: 'la casa de la moviola' } })
+	it.each(['pad', 'viewer'])('gives a %s token to whoever brings the room\'s current invite', async (role) => {
+		const { status, data } = await call('POST', '/rooms/BCDFG/join', { body: { role, invite: invite() } })
+		expect(status).toBe(200)
+		expect(verifyToken(data.token, 'firma-de-prueba')).toMatchObject({ room: 'BCDFG', role })
+	})
+
+	it('still takes an invite from the previous bucket, so a code just shown keeps working', async () => {
+		expect((await call('POST', '/rooms/BCDFG/join', { body: { invite: invite('BCDFG', 150) } })).status).toBe(200)
+	})
+
+	it.each([
+		['no invite', { role: 'pad' }],
+		['an empty invite', { role: 'pad', invite: '' }],
+		['a wrong invite', { role: 'pad', invite: 'BCDFGH' }],
+		['an invite for another room', { role: 'pad', invite: invite('BCDFH') }],
+		['an invite that has expired', { role: 'pad', invite: invite('BCDFG', 300) }],
+		['an invite that is not text', { role: 'pad', invite: [invite()] }],
+		['a viewer without an invite', { role: 'viewer' }],
+		['a body that is not JSON', 'BCDFG'],
+	])('refuses %s, and gives no token', async (_, body) => {
+		const { status, data } = await call('POST', '/rooms/BCDFG/join', { body })
+		expect(status).toBe(403)
+		expect(data).toEqual({ error: 'El código ha caducado. Escanea el QR de la tele otra vez.' })
+	})
+
+	it('never gives a host token, not even with the host code and a good invite', async () => {
+		const asHost = await call('POST', '/rooms/BCDFG/join', { body: { role: 'host', code: 'la casa de la moviola', invite: invite() } })
 		expect(asHost.status).toBe(400)
+		expect(asHost.data.token).toBeUndefined()
+	})
+
+	it('accepts the room code in lower case, as a phone may send it', async () => {
+		const { status, data } = await call('POST', '/rooms/bcdfg/join', { body: { invite: invite() } })
+		expect([status, data.room]).toEqual([200, 'BCDFG'])
+	})
+})
+
+describe('a fresh invite for the TV', () => {
+	it('goes to the room\'s own screen, and works for joining', async () => {
+		const created = await call('POST', '/rooms', { body: { code: 'la casa de la moviola' } })
+		const { status, data } = await call('POST', `/rooms/${created.data.room}/invite`, { token: created.data.token })
+		expect(status).toBe(200)
+		expect(data).toEqual({ invite: invite(created.data.room) })
+		expect((await call('POST', `/rooms/${created.data.room}/join`, { body: { invite: data.invite } })).status).toBe(200)
+	})
+
+	it.each([
+		['no token', async () => undefined, 401],
+		['a token signed by someone else', async () => signToken({ room: 'BCDFG', role: 'host', exp: 9999999999 }, 'otra-firma'), 401],
+		['a controller', padToken, 403],
+		['a viewer', viewerToken, 403],
+		['the screen of another room', async () => signToken({ room: 'BCDFH', role: 'host', exp: 9999999999 }, 'firma-de-prueba'), 403],
+	])('is refused to %s', async (_, token, expected) => {
+		const { status, data } = await call('POST', '/rooms/BCDFG/invite', { token: await token() })
+		expect(status).toBe(expected)
+		expect(data.invite).toBeUndefined()
 	})
 })
 

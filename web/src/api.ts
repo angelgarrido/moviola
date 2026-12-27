@@ -1,6 +1,7 @@
 // Llamadas al backend: crear sala, unirse y TMDB a través del proxy (la clave vive en el servidor).
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
+import { ROOM_ALPHABET, ROOM_CODE_LENGTH, demoInvite } from './invite'
 import type { Role, Tmdb } from './types'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
@@ -12,8 +13,8 @@ export interface Session {
 	token: string
 }
 
-const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789'
-const demoRoomCode = () => Array.from({ length: 5 }, () => ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)]).join('')
+const demoRandom = (max: number) => Math.floor(Math.random() * max)
+const demoRoomCode = () => Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_ALPHABET[demoRandom(ROOM_ALPHABET.length)]).join('')
 
 /** The server answered, and said no. `status` lets the caller tell a wrong host code from the rest. */
 export class ApiError extends Error {
@@ -22,10 +23,12 @@ export class ApiError extends Error {
 	}
 }
 
-async function post<T>(path: string, body?: unknown): Promise<T> {
+async function post<T>(path: string, body?: unknown, token?: string): Promise<T> {
 	let response: Response
+	const headers: Record<string, string> = { 'content-type': 'application/json' }
+	if (token) headers.authorization = `Bearer ${token}`
 	try {
-		response = await fetch(`${API_URL}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+		response = await fetch(`${API_URL}/${path}`, { method: 'POST', headers, body: JSON.stringify(body ?? {}) })
 	} catch {
 		throw new Error('No se ha podido conectar con el servidor. Comprueba la conexión.')
 	}
@@ -38,8 +41,13 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 export const createRoom = (hostCode: string): Promise<Session> =>
 	DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms', { code: hostCode })
 
-export const joinRoom = (room: string): Promise<Session> =>
-	DEMO ? Promise.resolve({ room, role: 'pad', token: 'demo' }) : post<Session>(`rooms/${encodeURIComponent(room)}/join`, { role: 'pad' })
+/** `invite`: from the TV's QR or typed code; the server only takes it for a few minutes. Demo mode takes anything. */
+export const joinRoom = (room: string, invite: string): Promise<Session> =>
+	DEMO ? Promise.resolve({ room, role: 'pad', token: 'demo' }) : post<Session>(`rooms/${encodeURIComponent(room)}/join`, { role: 'pad', invite })
+
+/** A fresh invite for the TV's QR and typed code. Only the room's screen (its host token) gets one. */
+export const fetchInvite = (session: Session): Promise<string> =>
+	DEMO ? Promise.resolve(demoInvite(demoRandom)) : post<{ invite: string }>(`rooms/${encodeURIComponent(session.room)}/invite`, {}, session.token).then((data) => data.invite)
 
 export function makeTmdb(token: string): Tmdb {
 	if (DEMO) return demoTmdb
