@@ -11,6 +11,7 @@ import { runTask, type RouterDeps } from './router.js'
 import { isAllowedSite } from './sites.js'
 import { RunStatus, SourceStatus, type BankStore, type EntityItem, type FactItem, type RunItem } from './store.js'
 import { QuizTask, SEARCH } from './tasks.js'
+import { WORTH_WRITING } from './outputs.js'
 import { cleanUrl, sameText, siteOf, sourceKey } from './text.js'
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
 
@@ -21,6 +22,8 @@ export const QUOTE_PAGES = 2
 export const ENOUGH_FACTS = 30
 /** The most interesting facts kept from one page; a long page can yield dozens */
 export const FACTS_PER_PAGE = 8
+/** With this many good facts not yet written from, a run writes from them instead of reading more */
+export const STOCK_FACTS = 10
 /** Below this, a page has nothing to say */
 const MIN_TEXT = 200
 /** Days an entity rests after runs that found nothing: the first time, the second, and from then on */
@@ -50,7 +53,9 @@ export type CollectSummary =
 	| { outcome: 'disabled' | 'exhausted' | 'enough' | 'waiting' | 'unknown' }
 	/** The model provider failed (no credit, an outage): nothing is learnt about the film, so it is not rested */
 	| { outcome: 'failed' }
-	| { outcome: 'done'; pages: number; facts: number; quotes: number; usage: Usage; costUsd: number }
+	/** Enough good facts were waiting: the write step was queued with them, and nothing was read */
+	| { outcome: 'stock'; facts: number }
+	| { outcome: 'done'; pages: number; facts: number; corroborated: number; quotes: number; usage: Usage; costUsd: number }
 
 const isQuoteSite = (site: string) => site.endsWith('wikiquote.org')
 const dayOf = (date: Date) => date.toISOString().slice(0, 10)
@@ -78,10 +83,20 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	const active = (await store.questions(job.entity)).filter((q) => q.status === QuestionStatus.Active).length
 	if (active >= (settings.targets[EntityKind.Film] ?? Infinity)) return { outcome: 'enough' }
 
+	// Good facts already waiting cost only the write step: no searching, no reading
+	const stock = (await store.facts(job.entity)).filter((fact) => !fact.used && (!fact.plan || fact.plan.worth >= WORTH_WRITING))
+	const fromStock = stock.length >= STOCK_FACTS
+
 	const run: RunItem = { entity: job.entity, status: RunStatus.Waiting, misses: previous?.misses ?? 0, pagesRead: 0, factsFound: 0, ...(previous?.exhaustedUntil ? { exhaustedUntil: previous.exhaustedUntil } : {}) }
 	if (!(await store.reserveDailySlot(dayOf(now), settings.dailyCap))) {
 		await store.putRun(run) // the nightly run picks it up when there is room again
 		return { outcome: 'waiting' }
+	}
+
+	if (fromStock) {
+		await deps.queueWrite({ entity: job.entity, facts: stock.map((fact) => fact.id) })
+		await store.putRun({ ...run, status: RunStatus.Done, lastRunAt: now.toISOString() })
+		return { outcome: 'stock', facts: stock.length }
 	}
 
 	const resolved = await deps.resolveFilm(Number(match[1]))
@@ -104,6 +119,7 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	const calls = { made: 0, failed: 0 }
 	const robots = new Map<string, string | null>()
 	const newFacts: FactItem[] = []
+	const corroborated = { count: 0 }
 	let quotes = 0
 	let pages = 0
 
@@ -143,7 +159,7 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		const page = await read(url)
 		if (!page) continue
 		factPages++
-		const found = page.text.length < MIN_TEXT ? 0 : count(await factsFrom(film, page.text, page.source, [...known, ...newFacts], newFacts, deps, spent))
+		const found = page.text.length < MIN_TEXT ? 0 : count(await factsFrom(film, page.text, page.source, [...known, ...newFacts], newFacts, deps, spent, corroborated))
 		await page.done(found)
 	}
 	let quotePages = 0
@@ -167,7 +183,7 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		entity: film.id, status: RunStatus.Done, misses, pagesRead: pages, factsFound: newFacts.length, lastRunAt: now.toISOString(), usage: spent.usage, costUsd,
 		...(foundAny ? {} : { exhaustedUntil: addDays(now, REST_DAYS[Math.min(misses, REST_DAYS.length) - 1]) }),
 	})
-	return { outcome: 'done', pages, facts: newFacts.length, quotes, usage: spent.usage, costUsd }
+	return { outcome: 'done', pages, facts: newFacts.length, corroborated: corroborated.count, quotes, usage: spent.usage, costUsd }
 }
 
 /**
@@ -195,11 +211,20 @@ async function findPages(film: EntityItem, deps: CollectDeps, spent: { usage: Us
 }
 
 /** New facts stored, or null when the model could not be reached */
-async function factsFrom(film: EntityItem, text: string, source: Source, known: FactItem[], newFacts: FactItem[], deps: CollectDeps, spent: { usage: Usage }): Promise<number | null> {
-	const vars = { entities: describe(film), known: known.map((fact) => `- ${fact.statement}`).join('\n') || '(none)', site: source.site, page: text }
-	const result = await runTask(QuizTask.Extract, vars, deps.router, [film.id])
+async function factsFrom(film: EntityItem, text: string, source: Source, known: FactItem[], newFacts: FactItem[], deps: CollectDeps, spent: { usage: Usage }, corroborated: { count: number }): Promise<number | null> {
+	// Numbered, so the model can say which fact a page repeats
+	const vars = { entities: describe(film), known: known.map((fact, i) => `${i}. ${fact.statement}`).join('\n') || '(none)', site: source.site, page: text }
+	const result = await runTask(QuizTask.Extract, vars, deps.router, { entities: [film.id], knownCount: known.length })
 	if (!result.ok) return result.reason === 'invalid' ? 0 : null
 	spent.usage = addUsage(spent.usage, result)
+	// A repeat is another source for the fact we hold, once per site: more sites, a higher rank
+	for (const index of new Set(result.output.same)) {
+		const held = known[index]
+		if (held.sources.some((other) => other.site === source.site)) continue
+		held.sources = [...held.sources, source]
+		await deps.store.putFact(held)
+		corroborated.count++
+	}
 	// The model was told what we hold; this catches what it repeated anyway. Then the page's best few.
 	const fresh = result.output.facts.filter((fact) => !known.some((other) => sameText(other.statement, fact.statement)))
 	let count = 0

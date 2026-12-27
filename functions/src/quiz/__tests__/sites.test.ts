@@ -25,6 +25,7 @@ describe('the prompt files', () => {
 	const inputs: Record<QuizTask, Record<string, string>> = {
 		[QuizTask.Extract]: { entities: 'x', known: 'x', site: 'x', page: 'x' },
 		[QuizTask.Write]: { lang: 'es', entity: 'x', facts: 'x' },
+		[QuizTask.Plan]: { entity: 'x', facts: 'x' },
 		[QuizTask.Check]: { questions: 'x' },
 		[QuizTask.Quote]: { entities: 'x', page: 'x' },
 	}

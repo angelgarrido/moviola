@@ -33,6 +33,15 @@ export enum Topic {
 }
 
 export enum Difficulty { Easy = 'easy', Medium = 'medium', Hard = 'hard' }
+
+/** What a question is for: the film is known and the question is about it, or the film is the answer */
+export enum QuestionPurpose { AboutFilm = 'about-film', GuessFilm = 'guess-film' }
+
+/** What kind of thing answers it, so wrong options can later come from real data (nearby years, the rest of the cast) */
+export enum AnswerType {
+	Year = 'year', Number = 'number', Person = 'person', Film = 'film', Place = 'place',
+	Organisation = 'organisation', Character = 'character', Other = 'other', Statement = 'statement',
+}
 export enum QuestionStatus { Active = 'active', Hidden = 'hidden', Deleted = 'deleted' }
 export enum CreatedBy { Pipeline = 'pipeline', Admin = 'admin', Import = 'import' }
 
@@ -76,6 +85,8 @@ export interface Question {
 	prompt?: string
 	/** The facts it was written from, so a game never asks two questions from the same fact */
 	facts?: string[]
+	/** Whether the film is known when it is asked, or is the answer (then the text never names it) */
+	purpose?: QuestionPurpose
 	createdAt: string
 	shown: number
 	asked: number

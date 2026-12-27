@@ -20,7 +20,11 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		run: async (id) => data.runs.get(id) ?? null,
 		putRun: async (run) => void data.runs.set(run.entity, run),
 		facts: async (entity) => data.facts.filter((fact) => fact.entity === entity),
-		putFact: async (fact) => void data.facts.push(fact),
+		putFact: async (fact) => {
+			const at = data.facts.findIndex((other) => other.id === fact.id)
+			if (at < 0) data.facts.push(fact)
+			else data.facts[at] = fact // a put replaces the item with the same key, as DynamoDB does
+		},
 		questions: async (entity) => data.questions.filter((question) => question.about === entity),
 		putQuestion: async (question) => void data.questions.push(question),
 		source: async (key) => data.sources.get(key) ?? null,

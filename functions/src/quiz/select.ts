@@ -4,10 +4,10 @@
 /** Facts rated below this are only taken when nothing better is left */
 const GOOD_INTEREST = 3
 
-/** Interleaves facts by topic, each topic in order of interest, so a film's questions aren't all about one thing */
-function roundRobin<T extends { topic: string; interest: number }>(facts: T[]): T[] {
+/** Interleaves facts by topic, each topic in order of score, so a film's questions aren't all about one thing */
+function roundRobin<T extends { topic: string }>(facts: T[], score: (fact: T) => number): T[] {
 	const byTopic = new Map<string, T[]>()
-	for (const fact of [...facts].sort((a, b) => b.interest - a.interest)) {
+	for (const fact of [...facts].sort((a, b) => score(b) - score(a))) {
 		byTopic.set(fact.topic, [...(byTopic.get(fact.topic) ?? []), fact])
 	}
 	const queues = [...byTopic.values()]
@@ -16,10 +16,13 @@ function roundRobin<T extends { topic: string; interest: number }>(facts: T[]): 
 	return out
 }
 
-/** Up to `n` facts: the good ones first, spread across topics, then the weak ones if there is room */
-export function selectFacts<T extends { topic: string; interest: number }>(facts: T[], n: number): T[] {
+/**
+ * Up to `n` facts: the good ones first, spread across topics, then the weak ones if there is room. The
+ * score is the fact's interest unless another is given (the plan's worth, once a fact is planned).
+ */
+export function selectFacts<T extends { topic: string; interest: number }>(facts: T[], n: number, score: (fact: T) => number = (fact) => fact.interest): T[] {
 	if (n <= 0) return []
-	const good = roundRobin(facts.filter((fact) => fact.interest >= GOOD_INTEREST))
-	const weak = roundRobin(facts.filter((fact) => fact.interest < GOOD_INTEREST))
+	const good = roundRobin(facts.filter((fact) => score(fact) >= GOOD_INTEREST), score)
+	const weak = roundRobin(facts.filter((fact) => score(fact) < GOOD_INTEREST), score)
 	return [...good, ...weak].slice(0, n)
 }

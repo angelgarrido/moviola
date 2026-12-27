@@ -1,0 +1,124 @@
+# How the question bank works
+
+This explains, step by step, how a film becomes trivia and quote questions: who starts the work, what each worker does, which model does what, and what decides that a fact becomes a question. The reasons behind each choice are in [question-bank.md](question-bank.md); the architecture is in ADRs [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md) and [0015](../adr/0015-llm-router.md). Code: `functions/src/quiz/`.
+
+**Built:** everything up to storing checked questions (steps 1–5). **Coming:** the game reading them, votes and the admin screen (step 6).
+
+## The whole flow
+
+```mermaid
+flowchart TD
+    G["Game starts<br/>(coming)"] --> Q
+    N["Nightly job, 04:00<br/>films that waited for the daily cap"] --> Q
+    M["By hand<br/>npm run quiz:enqueue"] --> Q
+    Q[("Collect queue")] --> C
+
+    subgraph C["1–2 · Collect worker (one film per run)"]
+        C1{"Kill switch on?<br/>Exhausted? Enough questions?<br/>Daily cap left?"} -->|"10+ good facts waiting"| STOCK["Skip reading:<br/>write from them"]
+        C1 -->|go| C2["Who is the film?<br/>TMDB: title, year, saga,<br/>director, three leads"]
+        C2 --> C3["Search the allowed sites<br/>(queries from templates)"]
+        C3 --> C4["Drop pages already read,<br/>sites off the list,<br/>pages robots.txt closes"]
+        C4 --> C5["Read up to 8 fact pages<br/>(stop at 30 new facts)"]
+        C4 --> C6["Read up to 2 quote pages<br/>(Wikiquote)"]
+        C5 --> X["Extract · Opus<br/>new facts, linked to an entity;<br/>repeats add a source instead"]
+        C6 --> QT["Quote · Opus<br/>famous lines, kept only<br/>if word for word on the page"]
+    end
+
+    X --> F[("Facts")]
+    QT --> QS[("Questions")]
+    STOCK --> W
+    X --> WQ[("Write queue")]
+    WQ --> W
+
+    subgraph W["3–5 · Write worker (one film per run)"]
+        P["Plan · Haiku<br/>worth 1–5, purpose, kinds,<br/>answer type, per fact"] --> S["Select<br/>worth 3+, up to 20,<br/>spread across topics"]
+        S --> WR["Write · Opus<br/>questions following each plan"]
+        WR --> CC["Code checks<br/>format, limits, options,<br/>kinds the plan asked for,<br/>never the film's name when<br/>the film is the answer"]
+        CC --> CK["Check · Opus<br/>one verdict per question"]
+    end
+
+    F --> P
+    CK -->|passed| QS
+    QS --> R["6 · The game reads them<br/>(coming), votes and admin"]
+    R -.->|"likes, «Incorrecta»,<br/>share of right answers"| QS
+```
+
+## Step by step
+
+### Who starts the work
+
+A film enters the **collect queue** in three ways: when a game starts with films that need questions (coming with the game's route), from the **nightly job** for films that waited because the day's cap was used up, or **by hand** (`npm run quiz:enqueue -- <tmdb ids>`, with `--again` to ignore the exhausted mark). Each film is one message; the worker takes one film at a time, two at most in parallel. A message that fails three times lands in a dead-letter queue, which fires an alarm.
+
+### 1. Collect: should we spend anything on this film?
+
+Before any model call, in this order:
+
+| Check | If so |
+| --- | --- |
+| The kill switch is off | Nothing happens |
+| The film is **exhausted** (recent runs found nothing) | Nothing, unless queued by hand with `--again` |
+| It already has **enough questions** (5 for a film to start) | Nothing |
+| The **day's cap** (100 films) is used up | It waits for the nightly job |
+| It has **10 or more good facts not yet written from** | No reading: the write step is queued with them |
+
+### 2. Collect: from the web to facts
+
+1. **Identity.** TMDB gives the film's title, original title, year, saga, director and three leads. Only identity: TMDB's synopses and reviews never reach a model.
+2. **Search.** Queries come from templates in code (`"Tiburón" 1975 curiosidades`, `"Jaws" 1975 behind the scenes trivia`, `… frases célebres`), never from the model. Claude's web search only looks at the allowed sites (`sites.ts`); only the result addresses are kept.
+3. **Filter.** Pages already read (every page is recorded, whatever came of it), sites off the list and pages the site's `robots.txt` closes to Anthropic's agents are dropped.
+4. **Read.** Up to 8 fact pages, stopping once the run has 30 new facts, and up to 2 quote pages, so the facts never crowd out the quotes. The page text goes to the model and is never stored.
+5. **Extract** (Opus). From each fact page: the new facts, in our own words, each linked to the film, with a topic, an interest from 1 to 5, its year and whether it can go out of date. At most 8 per page. The model sees the facts we already hold, numbered; when a page repeats one, it returns that number instead, and the page is added as **another source** for it (more sites, a higher rank).
+6. **Quote** (Opus). From each Wikiquote page: famous lines, kept only if they are on the page **word for word**. They are questions already («¿De qué película es esta frase?») and are stored straight away.
+7. New facts go to the **write queue**. A run that found nothing marks the film exhausted for 30 days, then 90, then 180; a run that failed (no credit, an outage) marks nothing and is retried.
+
+### 3. Plan: is each fact worth a question? (Haiku)
+
+The write worker takes every fact of the film **not yet written from**, and plans the ones without a plan (up to 40 at a time, the most interesting first). For each fact, Claude Haiku 5.5 decides:
+
+| Field | What it is |
+| --- | --- |
+| `worth` | 1 to 5: one short clear answer, checkable, fun at a party, within reach of friends who like films. 1–2 means it isn't written. |
+| `purpose` | `about-film`: the players know the film and the question is about it. `guess-film`: the film is the answer. |
+| `kinds` | Which kinds of question fit: choice, number, true or false, two truths and a lie, open. |
+| `answerType` | Year, number, person, film, place, organisation, character, statement or other; later used to take wrong options from real data. |
+
+The plan is kept on the fact, so no fact is planned twice. Planning is classification over short texts, which is why it runs on the cheapest model; whether Haiku plans as well as Opus is measured with `npm run quiz:compare-plan` before relying on it.
+
+### 4. Write: from plans to questions (Opus)
+
+The facts worth 3 or more are ranked by worth and spread across topics; the best **20** are written. Opus writes each one in the kinds its plan names, for its purpose, in Spanish, aiming for mostly easy and medium questions and true-or-false statements about half false. Every fact sent to be written is marked **used**; the ones that didn't make the 20 stay for a later run.
+
+### 5. Check and store
+
+Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, only the kinds the plan asked for, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
+
+### 6. In the game (coming)
+
+The screen will ask for the questions about the films in its pool, draw them weighted by their score (interest, topic, freshness, number of sources, votes), and show the source at the reveal. After each question the phones vote «Me gusta», «No me gusta» or «Incorrecta»; two «Incorrecta» or a run of dislikes hide a question, and after five plays the share of right answers replaces the estimated difficulty.
+
+## Which model does what
+
+| Task | Model | Why |
+| --- | --- | --- |
+| Search | Opus, with web search on the allowed sites | Only the result addresses are kept |
+| Extract | Opus | Reads long pages and rewrites facts in our own words; a Haiku candidate once measured |
+| Quote | Opus | Chooses famous lines; code checks they are verbatim |
+| Plan | **Haiku** | Short classification; a fortieth of Opus's price |
+| Write | Opus | The question's wording and believable wrong options need judgement |
+| Check | Opus | A second, independent opinion |
+
+Every call goes through the task registry (`tasks.ts`): a worker names the task, never the model, so changing one is one line. Prompts are versioned files in `functions/prompts/`.
+
+## What is kept
+
+| Item | What | Why |
+| --- | --- | --- |
+| Entity | A film, person or saga: TMDB id, name, year, related entities | What questions are about |
+| Fact | Statement, topic, interest, year, sources, plan, used | Raw material, planned once, written once |
+| Question | Body, answer, options, purpose, difficulty, sources, fact, model and prompt, votes | What the game plays |
+| Source | Every page looked at: address, site, outcome (never the text) | Never read a page twice |
+| Run | Per film: last outcome, pages read, facts found, tokens, cost, exhausted mark | What happened and what it cost |
+
+## What each run costs
+
+Every collect and write run logs its tokens per model, its searches and an estimated cost, and keeps them on the film's run record. The first run (10 films, before the plan step and the limits) read 100 pages and wrote 570 questions; the next run gives the real cost per film with the current limits.

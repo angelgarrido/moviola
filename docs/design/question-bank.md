@@ -1,5 +1,7 @@
 # Design: question bank (trivia, quotes, soundtrack)
 
+How it works, step by step, with a diagram: [question-bank-flow.md](question-bank-flow.md).
+
 Status: **being built.** The core, the storage and the workers are in `functions/src/quiz/` and `infra/` (see "What is built"); the game's route, the rounds and the admin screen come next, one PR each. This design follows La Gira's (`la-gira/docs/design/question-bank.md`, issue [la-gira#12](https://github.com/angelgarrido/la-gira/issues/12)) and records where Moviola differs. The architecture is in ADRs [0005](../adr/0005-few-simple-lambdas.md), [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md), [0015](../adr/0015-llm-router.md) and [0016](../adr/0016-audio-provider-port.md).
 
 ## Goal
@@ -66,7 +68,9 @@ Game start / nightly / admin ──► Collect queue ──► Collect worker
 
 - At most 8 fact pages and 2 quote pages, so fact pages never crowd out the quotes. Reading stops once the run has 30 new facts.
 - At most 8 facts kept per page: the most interesting ones.
-- The write step uses the best 10 facts (rated 3 or more first, spread across topics, `select.ts`). The rest stay stored for a later run.
+- A **plan** step (Claude Haiku 5.5) rates each unused fact as a question: worth 1–5, purpose (the film known, or the film as the answer), kinds and answer type, kept on the fact. The write step takes the facts worth 3 or more, up to 20, spread across topics (`select.ts`); the rest stay for a later run, and a film with 10 good unused facts is written from them without reading anything new.
+- A page that repeats a fact we hold adds itself as another **source** for it (corroboration), instead of a new fact.
+- When the film is the answer, code drops a question that names it, even through a common word in its title; and a question of a kind its plan didn't ask for.
 - The `v2` prompts ask for mostly easy and medium questions, at most two per fact, and true/false close to half false. The first run was 131 true to 32 false.
 - Every run logs what it spent (tokens per model, searches) and an estimated cost (`usage.ts`), and keeps both on the film's run record. Web searches are counted but not priced until their price is checked.
 - Every question records the fact it came from, and the write step logs the check's rejection reasons.
@@ -118,7 +122,9 @@ In `functions/src/quiz/`. The steps are pure and tested with in-memory fakes; th
 | `tmdb.ts` | A film from TMDB for identity only: title, original title, year, saga, director, three leads |
 | `store.ts`, `dynamoStore.ts` | What is kept, the storage port, and the `Data` table behind it |
 | `collect.ts` | Collect one film: the kill switch, the exhausted mark, the target, the daily cap, then search, filter, `robots.txt`, read, extract facts and quotes, record every page, queue the write step |
-| `write.ts` | Write questions from new facts, check them, store what passes with its sources |
+| `select.ts` | Which facts to plan and write: by score, spread across topics |
+| `usage.ts` | Tokens, searches and estimated cost per run |
+| `write.ts` | Plan unused facts (Haiku), write the worthwhile ones following their plans, enforce the plan in code, check, store; mark facts used |
 | `bank.ts` | What a game gets: active questions about its films and the people and sagas behind them, and up to five films queued |
 | `workers.ts` | The SQS workers (`collect`, `write`, partial batch failures) and the nightly job |
 
@@ -126,9 +132,10 @@ In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write 
 
 ## Next
 
-1. **A second run** on 10 new films, to confirm the limits above and get the real cost per film from the logs.
-2. **A plan step** between consolidation and writing. For each selected fact it decides the purpose (the film is known, or the film is the answer), the kinds that fit, and the data needed: a TMDB image, or wrong options taken from real data such as other films of the same years or the rest of the cast. It's a classification task, so it's the first candidate for Claude Haiku 5.5. Some of it needs no model at all: a fact with a year or a count suits a number question. Before trusting it, compare a few films against Opus. Extract is the other Haiku candidate; it is about a fortieth of Opus's price and does most of the reading.
-3. **The game's route and the rounds:** `POST /quiz/questions` for the screen, then trivia and quotes in the game, with the source at the reveal.
-4. **Votes and the admin screen**, with new questions starting as drafts while the bank is young.
-5. **The soundtrack**, with the iTunes provider.
-6. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.
+1. **Measure Haiku against Opus** on the plan step, over the 994 facts of the first run (`npm run quiz:compare-plan -- <tmdb ids>`, read-only). It costs a few dollars, mostly Opus; run it only when asked.
+2. **A second run** on 10 new films, to confirm the plan step, corroboration and the limits, and get the real cost per film from the logs.
+3. **Wrong options from real data:** the plan's `answerType` says what the answer is; nearby years, the rest of the cast or other films of the same years can replace invented options.
+4. **The game's route and the rounds:** `POST /quiz/questions` for the screen, then trivia and quotes in the game, with the source at the reveal.
+5. **Votes and the admin screen**, with new questions starting as drafts while the bank is young.
+6. **The soundtrack**, with the iTunes provider.
+7. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.

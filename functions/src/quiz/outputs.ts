@@ -2,11 +2,16 @@
 // again: the schema shapes the answer, but only these checks decide what is kept. A malformed answer is
 // null; a bad item inside a good answer is dropped and counted, so a bad prompt shows in the numbers.
 
-import { Difficulty, LIMITS, QuestionKind, Topic, validateBody, type QuestionBody } from './model.js'
+import { AnswerType, Difficulty, LIMITS, QuestionKind, QuestionPurpose, Topic, validateBody, type QuestionBody } from './model.js'
 
 const str = { type: 'string' }
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const list = (items: unknown) => ({ type: 'array', items })
+
+/** The kinds the write step may produce (a function, so the plan's schema above can use it) */
+function WRITABLE_KINDS(): QuestionKind[] {
+	return [QuestionKind.Open, QuestionKind.Choice, QuestionKind.Number, QuestionKind.TrueFalse, QuestionKind.Truths]
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const isText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max
@@ -28,26 +33,83 @@ export interface Fact {
 	citesSite: string
 }
 
+/** `sameAs`: the number of a fact we already hold that the page repeats, or -1 for a new one */
 export const EXTRACT_SCHEMA = obj({
-	facts: list(obj({ about: str, statement: str, topic: { type: 'string', enum: Object.values(Topic) }, interest: { type: 'integer' }, refersTo: str, timeSensitive: { type: 'boolean' }, citesSite: str })),
+	facts: list(obj({ about: str, statement: str, topic: { type: 'string', enum: Object.values(Topic) }, interest: { type: 'integer' }, refersTo: str, timeSensitive: { type: 'boolean' }, citesSite: str, sameAs: { type: 'integer' } })),
 })
 
-export function parseExtract(output: unknown, entities: string[]): { facts: Fact[]; dropped: number } | null {
+/**
+ * New facts, and the numbers of the known facts the page repeats (`same`): a repeat is not a new fact,
+ * it is another source for one we hold. `knownCount` is how many known facts the step was shown.
+ */
+export function parseExtract(output: unknown, entities: string[], knownCount = 0): { facts: Fact[]; same: number[]; dropped: number } | null {
 	if (!isRecord(output) || !Array.isArray(output.facts)) return null
 	const topics: unknown[] = Object.values(Topic)
-	const facts = output.facts.filter((f): f is Fact => isRecord(f)
-		&& entities.includes(f.about as string)
-		&& isText(f.statement, LIMITS.statement)
-		&& topics.includes(f.topic)
-		&& Number.isInteger(f.interest) && (f.interest as number) >= 1 && (f.interest as number) <= 5
-		&& typeof f.refersTo === 'string' && typeof f.timeSensitive === 'boolean' && typeof f.citesSite === 'string')
-	return { facts, dropped: output.facts.length - facts.length }
+	const facts: Fact[] = []
+	const same: number[] = []
+	for (const f of output.facts) {
+		const valid = isRecord(f)
+			&& entities.includes(f.about as string)
+			&& isText(f.statement, LIMITS.statement)
+			&& topics.includes(f.topic)
+			&& Number.isInteger(f.interest) && (f.interest as number) >= 1 && (f.interest as number) <= 5
+			&& typeof f.refersTo === 'string' && typeof f.timeSensitive === 'boolean' && typeof f.citesSite === 'string'
+		const sameAs = isRecord(f) ? (f.sameAs ?? -1) : -1 // an answer without it predates the field: a new fact
+		if (!valid || !Number.isInteger(sameAs) || (sameAs as number) < -1 || (sameAs as number) >= knownCount) continue
+		if ((sameAs as number) >= 0) same.push(sameAs as number)
+		else {
+			const { sameAs: _sameAs, ...fact } = f as unknown as Fact & { sameAs?: number }
+			facts.push(fact)
+		}
+	}
+	return { facts, same, dropped: output.facts.length - facts.length - same.length }
+}
+
+// ── Plan: is a fact worth a question, and what kind ─────────────────────────
+
+/** A fact's plan: how good a question it makes (1–5), for what purpose, in which kinds, answered by what */
+export interface FactPlan {
+	fact: number
+	worth: number
+	purpose: QuestionPurpose
+	kinds: QuestionKind[]
+	answerType: AnswerType
+	reason: string
+}
+
+/** Facts worth at least this become questions */
+export const WORTH_WRITING = 3
+
+export const PLAN_SCHEMA = obj({
+	plans: list(obj({
+		fact: { type: 'integer' }, worth: { type: 'integer' }, purpose: { type: 'string', enum: Object.values(QuestionPurpose) },
+		kinds: list({ type: 'string', enum: WRITABLE_KINDS() }), answerType: { type: 'string', enum: Object.values(AnswerType) }, reason: str,
+	})),
+})
+
+/** One plan per fact, by its number; a fact without a valid plan is null (unplanned, tried again later) */
+export function parsePlan(output: unknown, factCount: number): (FactPlan | null)[] {
+	const plans: (FactPlan | null)[] = Array.from({ length: factCount }, () => null)
+	if (!isRecord(output) || !Array.isArray(output.plans)) return plans
+	const purposes: unknown[] = Object.values(QuestionPurpose)
+	const answers: unknown[] = Object.values(AnswerType)
+	const kinds: unknown[] = WRITABLE_KINDS()
+	for (const p of output.plans) {
+		if (!isRecord(p) || !Number.isInteger(p.fact) || (p.fact as number) < 0 || (p.fact as number) >= factCount) continue
+		if (!Number.isInteger(p.worth) || (p.worth as number) < 1 || (p.worth as number) > 5) continue
+		if (!purposes.includes(p.purpose) || !answers.includes(p.answerType) || typeof p.reason !== 'string') continue
+		if (!Array.isArray(p.kinds) || !p.kinds.every((kind) => kinds.includes(kind))) continue
+		// A fact worth writing must say how
+		if ((p.worth as number) >= WORTH_WRITING && p.kinds.length === 0) continue
+		plans[p.fact as number] = p as unknown as FactPlan
+	}
+	return plans
 }
 
 // ── Write: questions from facts ─────────────────────────────────────────────
 
 /** The kinds the write step may produce; quotes and music clips come from their own steps */
-const WRITTEN_KINDS = [QuestionKind.Open, QuestionKind.Choice, QuestionKind.Number, QuestionKind.TrueFalse, QuestionKind.Truths]
+const WRITTEN_KINDS = WRITABLE_KINDS()
 
 export interface WrittenQuestion { fact: number; body: QuestionBody; difficulty: Difficulty }
 
