@@ -79,7 +79,7 @@ The write worker takes every fact of the film **not yet written from**, and plan
 | --- | --- |
 | `worth` | 1 to 5: one short clear answer, checkable, fun at a party, within reach of friends who like films. 1–2 means it isn't written. |
 | `purpose` | `about-film`: the players know the film and the question is about it. `guess-film`: the film is the answer. |
-| `kinds` | Which kinds of question fit: choice, number, true or false, two truths and a lie, open. |
+| `kinds` | Which kinds of question fit: choice, number (years only: a plan with answer type `number` gets choice instead), true or false, two truths and a lie, open. |
 | `answerType` | Year, number, person, film, place, organisation, character, statement or other; later used to take wrong options from real data. |
 
 The plan is kept on the fact, so no fact is planned twice. Planning is classification over short texts, which is why it runs on the cheapest model; whether Haiku plans as well as Opus is measured with `npm run quiz:compare-plan` before relying on it.
