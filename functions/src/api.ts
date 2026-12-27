@@ -1,13 +1,14 @@
 // API mínima detrás de una Function URL: crear sala, unirse y proxy de TMDB.
 // La clave de TMDB nunca sale de aquí; el proxy solo acepta las rutas que usa el juego
 // y exige un token de sala válido.
+// Creating a room needs the host code, and each role's token only reaches what `access.ts` allows.
 import { randomInt } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
+import { sameSecret, tmdbRequest } from './access.js'
 import { type Role, isRoomCode, newRoomCode, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
-const TMDB_ALLOWED = /^(discover\/movie|search\/movie|movie\/\d+|movie\/\d+\/videos)$/
 const JOIN_ROLES: Role[] = ['pad', 'viewer']
 
 const json = (statusCode: number, body: unknown, headers: Record<string, string> = {}): APIGatewayProxyResultV2 => ({
@@ -26,23 +27,25 @@ function bearer(event: APIGatewayProxyEventV2) {
 	return header.startsWith('Bearer ') ? verifyToken(header.slice(7), Resource.SecretRoomTokenKey.value) : null
 }
 
-/** Papel pedido en el cuerpo; un cuerpo ilegible se trata como mando */
-function requestedRole(body: string | undefined): Role {
+/** The request's JSON body; anything unreadable counts as an empty one */
+function bodyOf(body: string | undefined): { role?: Role; code?: unknown } {
 	try {
-		return (JSON.parse(body || '{}') as { role?: Role }).role ?? 'pad'
+		const parsed: unknown = JSON.parse(body || '{}')
+		return parsed && typeof parsed === 'object' ? parsed : {}
 	} catch {
-		return 'pad'
+		return {}
 	}
 }
 
 async function proxyTmdb(path: string, event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
-	if (!TMDB_ALLOWED.test(path)) return json(404, { error: 'Ruta no permitida' })
-	if (!bearer(event)) return json(401, { error: 'Falta un token de sala válido' })
-	const query = new URLSearchParams(event.rawQueryString)
-	// Clients never choose the credentials: drop any key they send. TMDB gets the read access
-	// token in a header, so it never ends up in a URL or in request logs.
-	query.delete('api_key')
-	const response = await fetch(`https://api.themoviedb.org/3/${path}?${query}`, {
+	const claims = bearer(event)
+	if (!claims) return json(401, { error: 'Falta un token de sala válido' })
+	// Only the routes and parameters the game uses from this role. That also keeps clients from
+	// choosing the credentials: `api_key` is not on any list. TMDB gets the read access token in a
+	// header, so it never ends up in a URL or in request logs.
+	const allowed = tmdbRequest(claims.role, path, new URLSearchParams(event.rawQueryString))
+	if (!allowed.ok) return json(allowed.status, { error: allowed.error })
+	const response = await fetch(`https://api.themoviedb.org/3/${path}?${allowed.query}`, {
 		headers: { authorization: `Bearer ${Resource.SecretTmdbToken.value}`, accept: 'application/json' },
 	})
 	return {
@@ -56,12 +59,16 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 	const method = event.requestContext.http.method
 	const path = event.rawPath.replace(/^\/+|\/+$/g, '')
 
-	if (method === 'POST' && path === 'rooms') return json(200, issue(newRoomCode(randomInt), 'host'))
+	if (method === 'POST' && path === 'rooms') {
+		// The host token is what opens TMDB, so only whoever knows the host code gets one
+		if (!sameSecret(bodyOf(event.body).code, Resource.SecretHostCode.value)) return json(403, { error: 'Código de anfitrión incorrecto.' })
+		return json(200, issue(newRoomCode(randomInt), 'host'))
+	}
 
 	const join = /^rooms\/([^/]+)\/join$/.exec(path)
 	if (method === 'POST' && join) {
 		const room = join[1].toUpperCase()
-		const role = requestedRole(event.body)
+		const role = bodyOf(event.body).role ?? 'pad'
 		if (!isRoomCode(room)) return json(400, { error: 'Código de sala no válido' })
 		if (!JOIN_ROLES.includes(role)) return json(400, { error: 'Papel no válido' })
 		return json(200, issue(room, role))

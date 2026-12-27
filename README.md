@@ -42,7 +42,7 @@ npm run deploy:dev          # carga .secrets.dev y despliega el stage dev
 | `npm run secrets:load` / `:load-dev` / `:load-prod` | Solo carga los secretos |
 | `npm run remove -- --stage <stage>` | Borra un stage |
 
-Secretos (ver `.secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`) y `SecretRoomTokenKey`. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
+Secretos (ver `.secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey` y `SecretHostCode` (el código de anfitrión). Los tres tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
 
 CloudFront, su certificado (us-east-1) y el registro DNS de Route 53 quedan fuera de `eu-west-3`; `npx sst remove --stage <stage>` lo borra todo igualmente.
 
@@ -88,6 +88,13 @@ Logo, colores, tipografía, personajes y tono de voz: [`docs/brand/brand-book.md
 - Películas: cada categoría saca las suyas de las más votadas en TMDB, a elegir entre «Muy conocidas» (unas 300), «Conocidas» (unas 1.000, por defecto) y «Para cinéfilos» (unas 3.000). Con «Sin cortos», activado por defecto, se dejan fuera las películas de menos de 30 minutos.
 - Sin repeticiones: la pantalla recuerda las películas ya jugadas y no las repite mientras queden otras en las categorías elegidas. «Olvidar películas jugadas», en la sala de espera, empieza de cero. Las listas de películas de TMDB también se guardan en la pantalla durante 30 días, así que repetir categorías apenas hace peticiones.
 
+## Quién puede usar el servidor
+
+No hay cuentas ni base de datos. El servidor se protege con dos cosas:
+
+- **Código de anfitrión.** Para crear una partida hay que escribirlo en la portada. Se pide una vez por dispositivo y se guarda en él; si el código cambia, lo vuelve a pedir. Unirse a una partida con el código de sala no lo necesita.
+- **Cada papel llega solo a lo suyo en TMDB.** La pantalla puede pedir películas, fichas, tráileres y buscar títulos. Un mando solo puede buscar títulos. Un espectador, nada. Además, el proxy rechaza cualquier parámetro que el juego no use.
+
 ## Si la tele enseña una versión antigua
 
 Tras un despliegue, la portada tiene el botón «Recargar la última versión»: vacía lo que el navegador tenga guardado y vuelve a pedir la página y sus archivos. El botón sale en todos los stages menos en `prod`. Al lado sale la fecha de la versión cargada, para comparar dos dispositivos de un vistazo.
@@ -99,7 +106,7 @@ El orden de trabajo y los motivos están en [`docs/next-steps.md`](docs/next-ste
 - Ya está desplegado en `dev` y se ha jugado una partida con móviles, pero con la versión anterior del modo en voz alta. Falta jugar la versión actual.
 - Las pruebas de póster, reparto, personajes y sinopsis solo se han probado con las películas inventadas del modo demostración. Falta ver con TMDB real cuántas películas tienen póster sin texto y nombres de personaje en español.
 - Si la pantalla se recarga, la partida sigue (misma sala, marcador y turno), pero si se cierra la pestaña o el navegador se pierde.
-- `POST /rooms` es público: conviene limitar peticiones antes de difundir la dirección.
+- Crear partida pide el código de anfitrión, pero no hay límite de intentos ni de peticiones (issue 18): que el código sea largo. Falta también poner un tope al gasto: un límite de ejecuciones simultáneas en la función de la API (antes hay que comprobar la cuota de la cuenta con `aws lambda get-account-settings`) y una alerta de presupuesto en AWS.
 - `index.html` de la raíz es la versión anterior de un solo archivo, que sigue publicada en GitHub Pages hasta que el dominio nuevo funcione.
 
 Este producto usa la API de TMDB, pero no está avalado ni certificado por TMDB.

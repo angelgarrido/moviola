@@ -15,6 +15,13 @@ export interface Session {
 const ROOM_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789'
 const demoRoomCode = () => Array.from({ length: 5 }, () => ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)]).join('')
 
+/** The server answered, and said no. `status` lets the caller tell a wrong host code from the rest. */
+export class ApiError extends Error {
+	constructor(message: string, readonly status: number) {
+		super(message)
+	}
+}
+
 async function post<T>(path: string, body?: unknown): Promise<T> {
 	let response: Response
 	try {
@@ -23,12 +30,13 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 		throw new Error('No se ha podido conectar con el servidor. Comprueba la conexión.')
 	}
 	const data = await response.json().catch(() => ({}))
-	if (!response.ok) throw new Error(data.error ?? `El servidor ha respondido con el error ${response.status}.`)
+	if (!response.ok) throw new ApiError(data.error ?? `El servidor ha respondido con el error ${response.status}.`, response.status)
 	return data as T
 }
 
-export const createRoom = (): Promise<Session> =>
-	DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms')
+/** `hostCode`: what the server asks for before it lets a device be the screen. Demo mode has no server to ask. */
+export const createRoom = (hostCode: string): Promise<Session> =>
+	DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms', { code: hostCode })
 
 export const joinRoom = (room: string): Promise<Session> =>
 	DEMO ? Promise.resolve({ room, role: 'pad', token: 'demo' }) : post<Session>(`rooms/${encodeURIComponent(room)}/join`, { role: 'pad' })
