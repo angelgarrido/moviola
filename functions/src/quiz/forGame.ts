@@ -1,15 +1,21 @@
-// What the screen gets of a stored question for the lightning round: only the kinds that work as
-// options on the phones, and only questions about a film, because the screen names the film above each
-// question. The screen builds the options; the answer travels with them but only ever to the screen.
+// What the screen gets of a stored question for the lightning round: only questions that work as
+// options on the phones (never a free-text answer), and only questions about a film, because the screen
+// names the film above each question. The screen builds the options; the answer travels with them but
+// only ever to the screen.
 
-import { QuestionKind, type Question } from './model.js'
+import { AnswerType, QuestionKind, type Question } from './model.js'
 import { voteFactor } from './ranking.js'
+import type { BankStore } from './store.js'
 
 export type GameAnswer =
 	| { kind: 'choice'; right: string; wrong: string[] }
 	| { kind: 'true-false'; value: boolean }
 	/** A year, which the screen turns into four nearby years */
 	| { kind: 'year'; year: number }
+	/** Any other figure (money, a count, a duration), which the screen turns into four nearby figures */
+	| { kind: 'figure'; value: number }
+	/** Two truths and a lie, asked as «¿Cuál es la mentira?» with the three statements as options */
+	| { kind: 'lie'; lie: string; truths: string[] }
 
 export interface GameQuestion {
 	id: string
@@ -21,29 +27,61 @@ export interface GameQuestion {
 	answer: GameAnswer
 }
 
-/** Years cinema can have; a number outside them is a count or money, never a year */
+/** Years cinema can have; a number outside them is never a year */
 const FIRST_YEAR = 1880
 const LAST_YEAR = 2100
 
-function playable(q: Question): { text: string; answer: GameAnswer } | null {
+/** Words that ask for a date, accents stripped; «años» (of age, of a career) is not one of them */
+const ASKS_FOR_DATE = /\b(cuando|ano|fecha)\b/
+const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+function isYear(value: number, text: string, answerType?: AnswerType): boolean {
+	if (!Number.isInteger(value) || value < FIRST_YEAR || value > LAST_YEAR) return false
+	return answerType === AnswerType.Year || ASKS_FOR_DATE.test(plain(text))
+}
+
+function playable(q: Question, answerType?: AnswerType): { text: string; answer: GameAnswer } | null {
 	const body = q.body
 	switch (body.kind) {
 		case QuestionKind.Choice:
 			return { text: body.text, answer: { kind: 'choice', right: body.answer, wrong: body.options } }
+		case QuestionKind.Open:
+			// The round never asks for free text: only an open question that carries its own wrong options
+			if (body.options.length !== 3) return null
+			return { text: body.text, answer: { kind: 'choice', right: body.answer, wrong: body.options } }
 		case QuestionKind.TrueFalse:
 			return { text: body.text, answer: { kind: 'true-false', value: body.answer } }
+		case QuestionKind.Truths:
+			return { text: body.text, answer: { kind: 'lie', lie: body.lie, truths: body.truths } }
 		case QuestionKind.Number:
-			// Only a year: any other figure (money, counts) must be asked with options written for it
-			if (!/\baño\b/i.test(body.text) || !Number.isInteger(body.answer) || body.answer < FIRST_YEAR || body.answer > LAST_YEAR) return null
-			return { text: body.text, answer: { kind: 'year', year: body.answer } }
+			if (!Number.isFinite(body.answer) || body.answer < 0) return null
+			if (isYear(body.answer, body.text, answerType)) return { text: body.text, answer: { kind: 'year', year: body.answer } }
+			return { text: body.text, answer: { kind: 'figure', value: body.answer } }
 		default:
 			return null
 	}
 }
 
-export function forGame(q: Question): GameQuestion | null {
+/** `answerType`: the plan's answer type of the fact the question was written from, when known */
+export function forGame(q: Question, answerType?: AnswerType): GameQuestion | null {
 	const film = /^film:(\d+)$/.exec(q.about)
-	const game = playable(q)
+	const game = playable(q, answerType)
 	if (!film || !game) return null
 	return { id: q.id, film: Number(film[1]), weight: voteFactor(q), ...game }
+}
+
+/**
+ * The questions cut for the game. A number question's answer type lives in the plan of the fact it was
+ * written from, not on the question, so the facts are read here: once per entity and only for number
+ * questions. The screen only gets the verdict (`year` or `figure`), never the plan.
+ */
+export async function gameQuestions(questions: Question[], store: Pick<BankStore, 'facts'>): Promise<GameQuestion[]> {
+	const answerTypes = new Map<string, AnswerType>()
+	const read = new Set<string>()
+	for (const q of questions) {
+		if (q.body.kind !== QuestionKind.Number || !q.facts?.length || read.has(q.about)) continue
+		read.add(q.about)
+		for (const fact of await store.facts(q.about)) if (fact.plan) answerTypes.set(fact.id, fact.plan.answerType)
+	}
+	return questions.flatMap((q) => forGame(q, q.facts?.map((id) => answerTypes.get(id)).find(Boolean)) ?? [])
 }

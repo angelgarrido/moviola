@@ -87,6 +87,17 @@ export const PLAN_SCHEMA = obj({
 	})),
 })
 
+/**
+ * A figure (money, a count, a duration) is never written as `number`, only as `choice` with wrong
+ * options the writer picks: a guessed figure is hard to judge aloud, and options built by rule are less
+ * believable. The prompt asks for it too; this holds it when the plan forgets. A year may stay `number`.
+ */
+function figuresAsChoice(plan: FactPlan): FactPlan {
+	if (plan.answerType !== AnswerType.Number || !plan.kinds.includes(QuestionKind.Number)) return plan
+	const kinds = plan.kinds.filter((kind) => kind !== QuestionKind.Number)
+	return { ...plan, kinds: kinds.includes(QuestionKind.Choice) ? kinds : [QuestionKind.Choice, ...kinds] }
+}
+
 /** One plan per fact, by its number; a fact without a valid plan is null (unplanned, tried again later) */
 export function parsePlan(output: unknown, factCount: number): (FactPlan | null)[] {
 	const plans: (FactPlan | null)[] = Array.from({ length: factCount }, () => null)
@@ -101,7 +112,7 @@ export function parsePlan(output: unknown, factCount: number): (FactPlan | null)
 		if (!Array.isArray(p.kinds) || !p.kinds.every((kind) => kinds.includes(kind))) continue
 		// A fact worth writing must say how
 		if ((p.worth as number) >= WORTH_WRITING && p.kinds.length === 0) continue
-		plans[p.fact as number] = p as unknown as FactPlan
+		plans[p.fact as number] = figuresAsChoice(p as unknown as FactPlan)
 	}
 	return plans
 }

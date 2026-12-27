@@ -5,7 +5,7 @@ import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs'
 import { Resource } from 'sst'
 import { questionsForFilms } from './bank.js'
 import { dynamoStore } from './dynamoStore.js'
-import { forGame, type GameQuestion } from './forGame.js'
+import { gameQuestions, type GameQuestion } from './forGame.js'
 import type { BankStore } from './store.js'
 import { applyVotes, type VoteCounts } from './votes.js'
 
@@ -22,7 +22,7 @@ export async function bankQuestions(tmdbIds: number[]): Promise<{ questions: Gam
 		queueCollect: (job) => queue.send(new SendMessageCommand({ QueueUrl: Resource.QuizCollectQueue.url, MessageBody: JSON.stringify(job) })).then(() => undefined),
 		now: () => new Date(),
 	})
-	return { questions: questions.flatMap((q) => forGame(q) ?? []), queued }
+	return { questions: await gameQuestions(questions, bankStore()), queued }
 }
 
 export const bankVotes = (votes: VoteCounts[]) => applyVotes(votes, bankStore())

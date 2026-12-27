@@ -40,6 +40,7 @@ export interface BankQuestion {
 	text: string
 	weight: number
 	answer: { kind: 'choice'; right: string; wrong: string[] } | { kind: 'true-false'; value: boolean } | { kind: 'year'; year: number }
+		| { kind: 'figure'; value: number } | { kind: 'lie'; lie: string; truths: string[] }
 }
 
 export const LIGHTNING_QUESTIONS = 5
@@ -134,6 +135,56 @@ export function buildLightning(films: LightningFilm[], random: () => number, opt
 	return out
 }
 
+/** Up to 20, a figure is a count and its wrong options are nearby whole numbers */
+const SMALL_COUNT = 20
+/** Larger figures go up and down in proportional steps; the right one is the 1 */
+const LADDER = [0.5, 0.65, 0.8, 1, 1.25, 1.5, 2]
+
+/** Spanish digits: dots between thousands, a comma before the decimals (at most one) */
+function digits(value: number): string {
+	const [whole, decimals] = (Math.round(value * 10) / 10).toFixed(1).split('.')
+	const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+	return decimals === '0' ? grouped : `${grouped},${decimals}`
+}
+
+/** «150 millones», «1,2 millones», «2,5 mil millones», «4.500»; with the unit the question asks in */
+function formatFigure(value: number, text: string): string {
+	const scaled = (unit: number) => digits(value / unit >= 10 ? Math.round(value / unit) : value / unit)
+	const number = value >= 1e9 ? `${scaled(1e9)} mil millones` : value >= 1e6 ? `${scaled(1e6)} millones` : digits(value)
+	const asks = plain(text)
+	if (/dolares/.test(asks) || text.includes('$')) return `${number}${value >= 1e6 ? ' de' : ''} dólares`
+	if (/minutos/.test(asks)) return `${number} minutos`
+	return number
+}
+
+/** As many significant figures as the right answer has (2 or 3), so no option looks rounder than it */
+function significant(value: number): number {
+	const figures = String(value).replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length
+	return Math.min(3, Math.max(2, figures))
+}
+const roundTo = (value: number, figures: number) => Number(value.toPrecision(figures))
+
+/**
+ * Four options for a figure that isn't a year: the right one and three believable neighbours. Where the
+ * right one sits among them (lowest, highest or in between) is drawn at random, so its place gives
+ * nothing away, except that no option is ever negative: 0 is always the lowest.
+ */
+export function figureOptions(value: number, text: string, random: () => number): { options: string[]; answer: number } {
+	let values: number[]
+	if (Number.isInteger(value) && value <= SMALL_COUNT) {
+		const step = Math.max(1, Math.round(value / 4))
+		const rank = Math.floor(random() * (Math.min(3, Math.floor(value / step)) + 1))
+		values = [0, 1, 2, 3].map((i) => value + (i - rank) * step)
+	} else {
+		const rank = Math.floor(random() * 4)
+		const figures = significant(value)
+		values = LADDER.slice(3 - rank, 7 - rank).map((factor) => (factor === 1 ? value : roundTo(value * factor, figures)))
+	}
+	const right = formatFigure(value, text)
+	const options = shuffle(values.map((v) => formatFigure(v, text)), random)
+	return { options, answer: options.indexOf(right) }
+}
+
 /** A bank question as the round plays it, under its film's title and poster; null when it can't be played */
 export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number): Built | null {
 	const ask = (options: string[], answer: number): Built => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
@@ -149,6 +200,15 @@ export function fromBank(q: BankQuestion, film: LightningFilm, random: () => num
 			const { year } = q.answer
 			const built = choice(String(year), YEAR_OFFSETS.map((offset) => String(year + offset)), random)
 			return built && ask(built.options, built.answer)
+		}
+		case 'figure': {
+			const built = figureOptions(q.answer.value, q.text, random)
+			return ask(built.options, built.answer)
+		}
+		case 'lie': {
+			// Three options, A–C: the lie is the answer
+			const options = shuffle([q.answer.lie, ...q.answer.truths], random)
+			return ask(options, options.indexOf(q.answer.lie))
 		}
 		default:
 			return null

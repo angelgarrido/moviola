@@ -47,7 +47,7 @@ describe('writing and checking questions for a film', () => {
 		expect(store.data.questions).toEqual([expect.objectContaining({
 			id: 'q1', about: 'film:578', related: ['person:488'], lang: 'es', topic: Topic.Production, difficulty: 'medium', status: 'active', createdBy: 'pipeline',
 			body: { kind: QuestionKind.Choice, text: choice.text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] },
-			sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], refersTo: '1975', model: 'claude-opus-5-5', prompt: 'write.v3.md', facts: ['f1'], purpose: QuestionPurpose.AboutFilm,
+			sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], refersTo: '1975', model: 'claude-opus-5-5', prompt: 'write.v4.md', facts: ['f1'], purpose: QuestionPurpose.AboutFilm,
 			shown: 0, likes: 0, dislikes: 0, wrong: 0,
 		})])
 		// The check sees each question with its answer and the fact it came from
