@@ -1596,3 +1596,31 @@ describe('renaming a team from its controller', () => {
 		expect(s.phase).toBe('guess')
 	})
 })
+
+describe('old browsers', () => {
+	// LG TVs run an old Chromium (webOS 5 to 23: Chrome 79 to 94), without `structuredClone` (Chrome 98)
+	// or `Array.prototype.at` (Chrome 92). The screen runs the engine, so a whole turn must work without them.
+	it('plays a whole turn without structuredClone or Array.prototype.at', async () => {
+		const { structuredClone: realClone } = globalThis
+		const realAt = Array.prototype.at
+		delete (globalThis as any).structuredClone
+		delete (Array.prototype as any).at
+		try {
+			const { game, snapshots, s } = await newGame({ clues: ['characters'] })
+			await game.command(0, rightGuess(game))
+			expect(s.phase).toBe('place')
+			expect(s.place?.msg).toContain('acierta la película')
+			await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+			expect(s.phase).toBe('reveal')
+			expect(s.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+			// What goes out is a copy: changing the game afterwards must not change a snapshot already sent
+			const sent = snapshots[snapshots.length - 1]
+			s.teams[0].score = 99
+			expect(sent.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+			expect(game.save().snap.teams[0].score).toBe(99)
+		} finally {
+			globalThis.structuredClone = realClone
+			Array.prototype.at = realAt
+		}
+	})
+})
