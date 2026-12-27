@@ -12,9 +12,15 @@ import { isAllowedSite } from './sites.js'
 import { RunStatus, SourceStatus, type BankStore, type EntityItem, type FactItem, type RunItem } from './store.js'
 import { QuizTask, SEARCH } from './tasks.js'
 import { cleanUrl, sameText, siteOf, sourceKey } from './text.js'
+import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
 
-/** Pages read per entity and run */
-export const MAX_PAGES = 10
+/** Pages read per entity and run: most for facts, a share kept for quotes, so fact pages never crowd them out */
+export const FACT_PAGES = 8
+export const QUOTE_PAGES = 2
+/** Enough new facts for one run: the write step uses the best ten, so more only costs reading */
+export const ENOUGH_FACTS = 30
+/** The most interesting facts kept from one page; a long page can yield dozens */
+export const FACTS_PER_PAGE = 8
 /** Below this, a page has nothing to say */
 const MIN_TEXT = 200
 /** Days an entity rests after runs that found nothing: the first time, the second, and from then on */
@@ -44,7 +50,7 @@ export type CollectSummary =
 	| { outcome: 'disabled' | 'exhausted' | 'enough' | 'waiting' | 'unknown' }
 	/** The model provider failed (no credit, an outage): nothing is learnt about the film, so it is not rested */
 	| { outcome: 'failed' }
-	| { outcome: 'done'; pages: number; facts: number; quotes: number }
+	| { outcome: 'done'; pages: number; facts: number; quotes: number; usage: Usage; costUsd: number }
 
 const isQuoteSite = (site: string) => site.endsWith('wikiquote.org')
 const dayOf = (date: Date) => date.toISOString().slice(0, 10)
@@ -87,21 +93,22 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	await store.putEntity(film)
 	for (const entity of resolved.related) if (!(await store.entity(entity.id))) await store.putEntity(entity)
 
-	const search = await findPages(film, deps)
+	const spent = { usage: emptyUsage() }
+	const search = await findPages(film, deps, spent)
 	const failed = async () => {
 		await store.putRun({ ...run, status: RunStatus.Failed, lastRunAt: now.toISOString() })
 		return { outcome: 'failed' } as const
 	}
 	if (search.failed) return failed()
-	const urls = search.urls
 	const known = await store.facts(film.id)
 	const calls = { made: 0, failed: 0 }
 	const robots = new Map<string, string | null>()
 	const newFacts: FactItem[] = []
 	let quotes = 0
 	let pages = 0
-	for (const url of urls) {
-		if (pages >= MAX_PAGES) break
+
+	/** Reads one page if robots.txt allows it, recording it either way; null when it can't be read */
+	const read = async (url: string) => {
 		const site = siteOf(url)
 		const record = { key: sourceKey(url), url, site, entities: [film.id], fetchedAt: now.toISOString(), facts: 0 }
 		const parsed = new URL(url)
@@ -113,25 +120,41 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		const rules = robots.get(parsed.host)
 		if (rules === null || !siteAllowsAi(rules ?? '', parsed.pathname + parsed.search)) {
 			await store.putSource({ ...record, status: SourceStatus.Blocked })
-			continue
+			return null
 		}
 		const page = await deps.fetchText(url)
 		if (!page || page.status >= 300) {
 			await store.putSource({ ...record, status: SourceStatus.Error })
-			continue
+			return null
 		}
 		pages++
-		const text = htmlToText(page.body)
-		const source: Source = { url, site }
-		let found = 0
-		if (text.length >= MIN_TEXT) {
-			const result = isQuoteSite(site) ? await quotesFrom(film, text, source, deps) : await factsFrom(film, text, source, [...known, ...newFacts], newFacts, deps)
-			calls.made++
-			if (result === null) calls.failed++
-			found = result ?? 0
-		}
-		if (isQuoteSite(site)) quotes += found
-		await store.putSource({ ...record, status: found ? SourceStatus.Used : SourceStatus.NoFacts, facts: found })
+		return { text: htmlToText(page.body), source: { url, site } as Source, done: (found: number) => store.putSource({ ...record, status: found ? SourceStatus.Used : SourceStatus.NoFacts, facts: found }) }
+	}
+	/** Counts a model call; null means the provider failed */
+	const count = (result: number | null) => {
+		calls.made++
+		if (result === null) calls.failed++
+		return result ?? 0
+	}
+
+	let factPages = 0
+	for (const url of search.factUrls) {
+		if (factPages >= FACT_PAGES || newFacts.length >= ENOUGH_FACTS) break
+		const page = await read(url)
+		if (!page) continue
+		factPages++
+		const found = page.text.length < MIN_TEXT ? 0 : count(await factsFrom(film, page.text, page.source, [...known, ...newFacts], newFacts, deps, spent))
+		await page.done(found)
+	}
+	let quotePages = 0
+	for (const url of search.quoteUrls) {
+		if (quotePages >= QUOTE_PAGES) break
+		const page = await read(url)
+		if (!page) continue
+		quotePages++
+		const found = page.text.length < MIN_TEXT ? 0 : count(await quotesFrom(film, page.text, page.source, deps, spent))
+		quotes += found
+		await page.done(found)
 	}
 
 	// Every model call failed: the pages may well have had something, so the film is not rested
@@ -139,22 +162,27 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	if (newFacts.length) await deps.queueWrite({ entity: film.id, facts: newFacts.map((fact) => fact.id) })
 	const foundAny = newFacts.length + quotes > 0
 	const misses = foundAny ? 0 : run.misses + 1
+	const costUsd = estimateCostUsd(spent.usage)
 	await store.putRun({
-		entity: film.id, status: RunStatus.Done, misses, pagesRead: pages, factsFound: newFacts.length, lastRunAt: now.toISOString(),
+		entity: film.id, status: RunStatus.Done, misses, pagesRead: pages, factsFound: newFacts.length, lastRunAt: now.toISOString(), usage: spent.usage, costUsd,
 		...(foundAny ? {} : { exhaustedUntil: addDays(now, REST_DAYS[Math.min(misses, REST_DAYS.length) - 1]) }),
 	})
-	return { outcome: 'done', pages, facts: newFacts.length, quotes }
+	return { outcome: 'done', pages, facts: newFacts.length, quotes, usage: spent.usage, costUsd }
 }
 
-/** Search results for the film's queries: clean, on the allowed list, not read before, each once. `failed` when no search got an answer. */
-async function findPages(film: EntityItem, deps: CollectDeps): Promise<{ urls: string[]; failed: boolean }> {
+/**
+ * Search results for the film's queries: clean, on the allowed list, not read before, each once, split into
+ * quote pages (Wikiquote) and fact pages. `failed` when no search got an answer.
+ */
+async function findPages(film: EntityItem, deps: CollectDeps, spent: { usage: Usage }): Promise<{ factUrls: string[]; quoteUrls: string[]; failed: boolean }> {
 	const provider = deps.router.providers[SEARCH.provider as LlmProviderCode]
-	if (!provider) return { urls: [], failed: true }
+	if (!provider) return { factUrls: [], quoteUrls: [], failed: true }
 	const target = { kind: film.kind, name: film.name, originalName: film.originalName, year: film.year }
 	const urls: string[] = []
 	let answered = 0
 	for (const query of [...queriesFor(target, 'facts'), ...queriesFor(target, 'quotes')]) {
 		const hits = await provider.search({ model: SEARCH.model, query, allowedDomains: [...deps.sites], maxUses: SEARCH.maxUses, timeoutMs: SEARCH.timeoutMs })
+		spent.usage = addUsage(spent.usage, { search: true })
 		if (hits) answered++
 		for (const hit of hits ?? []) {
 			const url = cleanUrl(hit.url)
@@ -163,17 +191,19 @@ async function findPages(film: EntityItem, deps: CollectDeps): Promise<{ urls: s
 			urls.push(url)
 		}
 	}
-	return { urls, failed: answered === 0 }
+	return { factUrls: urls.filter((url) => !isQuoteSite(siteOf(url))), quoteUrls: urls.filter((url) => isQuoteSite(siteOf(url))), failed: answered === 0 }
 }
 
 /** New facts stored, or null when the model could not be reached */
-async function factsFrom(film: EntityItem, text: string, source: Source, known: FactItem[], newFacts: FactItem[], deps: CollectDeps): Promise<number | null> {
+async function factsFrom(film: EntityItem, text: string, source: Source, known: FactItem[], newFacts: FactItem[], deps: CollectDeps, spent: { usage: Usage }): Promise<number | null> {
 	const vars = { entities: describe(film), known: known.map((fact) => `- ${fact.statement}`).join('\n') || '(none)', site: source.site, page: text }
 	const result = await runTask(QuizTask.Extract, vars, deps.router, [film.id])
 	if (!result.ok) return result.reason === 'invalid' ? 0 : null
+	spent.usage = addUsage(spent.usage, result)
+	// The model was told what we hold; this catches what it repeated anyway. Then the page's best few.
+	const fresh = result.output.facts.filter((fact) => !known.some((other) => sameText(other.statement, fact.statement)))
 	let count = 0
-	for (const fact of result.output.facts) {
-		// The model was told what we hold; this catches what it repeated anyway
+	for (const fact of [...fresh].sort((a, b) => b.interest - a.interest).slice(0, FACTS_PER_PAGE)) {
 		if (known.some((other) => sameText(other.statement, fact.statement))) continue
 		const item: FactItem = { ...fact, id: deps.newId(), entity: film.id, sources: [source], model: result.model, prompt: result.prompt, createdAt: deps.now().toISOString() }
 		await deps.store.putFact(item)
@@ -184,9 +214,10 @@ async function factsFrom(film: EntityItem, text: string, source: Source, known: 
 	return count
 }
 
-async function quotesFrom(film: EntityItem, text: string, source: Source, deps: CollectDeps): Promise<number | null> {
+async function quotesFrom(film: EntityItem, text: string, source: Source, deps: CollectDeps, spent: { usage: Usage }): Promise<number | null> {
 	const result = await runTask(QuizTask.Quote, { entities: describe(film), page: text }, deps.router, { page: text, entities: [film.id] })
 	if (!result.ok) return result.reason === 'invalid' ? 0 : null
+	spent.usage = addUsage(spent.usage, result)
 	const lang = source.site.split('.')[0] === 'en' ? 'en' : 'es'
 	for (const found of result.output.quotes) {
 		const question: Question = {

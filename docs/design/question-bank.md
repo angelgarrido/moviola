@@ -62,6 +62,15 @@ Game start / nightly / admin ──► Collect queue ──► Collect worker
                                                     7 Check    (LLM: each question against its fact)
 ```
 
+**Limits per run** (after the first run on `dev`, 2026-12-27, which found about 100 facts and wrote about 57 questions per film, mostly hard):
+
+- At most 8 fact pages and 2 quote pages, so fact pages never crowd out the quotes. Reading stops once the run has 30 new facts.
+- At most 8 facts kept per page: the most interesting ones.
+- The write step uses the best 10 facts (rated 3 or more first, spread across topics, `select.ts`). The rest stay stored for a later run.
+- The `v2` prompts ask for mostly easy and medium questions, at most two per fact, and true/false close to half false. The first run was 131 true to 32 false.
+- Every run logs what it spent (tokens per model, searches) and an estimated cost (`usage.ts`), and keeps both on the film's run record. Web searches are counted but not priced until their price is checked.
+- Every question records the fact it came from, and the write step logs the check's rejection reasons.
+
 When it runs, the budget, the targets (5 questions per film, 10 per saga, 20 per person to start), the exhausted mark, the ranking, the retiring rules, the votes and the import format are La Gira's; see its design.
 
 ### LLM tasks
@@ -117,8 +126,9 @@ In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write 
 
 ## Next
 
-1. **The first run, by hand:** about 50 well-known films with `npm run quiz:enqueue`, then read what came out (facts, questions, what the check rejected, the cost per film) before the game uses any of it.
-2. **The game's route and the rounds:** `POST /quiz/questions` for the screen (written and tested, kept out until the table and queue exist on every stage, so linking them to the API is a clean change), then trivia and quotes in the game, with the source at the reveal.
-3. **Votes and the admin screen.**
-4. **The soundtrack**, with the iTunes provider.
-5. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.
+1. **A second run** on 10 new films, to confirm the limits above and get the real cost per film from the logs.
+2. **A plan step** between consolidation and writing. For each selected fact it decides the purpose (the film is known, or the film is the answer), the kinds that fit, and the data needed: a TMDB image, or wrong options taken from real data such as other films of the same years or the rest of the cast. It's a classification task, so it's the first candidate for Claude Haiku 5.5. Some of it needs no model at all: a fact with a year or a count suits a number question. Before trusting it, compare a few films against Opus. Extract is the other Haiku candidate; it is about a fortieth of Opus's price and does most of the reading.
+3. **The game's route and the rounds:** `POST /quiz/questions` for the screen, then trivia and quotes in the game, with the source at the reveal.
+4. **Votes and the admin screen**, with new questions starting as drafts while the bank is young.
+5. **The soundtrack**, with the iTunes provider.
+6. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.
