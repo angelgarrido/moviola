@@ -1,8 +1,10 @@
 // Arranque: pantalla de inicio, y según el caso, pantalla de juego (crea la sala y ejecuta
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
+import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
 import { ApiError, DEMO, type Session, createRoom, joinRoom, makeTmdb } from './api'
 import { characterSvg } from './characters'
+import { clone } from './clone'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies } from './game'
 import { type Channel, openChannel } from './realtime'
@@ -174,7 +176,7 @@ async function host(session: Session, saved?: unknown) {
 			}
 			pads.set(message.pad, { team: message.team, seen: Date.now(), device: message.device })
 			countPads()
-			channel?.publish(structuredClone(game.snap)) // quien acaba de llegar necesita el estado ya
+			channel?.publish(clone(game.snap)) // quien acaba de llegar necesita el estado ya
 		} else if (message.t === 'addTeam') {
 			game.addTeam() // the engine ignores it outside the lobby or with the room full
 		} else if (message.t === 'cmd') {
@@ -186,10 +188,10 @@ async function host(session: Session, saved?: unknown) {
 	app.innerHTML = ''
 	ui = createUi(app, { role: 'host', team: null, host: game, joinUrl: withParams({ sala: session.room }), search: makeTmdb(session.token), act: (team, cmd) => void game.command(team, cmd) })
 	channel = openChannel(session, onPadMessage, (status) => ui?.setStatus(status))
-	ui.update(structuredClone(game.snap))
+	ui.update(clone(game.snap))
 
 	// El latido repara mensajes perdidos y pone al día a los espectadores, que no pueden pedir el estado
-	setInterval(() => { countPads(); channel?.publish(structuredClone(game.snap)) }, HEARTBEAT_MS)
+	setInterval(() => { countPads(); channel?.publish(clone(game.snap)) }, HEARTBEAT_MS)
 	addEventListener('beforeunload', (event) => { if (game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault() })
 }
 

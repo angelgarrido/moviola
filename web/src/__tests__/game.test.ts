@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import { Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, lineItems, type Deps } from '../game'
+import { Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -80,6 +80,17 @@ describe('preparación', () => {
 		const { game, snapshots } = await newGame()
 		const { title } = secret(game)
 		expect(JSON.stringify(snapshots.at(-1))).not.toContain(`"${title}"`)
+	})
+})
+
+describe('default options', () => {
+	it('start with the zoomed-in crop, so the first look at a frame is the hard one', async () => {
+		expect(defaultOptions().zoom).toBe(true)
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		game.setOptions({ clues: ['frame'] })
+		await game.start()
+		expect(game.snap.frame?.zoomed).toBe(true)
+		expect([game.snap.phase, game.snap.guess?.canOpen]).toEqual(['guess', true])
 	})
 })
 
@@ -373,7 +384,7 @@ describe('voice mode: «¡Lo sé!» and a rival judges', () => {
 	})
 
 	it('with a single team there is no rival, so the team uncovers and judges itself', async () => {
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
 		game.removeLastTeam() // a game starts with two teams
 		game.setOptions({ aloud: true, steal: false, answerTime: 0 }) // about judging, not the clock
 		await game.start()
@@ -512,7 +523,7 @@ describe('ending the game from a controller', () => {
 	})
 
 	it.each(['again', 'setup'] as const)('«%s» does nothing in the lobby', async (order) => {
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
 		await game.command(0, { a: order })
 		expect(game.snap.phase).toBe('lobby')
 	})
@@ -1643,5 +1654,33 @@ describe('ending a game from the screen', () => {
 		release()
 		await loading
 		expect([s.phase, s.frame, s.guess]).toEqual(['lobby', undefined, undefined])
+	})
+})
+
+describe('old browsers', () => {
+	// LG TVs run an old Chromium (webOS 5 to 23: Chrome 79 to 94), without `structuredClone` (Chrome 98)
+	// or `Array.prototype.at` (Chrome 92). The screen runs the engine, so a whole turn must work without them.
+	it('plays a whole turn without structuredClone or Array.prototype.at', async () => {
+		const { structuredClone: realClone } = globalThis
+		const realAt = Array.prototype.at
+		delete (globalThis as any).structuredClone
+		delete (Array.prototype as any).at
+		try {
+			const { game, snapshots, s } = await newGame({ clues: ['characters'] })
+			await game.command(0, rightGuess(game))
+			expect(s.phase).toBe('place')
+			expect(s.place?.msg).toContain('acierta la película')
+			await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+			expect(s.phase).toBe('reveal')
+			expect(s.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+			// What goes out is a copy: changing the game afterwards must not change a snapshot already sent
+			const sent = snapshots[snapshots.length - 1]
+			s.teams[0].score = 99
+			expect(sent.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+			expect(game.save().snap.teams[0].score).toBe(99)
+		} finally {
+			globalThis.structuredClone = realClone
+			Array.prototype.at = realAt
+		}
 	})
 })

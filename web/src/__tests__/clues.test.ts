@@ -91,9 +91,9 @@ describe('buildClue', () => {
 		expect(easiest.people.some((person) => 'voice' in person)).toBe(false)
 	})
 
-	it('shows two supporting characters, then the decade and director, then the lead', () => {
+	it('shows two supporting characters, then the genres and director, then the lead', () => {
 		const names = ['El farero de ███', 'Tomás Llor']
-		const extra = ['Años 80', 'Dirigida por Lola Mar']
+		const extra = ['Misterio, Drama', 'Dirigida por Lola Mar']
 		expect(buildClue('characters', detail, movie)).toEqual([
 			{ kind: 'characters', names, extra: [] },
 			{ kind: 'characters', names, extra },
@@ -127,22 +127,18 @@ describe('buildClue', () => {
 		expect((buildClue('characters', shared, movie) as { names: string[] }[])[0].names).toEqual(['El farero de ███', 'Doctora Paz'])
 	})
 
-	it.each([
-		['1987-03-12', 'Años 80'],
-		['1999-12-31', 'Años 90'],
-		['1925-01-01', 'Años 20'],
-		['2004-05-05', 'Años 2000'],
-		['2016-07-01', 'Años 2010'],
-		['2023-01-20', 'Años 2020'],
-	])('names the decade of %s as «%s»', (date, decade) => {
-		const [, opened] = buildClue('characters', { ...detail, release_date: date }, movie) as { extra: string[] }[]
-		expect(opened.extra[0]).toBe(decade)
+	// The year is what the timeline asks for, so not even its decade may show before the reveal
+	it.each(['1987-03-12', '2004-05-05', '2023-01-20'])('gives no hint of the year released on %s', (date) => {
+		const levels = buildClue('characters', { ...detail, release_date: date }, movie) as { names: string[]; extra: string[] }[]
+		const text = JSON.stringify(levels)
+		expect(text).not.toMatch(/Años|\d{4}/)
+		expect(text).not.toContain(date.slice(2, 4))
 	})
 
 	it.each([
-		['only the director when the year is unknown', { release_date: '' }, ['Dirigida por Lola Mar']],
-		['only the decade when there is no director', { credits: { cast } }, ['Años 80']],
-		['every director', { credits: { cast, crew: [...crew, { name: 'Jon Mar', job: 'Director' }] } }, ['Años 80', 'Dirigida por Lola Mar y Jon Mar']],
+		['only the director when the genres are unknown', { genres: [] }, ['Dirigida por Lola Mar']],
+		['only the genres when there is no director', { credits: { cast } }, ['Misterio, Drama']],
+		['every director', { credits: { cast, crew: [...crew, { name: 'Jon Mar', job: 'Director' }] } }, ['Misterio, Drama', 'Dirigida por Lola Mar y Jon Mar']],
 	])('the characters clue shows %s', (_name, change, extra) => {
 		const [, opened] = buildClue('characters', { ...detail, ...change }, movie) as { extra: string[] }[]
 		expect(opened.extra).toEqual(extra)
@@ -162,7 +158,7 @@ describe('buildClue', () => {
 		['cast', { ...detail, credits: { cast: cast.slice(0, 5) } }],
 		['characters', { ...detail, credits: { crew, cast: cast.map((person) => ({ ...person, character: 'Himself' })) } }],
 		['characters', { ...detail, credits: { crew, cast: cast.slice(0, 3) } }],
-		['characters', { ...detail, release_date: undefined, credits: { cast } }],
+		['characters', { ...detail, genres: undefined, credits: { cast } }],
 		['synopsis', { ...detail, overview: 'Demasiado corta.' }],
 		['frame', detail],
 	] as const)('gives no %s clue when the film lacks the material', (kind, lacking) => {

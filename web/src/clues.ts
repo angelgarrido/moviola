@@ -60,9 +60,13 @@ interface Titles {
 	original?: string
 }
 
+function genresOf(detail: any): string {
+	return (detail.genres ?? []).map((genre: any) => genre.name).filter(Boolean).slice(0, GENRES_SHOWN).join(', ')
+}
+
 /** Extra lines that make a text clue easier: the genres first, then the lead */
 function extras(detail: any): string[][] {
-	const genres = (detail.genres ?? []).map((genre: any) => genre.name).filter(Boolean).slice(0, GENRES_SHOWN).join(', ')
+	const genres = genresOf(detail)
 	const lead = billedCast(detail)[0]?.name
 	const withGenres = genres ? [genres] : []
 	return [[], withGenres, lead ? [...withGenres, `Con ${lead}`] : withGenres]
@@ -86,19 +90,11 @@ function usableCharacters(detail: any, titles: (string | undefined)[]): string[]
 	return names
 }
 
-/** «Años 80» in the twentieth century; from 2000 the decade needs all four digits to be clear */
-function decade(releaseDate: unknown): string | undefined {
-	const year = Number(String(releaseDate ?? '').slice(0, 4))
-	if (!year) return undefined
-	const start = year - (year % 10)
-	return `Años ${start < 2000 ? String(start).slice(2) : start}`
-}
-
 function directedBy(detail: any): string | undefined {
 	const directors = (detail.credits?.crew ?? []).filter((person: any) => person.job === 'Director' && person.name).map((person: any) => person.name)
 	const unique = [...new Set<string>(directors)]
 	if (!unique.length) return undefined
-	return `Dirigida por ${unique.length > 1 ? `${unique.slice(0, -1).join(', ')} y ${unique.at(-1)}` : unique[0]}`
+	return `Dirigida por ${unique.length > 1 ? `${unique.slice(0, -1).join(', ')} y ${unique[unique.length - 1]}` : unique[0]}`
 }
 
 /**
@@ -123,7 +119,8 @@ export function buildClue(kind: ClueKind, detail: any, movie: Titles): Clue[] | 
 	}
 	if (kind === 'characters') {
 		const characters = usableCharacters(detail, titles).slice(0, CHARACTERS_SHOWN)
-		const extra = [decade(detail.release_date), directedBy(detail)].filter((line): line is string => Boolean(line))
+		// Never the decade: the year is what the timeline asks for, so it stays hidden until the reveal
+		const extra = [genresOf(detail), directedBy(detail)].filter((line): line is string => Boolean(line))
 		if (characters.length < CHARACTERS_SHOWN || !extra.length) return null
 		const [lead, ...supporting] = characters
 		return [

@@ -2,6 +2,7 @@
 // los mandos), cambia el estado y avisa con una instantánea que todos los dispositivos pintan.
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
 import { CATEGORIES } from './categories'
+import { clone } from './clone'
 import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, pickWeighted } from './clues'
 import { AVATARS, TEAM_COLORS, freshAvatar, funnyName } from './names'
 import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
@@ -106,7 +107,8 @@ export const norm = (text: string | undefined) =>
 
 export const defaultOptions = (): Options => ({
 	// En voz alta por defecto: es un juego de grupo, no de teclear cada uno en su móvil
-	cats: [0], clues: CLUE_KINDS.map((kind) => kind.id), rounds: 8, zoom: false, aloud: true, trailer: false,
+	// The zoomed-in crop is the default difficulty; the whole frame is the easier choice
+	cats: [0], clues: CLUE_KINDS.map((kind) => kind.id), rounds: 8, zoom: true, aloud: true, trailer: false,
 	rebound: true, lineRebound: true, steal: true, stealsPerTeam: 2, depth: 50, answerTime: 30,
 	noShorts: true,
 })
@@ -236,12 +238,12 @@ export class Game {
 	// ── Reload ──────────────────────────────────────────────────────────────────
 
 	save(): SavedGame {
-		const current = this.current && structuredClone(this.current)
+		const current = this.current && clone(this.current)
 		const { clock, guest, placeClock } = this.current ?? { clock: null, guest: null, placeClock: null }
 		if (current?.clock && clock) current.clock = { ...current.clock, base: this.elapsed(clock), since: null }
 		if (current?.guest && guest) current.guest = { ...current.guest, base: this.elapsed(guest), since: null }
 		if (current?.placeClock && placeClock) current.placeClock = { ...current.placeClock, base: this.elapsed(placeClock), since: null }
-		return structuredClone({
+		return clone({
 			version: SAVE_VERSION, snap: { ...this.snap, fx: undefined }, current, clockRunning: clock?.since != null, guestRunning: guest?.since != null, placeRunning: placeClock?.since != null,
 			pool: this.pool, replays: this.replays, seen: [...this.seen], decks: this.decks, fxId: this.fxId, frameId: this.frameId,
 		})
@@ -868,7 +870,8 @@ export class Game {
 		s.guess = undefined
 		s.trailer = undefined
 		this.setActor(teamId, kind)
-		const last = this.current!.log.at(-1)
+		const { log } = this.current!
+		const last = log[log.length - 1]
 		const help =
 			kind === 'stealLine' ? `Colocadla en vuestra línea: +${POINTS.placed} si encaja, ${POINTS.stealPenalty} si no. «No lo sé» no resta.`
 			: kind === 'lineRebound' ? `Rebote de línea: si encaja en la vuestra, os la quedáis y +${POINTS.placed}. Fallar no resta.`
@@ -1127,7 +1130,7 @@ export class Game {
 		this.snap.v++
 		if (this.pendingFx.length) this.snap.fx = this.pendingFx
 		this.pendingFx = []
-		this.deps.onChange(structuredClone(this.snap))
+		this.deps.onChange(clone(this.snap))
 	}
 }
 
