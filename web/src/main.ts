@@ -13,6 +13,7 @@ import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
 import { readSavedHost, readSavedPad } from './session'
 import { unlockSound } from './sound'
+import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
 import type { Options, PadMessage, Snapshot } from './types'
 import { createUi } from './ui'
@@ -34,6 +35,31 @@ const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 
 // In the footer of every screen, so a TV and a phone can be checked against the latest release at a glance
 document.getElementById('buildVersion')!.textContent = versionLabel(import.meta.env.VITE_VERSION, import.meta.env.VITE_BUILD_TIME)
+
+// ── Remote control ──────────────────────────────────────────────────────────
+
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+
+/**
+ * The arrows move focus to the nearest control that way, as a TV's own menus do: many TV browsers don't
+ * move focus between the controls of a web page, and a remote has nothing else. Keys something else
+ * already took (the «¿Cómo se juega?» popup) are left alone, and in a text field left and right move the
+ * caret.
+ */
+document.addEventListener('keydown', (event) => {
+	if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+	const direction = arrowDirection(event)
+	if (!direction) return
+	const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+	if (active instanceof HTMLInputElement && (direction === 'left' || direction === 'right')) return
+	const controls = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0)
+	const from = active && controls.includes(active) ? active : null
+	const target = from ? controls[nearestInDirection(from.getBoundingClientRect(), controls.map((el) => el.getBoundingClientRect()), direction)] : controls[0]
+	if (!target) return
+	event.preventDefault()
+	target.focus()
+	target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
 
 function withParams(extra: Record<string, string>) {
 	const next = new URLSearchParams(DEMO && params.has('demo') ? { demo: '' } : {})
@@ -99,6 +125,8 @@ function home() {
 		void reloadLatest(browserReloadEnv())
 	})
 	const create = document.getElementById('create') as HTMLButtonElement
+	// The remote starts on the main action, so the first press of OK creates the game
+	create.focus({ preventScroll: true })
 	const codeField = document.getElementById('hostCodeField') as HTMLElement
 	const codeInput = document.getElementById('hostCode') as HTMLInputElement
 	const createError = document.getElementById('createError')!
