@@ -1,9 +1,11 @@
 // The lightning round («ronda relámpago»): quick A–D questions that both teams answer at once on their
 // phones. These are built from what the game already knows about the films it has loaded (titles, years,
-// original titles, casts), so they need no network and no model. The question bank adds its own
+// original titles, casts, photos, frames, box office, ratings and directors, all from the one details
+// call), so they need no network and no model. Only «which is NOT by» may use the director's other films,
+// which the screen fetches before the round (`directorFilms`). The question bank adds its own
 // (`fromBank`), which the screen fetches for the films seen so far.
 
-export type LightningKind = 'year' | 'first' | 'original' | 'character'
+export type LightningKind = 'year' | 'first' | 'original' | 'spanish' | 'character' | 'actor' | 'face' | 'frame' | 'revenue' | 'rating' | 'director'
 
 /** A film as the round needs it: what a game already has after loading it */
 export interface LightningFilm {
@@ -14,7 +16,16 @@ export interface LightningFilm {
 	original?: string
 	year: number
 	poster?: string
-	cast: { name: string; character: string }[]
+	/** `profile`: the actor's photo on TMDB, when there is one */
+	cast: { name: string; character: string; profile?: string }[]
+	/** Frames of the film other than the one its turn showed; the fields below are missing in older saves */
+	frames?: string[]
+	/** Box office in dollars; 0 when TMDB doesn't know it */
+	revenue?: number
+	/** The TMDB rating out of 10, and how many votes it rests on */
+	rating?: number
+	votes?: number
+	director?: { id: number; name: string }
 }
 
 /** What everyone sees: never the answer, which stays with the screen until the reveal */
@@ -25,6 +36,8 @@ export interface LightningQuestion {
 	film?: { title: string; poster?: string }
 	/** Two (a true-or-false) or four options */
 	options: string[]
+	/** A picture to answer about: an actor's photo or a frame. Only a path, so it gives nothing away */
+	image?: { path: string; shape: 'face' | 'frame' }
 	/** The bank question's id, so the phones can vote on it; only on questions from the bank */
 	bank?: string
 }
@@ -48,7 +61,11 @@ export interface BankQuestion {
 }
 
 export const LIGHTNING_QUESTIONS = 5
-const KINDS: LightningKind[] = ['year', 'first', 'original', 'character']
+const KINDS: LightningKind[] = ['year', 'first', 'original', 'spanish', 'character', 'actor', 'face', 'frame', 'revenue', 'rating', 'director']
+/** Fewer votes than this and a TMDB rating says little, so the film stays out of «which is rated higher» */
+export const MIN_VOTES = 500
+/** Only the first few of the cast: people may know a lead, rarely the fifth name in the credits */
+const LEADS = 4
 
 const plain = (text: string) =>
 	text
@@ -89,7 +106,28 @@ export type Built = { question: LightningQuestion; answer: number }
 const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
 const YEAR_OFFSETS = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]
 
-function build(kind: LightningKind, films: LightningFilm[], random: () => number): Built | null {
+/** Characters that can be asked about in this film, with who plays them */
+const usableCast = (film: LightningFilm) =>
+	film.cast.map((person) => ({ name: person.name, character: usableCharacter(person.character, film) })).filter((p): p is { name: string; character: string } => !!p.character)
+
+/**
+ * Four films and the one with the most of `value` (box office, rating), for «which … more». Only films
+ * with a value, and distinct values, so there is exactly one right answer.
+ */
+function most(films: LightningFilm[], value: (film: LightningFilm) => number | undefined, random: () => number): { options: string[]; answer: number } | null {
+	const byValue = new Map<number, LightningFilm>()
+	for (const film of shuffle(films, random)) {
+		const v = value(film)
+		if (v && !byValue.has(v)) byValue.set(v, film)
+	}
+	if (byValue.size < 4) return null
+	const four = shuffle([...byValue.entries()], random).slice(0, 4)
+	const best = four.reduce((a, b) => (b[0] > a[0] ? b : a))
+	const options = four.map(([, film]) => film.title)
+	return { options, answer: options.indexOf(best[1].title) }
+}
+
+function build(kind: LightningKind, films: LightningFilm[], random: () => number, directorFilms: Map<number, string[]>): Built | null {
 	switch (kind) {
 		case 'year': {
 			const withYear = films.filter((film) => film.year > 0)
@@ -126,14 +164,95 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 			)
 			return built && { question: { kind, text: `¿Cuál es el título original de «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
-		case 'character': {
-			const usable = (film: LightningFilm) =>
-				film.cast.map((person) => ({ name: person.name, character: usableCharacter(person.character, film) })).filter((p): p is { name: string; character: string } => !!p.character)
-			const candidates = films.filter((film) => usable(film).length >= 4)
+		case 'spanish': {
+			// The reverse of `original`; the film is the answer, so no header names it
+			const candidates = films.filter(hasOriginal)
+			if (candidates.length < 4) return null
+			const film = pick(candidates, random)
+			const built = choice(
+				film.title,
+				candidates.filter((other) => other !== film).map((other) => other.title),
+				random,
+			)
+			return built && { question: { kind, text: `¿Cómo se tituló en España «${film.original}»?`, options: built.options }, answer: built.answer }
+		}
+		case 'actor': {
+			const candidates = films.filter((film) => usableCast(film).length >= 4)
 			if (!candidates.length) return null
 			const film = pick(candidates, random)
-			const people = usable(film)
-			const person = pick(people.slice(0, 4), random) // a lead, so people may know them
+			const people = usableCast(film)
+			const person = pick(people.slice(0, LEADS), random)
+			const built = choice(
+				person.name,
+				film.cast.filter((p) => p.name !== person.name).map((p) => p.name),
+				random,
+			)
+			return built && { question: { kind, text: `¿Quién da vida a ${person.character} en «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
+		}
+		case 'face': {
+			// The wrong names come from the same film, so the film above the photo doesn't settle it
+			const candidates = films.filter((film) => film.cast.length >= 4 && film.cast.slice(0, LEADS).some((p) => p.profile))
+			if (!candidates.length) return null
+			const film = pick(candidates, random)
+			const person = pick(
+				film.cast.slice(0, LEADS).filter((p) => p.profile),
+				random,
+			)
+			const built = choice(
+				person.name,
+				film.cast.filter((p) => p !== person).map((p) => p.name),
+				random,
+			)
+			return built && { question: { kind, text: '¿Quién sale en esta foto?', film: header(film), image: { path: person.profile!, shape: 'face' }, options: built.options }, answer: built.answer }
+		}
+		case 'frame': {
+			// The film is the answer, so no header; the frame is never the one its turn showed
+			if (films.length < 4) return null
+			const candidates = films.filter((film) => film.frames?.length)
+			if (!candidates.length) return null
+			const film = pick(candidates, random)
+			const built = choice(
+				film.title,
+				films.filter((other) => other !== film).map((other) => other.title),
+				random,
+			)
+			return built && { question: { kind, text: '¿De qué película es este fotograma?', image: { path: pick(film.frames!, random), shape: 'frame' }, options: built.options }, answer: built.answer }
+		}
+		case 'revenue': {
+			const built = most(films, (film) => film.revenue, random)
+			return built && { question: { kind, text: '¿Cuál recaudó más?', options: built.options }, answer: built.answer }
+		}
+		case 'rating': {
+			// Rounded as TMDB shows it, so two films that look tied are never both in the question
+			const built = most(films, (film) => ((film.votes ?? 0) >= MIN_VOTES && film.rating ? Math.round(film.rating * 10) / 10 : undefined), random)
+			return built && { question: { kind, text: '¿Cuál tiene mejor nota en TMDB?', options: built.options }, answer: built.answer }
+		}
+		case 'director': {
+			// Three films by one director (seen in this game or fetched for the round) and one seen film that isn't
+			const directors = new Map<number, { name: string; titles: string[] }>()
+			for (const film of films) {
+				if (!film.director) continue
+				const entry = directors.get(film.director.id) ?? { name: film.director.name, titles: [...(directorFilms.get(film.director.id) ?? [])] }
+				entry.titles.push(film.title)
+				directors.set(film.director.id, entry)
+			}
+			const usable = [...directors.entries()].flatMap(([id, entry]) => {
+				const titles = [...new Map(entry.titles.map((title) => [plain(title), title])).values()]
+				const odd = films.filter((film) => film.director && film.director.id !== id && !titles.some((title) => plain(title) === plain(film.title)))
+				return titles.length >= 3 && odd.length ? [{ name: entry.name, titles, odd }] : []
+			})
+			if (!usable.length) return null
+			const director = pick(usable, random)
+			const odd = pick(director.odd, random).title
+			const options = shuffle([odd, ...shuffle(director.titles, random).slice(0, 3)], random)
+			return { question: { kind, text: `¿Cuál NO es de ${director.name}?`, options }, answer: options.indexOf(odd) }
+		}
+		case 'character': {
+			const candidates = films.filter((film) => usableCast(film).length >= 4)
+			if (!candidates.length) return null
+			const film = pick(candidates, random)
+			const people = usableCast(film)
+			const person = pick(people.slice(0, LEADS), random) // a lead, so people may know them
 			const built = choice(
 				person.character,
 				people.filter((p) => p !== person).map((p) => p.character),
@@ -145,7 +264,7 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 }
 
 /** Up to `count` questions, mixing the kinds, none asked twice; fewer (or none) when the films can't support them */
-export function buildLightning(films: LightningFilm[], random: () => number, options: { kinds?: LightningKind[]; count?: number } = {}): Built[] {
+export function buildLightning(films: LightningFilm[], random: () => number, options: { kinds?: LightningKind[]; count?: number; directorFilms?: Map<number, string[]> } = {}): Built[] {
 	const kinds = shuffle(options.kinds ?? KINDS, random)
 	const count = options.count ?? LIGHTNING_QUESTIONS
 	const out: Built[] = []
@@ -153,7 +272,7 @@ export function buildLightning(films: LightningFilm[], random: () => number, opt
 	// A few tries per slot: a random pick can repeat a question or land on a film that can't support it
 	for (let attempt = 0; out.length < count && attempt < count * 8; attempt++) {
 		const kind = kinds[attempt % kinds.length] // each try moves to the next kind, so the round mixes them
-		const built = build(kind, films, random)
+		const built = build(kind, films, random, options.directorFilms ?? new Map())
 		if (!built || asked.has(built.question.text)) continue
 		asked.add(built.question.text)
 		out.push(built)

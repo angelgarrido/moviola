@@ -314,7 +314,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				return `<span class="blitz-team" style="--c:${team.color}">${esc(team.name)} ${mark}</span>`
 			})
 			.join('')
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		// A frame shows big, as on a turn; a face as a portrait
+		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
@@ -354,7 +356,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				}
 				if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
 				const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')
-				return `${label}<div class="blitz-picks">${buttons}</div>`
+				// Small on a phone too, for whoever sits far from the TV
+				const picture =
+					ctx.role === 'pad' && l.question.image ? `<img class="blitz-pad-img" alt="" src="${esc(imageUrl(l.question.image.path, l.question.image.shape === 'frame' ? 'w780' : 'w185'))}">` : ''
+				return `${label}${picture}<div class="blitz-picks">${buttons}</div>`
 			})
 			.join('')
 	}

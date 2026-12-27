@@ -119,6 +119,11 @@ No LLM. An audio provider port ([0016](../adr/0016-audio-provider-port.md)) find
 
 ### Built: the lightning round
 
+**Generated kinds** (`buildLightning` in `web/src/lightning.ts`, no bank and no model). From what the turn's details call (`append_to_response=images,credits`) already returns for each film seen in the game (`filmFor` in `game.ts`, never a film still in the deck): year, «¿Cuál se estrenó antes?», original title and its reverse «¿Cómo se tituló en España «X»?» (only films whose original differs; no header, the film is the answer), «¿A quién da vida X en «F»?» and its reverse «¿Quién da vida a P en «F»?» (actors of that film; voices and characters carrying the title are left out), «¿Quién sale en esta foto?» (a lead's `profile_path`, four names from the same film's cast), «¿De qué película es este fotograma?» (one of up to 3 backdrops its turn did not show; no header), «¿Cuál recaudó más?» (`revenue`, skipping 0) and «¿Cuál tiene mejor nota en TMDB?» (`vote_average` rounded to one decimal, at least 500 votes, distinct values). All are A–D. Pictures go into the snapshot as a TMDB path only (`question.image`), shown big on the TV and small on the phones.
+
+«¿Cuál NO es de <director>?» needs three films by one director, which a game rarely has, so during the turn before each round the screen asks `/person/{id}/movie_credits` (host only, `language` only, in `TMDB_ROUTES`) once per director seen and keeps the 8 directed films with the most votes (`fetchDirectors`). The odd one is always a film seen in the game by another director and not in that director's list. A failed call only leaves this kind out.
+
+
 The first place bank questions play is the lightning round («ronda relámpago», `web/src/lightning.ts`):
 
 - **Fetch.** During the turn before each round, the screen sends `POST /quiz/questions` with the TMDB ids of the films seen in the game and not asked about yet (`fetchBank` in `game.ts`, through the `bank` dependency). It never waits: a slow or failed answer means a round of generated questions.

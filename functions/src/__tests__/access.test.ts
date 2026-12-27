@@ -29,6 +29,7 @@ describe('tmdbRequest', () => {
 		['host', 'discover/movie', { language: 'es-ES', page: 2, sort_by: 'vote_count.desc' }],
 		['host', 'movie/603', { language: 'es-ES', append_to_response: 'images,credits', include_image_language: 'null' }],
 		['host', 'movie/603/videos', { language: 'es-ES', include_video_language: 'es,en,null' }],
+		['host', 'person/9340/movie_credits', { language: 'es-ES' }],
 		['host', 'search/movie', { query: 'matrix', language: 'es-ES', include_adult: false }],
 		['pad', 'search/movie', { query: 'matrix', language: 'es-ES', include_adult: false }],
 	] as const)('lets the %s call %s', (role, path, params) => {
@@ -40,6 +41,8 @@ describe('tmdbRequest', () => {
 		['pad', 'discover/movie'],
 		['pad', 'movie/603'],
 		['pad', 'movie/603/videos'],
+		['pad', 'person/9340/movie_credits'],
+		['viewer', 'person/9340/movie_credits'],
 		['viewer', 'search/movie'],
 		['viewer', 'discover/movie'],
 		['viewer', 'movie/603'],
@@ -47,7 +50,19 @@ describe('tmdbRequest', () => {
 		expect(tmdbRequest(role, path, query({ language: 'es-ES' }))).toEqual({ ok: false, status: 403, error: 'Este mando no puede pedir eso.' })
 	})
 
-	it.each(['person/popular', 'movie/603/credits', 'movie/abc', 'discover/tv', 'account', '', 'movie/603/../../account', 'search/movie/extra'])('has no route for «%s», whoever asks', (path) => {
+	it.each([
+		'person/popular',
+		'person/abc/movie_credits',
+		'person/9340',
+		'person/9340/tv_credits',
+		'movie/603/credits',
+		'movie/abc',
+		'discover/tv',
+		'account',
+		'',
+		'movie/603/../../account',
+		'search/movie/extra',
+	])('has no route for «%s», whoever asks', (path) => {
 		expect(tmdbRequest('host', path, query({}))).toEqual({ ok: false, status: 404, error: 'Ruta no permitida' })
 	})
 
@@ -55,6 +70,7 @@ describe('tmdbRequest', () => {
 		['host', 'discover/movie', 'with_cast'],
 		['host', 'discover/movie', 'api_key'],
 		['host', 'movie/603', 'session_id'],
+		['host', 'person/9340/movie_credits', 'append_to_response'],
 		['pad', 'search/movie', 'page'],
 		['pad', 'search/movie', 'api_key'],
 	] as const)('refuses a parameter the game never sends: %s %s?%s', (role, path, param) => {
