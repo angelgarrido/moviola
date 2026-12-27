@@ -113,6 +113,6 @@ El orden de trabajo y los motivos están en [`docs/next-steps.md`](docs/next-ste
 - Las pruebas de póster, reparto, personajes y sinopsis solo se han probado con las películas inventadas del modo demostración. Falta ver con TMDB real cuántas películas tienen póster sin texto y nombres de personaje en español.
 - Si la pantalla se recarga, la partida sigue (misma sala, marcador y turno), pero si se cierra la pestaña o el navegador se pierde.
 - Crear partida pide el código de anfitrión, pero no hay límite de intentos ni de peticiones (issue 18): que el código sea largo. Falta también poner un tope al gasto: un límite de ejecuciones simultáneas en la función de la API (antes hay que comprobar la cuota de la cuenta con `aws lambda get-account-settings`) y una alerta de presupuesto en AWS.
-- Desplegar `prod` (`moviola.agp.cat`). Mientras tanto, el `index.html` de la raíz, que publica GitHub Pages, solo redirige a `dev.moviola.agp.cat`: cuando `prod` funcione, hay que apuntarlo allí.
+- Desplegar `prod` (`moviola.agp.cat`). Mientras tanto, el juego está en `dev.moviola.agp.cat`.
 
 Este producto usa la API de TMDB, pero no está avalado ni certificado por TMDB.
