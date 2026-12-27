@@ -174,3 +174,31 @@ describe('the TMDB proxy', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 })
+
+describe('the soundtrack lookup', () => {
+	const ALIEN = [{
+		wrapperType: 'track', kind: 'song', trackId: 42, trackName: 'Main Title', collectionName: 'Alien (Original Motion Picture Soundtrack)',
+		artistName: 'Jerry Goldsmith', previewUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/a.m4a', trackViewUrl: 'https://music.apple.com/es/album/x/1?i=42', releaseDate: '1979-05-25T07:00:00Z',
+	}]
+
+	it('gives the screen a track from iTunes, searched by the film, not by a term the client chose', async () => {
+		fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ results: ALIEN }), { status: 200 }))
+		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'title=Alien&year=1979' })
+		expect(status).toBe(200)
+		expect(data.track).toMatchObject({ provider: 'itunes', id: '42', previewUrl: ALIEN[0].previewUrl, link: ALIEN[0].trackViewUrl })
+		const [url] = fetchMock.mock.calls[0] as unknown as [string]
+		expect(new URL(url).searchParams.get('term')).toBe('Alien soundtrack')
+	})
+
+	it('answers no track when iTunes fails', async () => {
+		fetchMock.mockImplementationOnce(async () => { throw new Error('offline') })
+		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'title=Alien&year=1979' })
+		expect({ status, track: data.track }).toEqual({ status: 200, track: null })
+	})
+
+	it('refuses a controller, and a request without a token, without calling iTunes', async () => {
+		expect((await call('GET', '/soundtrack', { token: await padToken(), query: 'title=Alien&year=1979' })).status).toBe(403)
+		expect((await call('GET', '/soundtrack', { query: 'title=Alien&year=1979' })).status).toBe(401)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+})

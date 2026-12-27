@@ -5,7 +5,7 @@ import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, pickWeighted } from './clues'
 import { AVATARS, TEAM_COLORS, freshAvatar, funnyName } from './names'
-import { buildLightning, type LightningFilm, type LightningQuestion } from './lightning'
+import { buildLightning, LIGHTNING_QUESTIONS, soundtrackFilm, soundtrackQuestion, type LightningFilm, type LightningQuestion, type SoundtrackClip } from './lightning'
 import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
@@ -43,6 +43,8 @@ export interface Deps {
 	/** Movies already played on this screen, in this game or earlier ones. A `Set` will do. */
 	played: PlayedMovies
 	onChange: (snapshot: Snapshot) => void
+	/** A clip from the film's soundtrack for the lightning round, or null; without it the round asks no soundtrack question */
+	soundtrack?: (film: { title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 }
 
 export interface PlayedMovies {
@@ -190,6 +192,8 @@ export class Game {
 	 */
 	private films: LightningFilm[] = []
 	/** The lightning round in course: its questions with their answers, and each team's picks and score */
+	/** A soundtrack clip is being looked up for the lightning round about to start */
+	private lookingUp = false
 	private blitz: { id: number; questions: { question: LightningQuestion; answer: number }[]; index: number; askedAt: number; picks: Map<number, { i: number; ms: number }>; right: number[]; ms: number[] } | null = null
 	private blitzId = 0
 
@@ -1022,6 +1026,7 @@ export class Game {
 	}
 
 	private next() {
+		if (this.lookingUp) return
 		const s = this.snap
 		s.turn++
 		if (s.turn >= s.opts.rounds * s.teams.length) {
@@ -1031,7 +1036,7 @@ export class Game {
 			return this.emit()
 		}
 		const every = s.opts.lightning ?? 0
-		if (every > 0 && s.turn % (every * s.teams.length) === 0) return this.startLightning()
+		if (every > 0 && s.turn % (every * s.teams.length) === 0) return void this.startLightning()
 		this.toNextTurn()
 	}
 
@@ -1048,14 +1053,34 @@ export class Game {
 
 	// ── Ronda relámpago ─────────────────────────────────────────────────────────
 
-	private startLightning() {
+	private async startLightning() {
 		const questions = buildLightning(this.films, this.deps.random)
+		const sound = await this.soundtrackQuestion()
+		if (sound) questions.splice(Math.floor(this.deps.random() * LIGHTNING_QUESTIONS), questions.length >= LIGHTNING_QUESTIONS ? 1 : 0, sound)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length
 		this.current = null
 		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0) }
 		Object.assign(this.snap, { frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 		this.askLightning()
+	}
+
+	/**
+	 * One soundtrack question, if the lookup finds a clip; a failure just leaves it out. The game waits
+	 * on the reveal meanwhile, and `lookingUp` keeps a second «Siguiente turno» from starting the round twice.
+	 */
+	private async soundtrackQuestion() {
+		const film = this.deps.soundtrack && soundtrackFilm(this.films, this.deps.random)
+		if (!film) return null
+		this.lookingUp = true
+		try {
+			const clip = await this.deps.soundtrack!({ title: film.title, original: film.original, year: film.year })
+			return clip ? soundtrackQuestion(film, clip, this.films, this.deps.random) : null
+		} catch {
+			return null
+		} finally {
+			this.lookingUp = false
+		}
 	}
 
 	private askLightning() {

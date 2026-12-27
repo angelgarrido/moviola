@@ -2,7 +2,16 @@
 // phones. These are built from what the game already knows about the films it has loaded (titles, years,
 // original titles, casts), so they need no network and no model; the question bank adds its own later.
 
-export type LightningKind = 'year' | 'first' | 'original' | 'character'
+/** `soundtrack` needs a network lookup, so `buildLightning` never makes one: see `soundtrackQuestion` */
+export type LightningKind = 'year' | 'first' | 'original' | 'character' | 'soundtrack'
+
+/** A clip to play on the screen: the preview, and the provider's page its terms ask to link to */
+export interface SoundtrackClip {
+	url: string
+	link: string
+	/** Who provides it, for the attribution: «Vista previa cortesía de iTunes» */
+	by: string
+}
 
 /** A film as the round needs it: what a game already has after loading it */
 export interface LightningFilm {
@@ -20,6 +29,8 @@ export interface LightningQuestion {
 	text: string
 	/** Shown above the question, so it is clear which film it is about; absent when several films are */
 	film?: { title: string; poster?: string }
+	/** A soundtrack question's clip, which only the screen plays */
+	audio?: SoundtrackClip
 	options: string[]
 }
 
@@ -94,7 +105,22 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 			const built = choice(person.character, people.filter((p) => p !== person).map((p) => p.character), random)
 			return built && { question: { kind, text: `¿A quién da vida ${person.name} en «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
+		case 'soundtrack':
+			return null // needs a clip from the network: `soundtrackQuestion`
 	}
+}
+
+/** A film to look up a soundtrack for: one whose title three other films can stand beside, or null */
+export function soundtrackFilm(films: LightningFilm[], random: () => number): LightningFilm | null {
+	const titles = new Set(films.map((film) => plain(film.title)))
+	const candidates = films.filter((film) => film.year > 0)
+	return titles.size >= 4 && candidates.length ? pick(candidates, random) : null
+}
+
+/** «¿De qué película es esta banda sonora?»: the film among three others, and no header, which would be the answer */
+export function soundtrackQuestion(film: LightningFilm, clip: SoundtrackClip, films: LightningFilm[], random: () => number): Built | null {
+	const built = choice(film.title, films.filter((other) => other !== film).map((other) => other.title), random)
+	return built && { question: { kind: 'soundtrack', text: '¿De qué película es esta banda sonora?', audio: clip, options: built.options }, answer: built.answer }
 }
 
 /** Up to `count` questions, mixing the kinds, none asked twice; fewer (or none) when the films can't support them */

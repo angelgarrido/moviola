@@ -1799,9 +1799,9 @@ describe('«¡Acción!» and «Siguiente turno» press themselves unless a team 
 
 describe('the lightning round («ronda relámpago»)', () => {
 	/** Two teams, no answer clock, time that only moves when the test says so */
-	async function lightningGame(options: Partial<Options> = {}) {
+	async function lightningGame(options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
 		const time = steppedTime()
-		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3, ...options }, 2, time)
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3, ...options }, 2, { ...time, ...deps })
 		/** Plays the turn in course to its end: «No lo sé», no placing, then «Siguiente turno» */
 		const finishTurn = async () => {
 			await game.command(s.actor, { a: 'giveup' })
@@ -1836,6 +1836,87 @@ describe('the lightning round («ronda relámpago»)', () => {
 		await time.advance(LIGHTNING_END_MS)
 		expect([s.phase, s.turn, s.owner]).toEqual(['pass', 2, 0])
 		expect(s.lightning).toBeUndefined()
+	})
+
+	describe('the soundtrack question', () => {
+		const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', link: 'https://music.apple.com/es/album/x/1?i=1', by: 'iTunes' }
+
+		/** Two rounds (four turns, so four films and the timeline's first card) before the lightning round */
+		async function toLightning(soundtrack: Deps['soundtrack']) {
+			const asked: string[] = []
+			const spy: Deps['soundtrack'] = soundtrack && (async (film) => { asked.push(film.title); return soundtrack(film) })
+			const g = await lightningGame({ lightning: 2 }, { soundtrack: spy })
+			for (let turn = 0; turn < 4; turn++) {
+				await g.finishTurn()
+				if (turn < 3) await g.game.command(g.s.actor, { a: 'ready' })
+			}
+			await g.time.advance(0) // let the lookup answer
+			return { ...g, asked }
+		}
+		const questions = (game: Game) => (game as any).blitz.questions as { question: { kind: string; text: string; options: string[]; film?: unknown; audio?: unknown }; answer: number }[]
+
+		it('plays a clip on the screen and asks which film it is from, among four seen in the game', async () => {
+			const { game, s, asked } = await toLightning(async () => CLIP)
+			expect(s.phase).toBe('lightning')
+			expect(asked).toHaveLength(1)
+			const all = questions(game)
+			expect(all).toHaveLength(5)
+			const sound = all.filter((q) => q.question.kind === 'soundtrack')
+			expect(sound).toHaveLength(1)
+			const { question, answer } = sound[0]
+			expect(question.text).toBe('¿De qué película es esta banda sonora?')
+			expect(question.audio).toEqual(CLIP)
+			expect(question.film).toBeUndefined() // a header would name the answer
+			expect(question.options[answer]).toBe(asked[0])
+			expect(new Set(question.options).size).toBe(4)
+			expect((game as any).films.map((f: { title: string }) => f.title)).toEqual(expect.arrayContaining(question.options))
+		})
+
+		it('keeps the answer out of the snapshot while it is asked', async () => {
+			const { game, s, time, answerOf } = await toLightning(async () => CLIP)
+			while (s.lightning!.question.kind !== 'soundtrack') {
+				await game.command(0, { a: 'pick', i: 0 }); await game.command(1, { a: 'pick', i: 0 })
+				await time.advance(LIGHTNING_SHOW_MS)
+			}
+			expect(s.lightning!.question.audio).toEqual(CLIP)
+			expect(s.lightning!.question.film).toBeUndefined()
+			expect(JSON.stringify(s.lightning)).not.toContain('"answer"')
+			expect(s.lightning!.reveal).toBeUndefined()
+			const right = answerOf()
+			await game.command(0, { a: 'pick', i: right }); await game.command(1, { a: 'pick', i: (right + 1) % 4 })
+			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0] })
+		})
+
+		it.each([
+			['finds nothing', async () => null],
+			['fails', async () => { throw new Error('offline') }],
+		])('is skipped when the lookup %s, and the other kinds fill the round', async (_, soundtrack) => {
+			const { game, s, asked } = await toLightning(soundtrack)
+			expect(asked).toHaveLength(1)
+			expect(s.phase).toBe('lightning')
+			expect(questions(game).map((q) => q.question.kind)).not.toContain('soundtrack')
+			expect(questions(game)).toHaveLength(5)
+		})
+
+		it('is never asked without a lookup, as in a game that has none', async () => {
+			const { game, s } = await toLightning(undefined)
+			expect(s.phase).toBe('lightning')
+			expect(questions(game).map((q) => q.question.kind)).not.toContain('soundtrack')
+		})
+
+		it('a second «Siguiente turno» while the clip is looked up starts the round only once', async () => {
+			let answer: (clip: typeof CLIP) => void = () => {}
+			const asked: string[] = []
+			const g = await lightningGame({ lightning: 2 }, { soundtrack: (film) => { asked.push(film.title); return new Promise((r) => { answer = r }) } })
+			for (let turn = 0; turn < 3; turn++) { await g.finishTurn(); await g.game.command(g.s.actor, { a: 'ready' }) }
+			await g.finishTurn()
+			await g.game.command(g.s.owner, { a: 'next' })
+			await g.game.command(0, { a: 'next' })
+			answer(CLIP)
+			await g.time.advance(0)
+			expect(asked).toHaveLength(1)
+			expect([g.s.phase, g.s.turn, g.s.lightning?.index]).toEqual(['lightning', 4, 0])
+		})
 	})
 
 	it('never shows the answer before the reveal', async () => {

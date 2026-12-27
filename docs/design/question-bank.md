@@ -96,6 +96,15 @@ The search step is Claude's web search tool limited to the allowed sites; only t
 
 No LLM. An audio provider port ([0016](../adr/0016-audio-provider-port.md)) finds the soundtrack of a film (its album, by title and year) and gives a playable preview. iTunes first (its search needs no key and returns 30-second previews), Deezer as the second implementation (La Gira already uses it); Spotify no longer gives previews to new apps, so it waits. A soundtrack question stores the provider and the track, never the audio, and is skipped if its preview stops working.
 
+**Built (first step, without the bank).** The lightning round asks one soundtrack question when it can: «¿De qué película es esta banda sonora?», with a film seen in the game and three others as A–D.
+
+- **Lookup.** `GET /soundtrack?title=&original=&year=` on the API, for the screen's token only (`soundtrackRequest` in `functions/src/access.ts`): it takes a film, not a search term, so it is no open iTunes proxy. It runs on the server so the screen's CSP only adds the preview host to `media-src` (`https://audio-ssl.itunes.apple.com`), not the search API to `connect-src`.
+- **Port.** `functions/src/audio/port.ts` (`AudioProvider`, `SoundtrackTrack`: provider, id, title, artist, album, preview, link); iTunes in `itunes.ts`, chosen in `api.ts`.
+- **Choosing the track** (`itunesSelect.ts`, pure): search songs for «<original title> soundtrack», then «<title> soundtrack»; keep songs whose album starts with the film's title and says soundtrack, motion picture, original score or banda sonora; drop any song named after the film (it would give the answer away); prefer an album from the film's year or the next. Nothing found, or iTunes failing, means no question.
+- **In the engine.** An optional `Deps.soundtrack`; the round replaces one of its questions with the soundtrack one when the clip arrives, and otherwise plays without it. The question has no film header (it would be the answer). Only the screen plays the clip, after the tap that unlocks sound; phones show A–D. Demo mode plays a synthesised tune.
+- **Apple's terms.** Previews are streamed, never stored; the screen shows «Vista previa cortesía de iTunes» and a link to the track on Apple Music. Apple also asks for its store badge next to previews; that badge (an official asset) isn't added yet.
+- **Not yet.** Sagas, a second provider (Deezer) and stored tracks in the bank.
+
 ## In the game
 
 - **Rounds.** Trivia and quotes join the clue kinds chosen in the lobby; the soundtrack too. The screen asks the API for questions about the films in its pool at game start, as La Gira does, and the pool's films without enough questions are queued.

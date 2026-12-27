@@ -2,6 +2,8 @@
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
 import { ROOM_ALPHABET, ROOM_CODE_LENGTH, demoInvite } from './invite'
+import type { SoundtrackClip } from './lightning'
+import { DEMO_CLIP } from './sound'
 import type { Role, Tmdb } from './types'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
@@ -61,6 +63,25 @@ export function makeTmdb(token: string): Tmdb {
 		}
 		if (!response.ok) throw new Error(`TMDB ha respondido con el error ${response.status}. Prueba otra vez en un momento.`)
 		return response.json()
+	}
+}
+
+/**
+ * A clip from the film's soundtrack, looked up by the API (only the screen's token may), or null when
+ * there is none or anything fails: the lightning round then asks another kind of question.
+ */
+export function makeSoundtrack(token: string): (film: { title: string; original?: string; year: number }) => Promise<SoundtrackClip | null> {
+	if (DEMO) return async () => ({ url: DEMO_CLIP, link: '', by: 'la demo' })
+	return async (film) => {
+		const query = new URLSearchParams({ title: film.title, year: String(film.year), ...(film.original ? { original: film.original } : {}) })
+		try {
+			const response = await fetch(`${API_URL}/soundtrack?${query}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) })
+			if (!response.ok) return null
+			const { track } = await response.json()
+			return track?.previewUrl ? { url: track.previewUrl, link: track.link ?? '', by: 'iTunes' } : null
+		} catch {
+			return null
+		}
 	}
 }
 

@@ -90,6 +90,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | --- | --- | --- | --- |
 | TMDB API | Movie data and search | `functions/src/api.ts` (proxy), `web/src/api.ts` | `https://api.themoviedb.org/3`. The proxy only allows the routes in `TMDB_ROUTES` (`functions/src/access.ts`). TMDB's terms require the notice at the end of the README. |
 | TMDB images | Frames and posters | `web/src/api.ts` → `imageUrl` | `https://image.tmdb.org/t/p/` |
+| iTunes Search API | Soundtrack clips for the lightning round | `functions/src/audio/` (`itunes.ts`, `itunesSelect.ts`), route `GET /soundtrack` in `functions/src/api.ts` (screen token only), `web/src/api.ts` → `makeSoundtrack` | `https://itunes.apple.com/search`, no key, about 20 calls a minute. Previews (30 s) stream from `https://audio-ssl.itunes.apple.com`, the only extra `media-src` in the CSP (`infra/web.ts`). Apple's terms: streamed only, never stored; «provided courtesy of iTunes» attribution and a link to the track, both shown on the screen. |
 | Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/brand/sounds.md`](brand/sounds.md). None added yet. |
 | YouTube (no-cookie) | Trailers | `web/src/ui.ts` | `https://www.youtube-nocookie.com/embed/` |
 | Google Fonts | Bebas Neue, DM Sans | `web/index.html` | |

@@ -133,7 +133,8 @@ export interface Snapshot {
 	lightning?: {
 		index: number
 		total: number
-		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[] }
+		/** `audio`: a soundtrack question's clip (never named after the film), which only the screen plays */
+		question: { kind: string; text: string; film?: { title: string; poster?: string }; audio?: { url: string; link: string; by: string }; options: string[] }
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
 		done?: { right: number[]; bonus: number | null; fastest: number | null }

@@ -5,11 +5,15 @@
 import { randomInt } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
-import { sameSecret, tmdbRequest } from './access.js'
+import { sameSecret, soundtrackRequest, tmdbRequest } from './access.js'
+import { itunes } from './audio/itunes.js'
+import type { AudioProvider } from './audio/port.js'
 import { type Role, inviteFor, isRoomCode, isValidInvite, newRoomCode, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
 const JOIN_ROLES: Role[] = ['pad', 'viewer']
+// The audio provider (ADR 0016). Only iTunes so far; a second one would be picked here from configuration.
+const audio: AudioProvider = itunes
 
 const json = (statusCode: number, body: unknown, headers: Record<string, string> = {}): APIGatewayProxyResultV2 => ({
 	statusCode,
@@ -87,6 +91,18 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 	}
 
 	if (method === 'GET' && path.startsWith('tmdb/')) return proxyTmdb(path.slice(5), event)
+
+	// A track from a film's soundtrack, for the lightning round. Looked up here, not in the browser, so
+	// the screen's CSP only has to allow the preview's host for media, not the search API too.
+	if (method === 'GET' && path === 'soundtrack') {
+		const claims = bearer(event)
+		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
+		const allowed = soundtrackRequest(claims.role, new URLSearchParams(event.rawQueryString))
+		if (!allowed.ok) return json(allowed.status, { error: allowed.error })
+		// A provider that fails is the same as no track: the round asks another kind of question
+		const track = await audio.soundtrack(allowed.film).catch(() => null)
+		return json(200, { track }, { 'cache-control': 'private, max-age=3600' })
+	}
 
 	return json(404, { error: 'No encontrado' })
 }
