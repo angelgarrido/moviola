@@ -32,7 +32,7 @@ describe('the LLM router', () => {
 
 	it('renders the task prompt, calls its provider with its profile and returns the parsed output with the model and prompt that made it', async () => {
 		const d = deps({ facts: [{ about: 'film-1', statement: 'Un dato.', topic: 'trivia', interest: 3, refersTo: '', timeSensitive: false, citesSite: '' }] })
-		const result = await runTask(QuizTask.Extract, input, d, ['film-1'])
+		const result = await runTask(QuizTask.Extract, input, d, { entities: ['film-1'], knownCount: 0 })
 		expect(result).toMatchObject({ ok: true, model: TASKS.extract.model, prompt: TASKS.extract.prompt })
 		expect(result.ok && result.output.facts).toHaveLength(1)
 		expect(d.requests[0]).toMatchObject({ model: TASKS.extract.model, system: 'Sistema es', user: 'Página: texto\nEntidades: film-1', maxOutputTokens: TASKS.extract.maxOutputTokens })
@@ -41,12 +41,12 @@ describe('the LLM router', () => {
 
 	it('with AI switched off it calls no provider at all', async () => {
 		const d = deps({ facts: [] }, false)
-		expect(await runTask(QuizTask.Extract, input, d, ['film-1'])).toEqual({ ok: false, reason: 'disabled' })
+		expect(await runTask(QuizTask.Extract, input, d, { entities: ['film-1'], knownCount: 0 })).toEqual({ ok: false, reason: 'disabled' })
 		expect(d.requests).toHaveLength(0)
 	})
 
 	it('a provider failure and an unreadable output are failures with their reason, never a throw', async () => {
-		expect(await runTask(QuizTask.Extract, input, deps(null), ['film-1'])).toEqual({ ok: false, reason: 'provider' })
-		expect(await runTask(QuizTask.Extract, input, deps('nada'), ['film-1'])).toMatchObject({ ok: false, reason: 'invalid' })
+		expect(await runTask(QuizTask.Extract, input, deps(null), { entities: ['film-1'], knownCount: 0 })).toEqual({ ok: false, reason: 'provider' })
+		expect(await runTask(QuizTask.Extract, input, deps('nada'), { entities: ['film-1'], knownCount: 0 })).toMatchObject({ ok: false, reason: 'invalid' })
 	})
 })

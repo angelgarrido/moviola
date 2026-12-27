@@ -62,7 +62,7 @@ describe('collecting facts and quotes for a film', () => {
 		expect(fetched).not.toContain('https://bekia.es/cine/jaws')
 		expect(fetched.some((url) => url.includes('imdb'))).toBe(false)
 
-		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v2.md' })])
+		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v3.md' })])
 		expect(store.data.questions).toEqual([expect.objectContaining({
 			about: 'film:578', topic: Topic.Quote, lang: 'es', status: 'active',
 			body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', answer: 'Tiburón', options: [] },
@@ -184,5 +184,26 @@ describe('how a run spends its pages and its budget', () => {
 		const { deps } = setup()
 		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
 		expect(summary).toMatchObject({ usage: { searches: 7, models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } } })
+	})
+})
+
+describe('facts we already hold, and facts waiting to be used', () => {
+	it('a page that repeats a fact we hold adds itself as another source for it, instead of a new fact', async () => {
+		const { store, deps } = setup({ facts: [{ ...FACT, statement: 'Bruce era el nombre del tiburón.', sameAs: 0 }] })
+		await store.putFact({ ...FACT, id: 'old', entity: 'film:578', sources: [{ url: 'https://es.wikipedia.org/wiki/Tiburon', site: 'es.wikipedia.org' }], model: 'm', prompt: 'p', createdAt: '' })
+		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		expect(summary).toMatchObject({ facts: 0, corroborated: 1 })
+		expect(store.data.facts).toHaveLength(1)
+		expect(store.data.facts[0].sources.map((s) => s.site)).toEqual(['es.wikipedia.org', 'hola.com'])
+	})
+
+	it('a film with ten good unused facts is written from them, without reading anything new', async () => {
+		const { store, provider, deps, fetched, writes } = setup()
+		for (let i = 0; i < 10; i++) await store.putFact({ ...FACT, id: `u${i}`, statement: `Dato ${i}.`, entity: 'film:578', sources: [], model: 'm', prompt: 'p', createdAt: '' })
+		await store.putFact({ ...FACT, id: 'weak', statement: 'Dato flojo.', entity: 'film:578', sources: [], model: 'm', prompt: 'p', createdAt: '', plan: { worth: 1, purpose: 'about-film' as never, kinds: [], answerType: 'other' as never, reason: '', model: 'm', prompt: 'p' } })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'stock', facts: 10 })
+		expect(provider.searches).toHaveLength(0)
+		expect(fetched).toHaveLength(0)
+		expect(writes).toEqual([{ entity: 'film:578', facts: Array.from({ length: 10 }, (_, i) => `u${i}`) }])
 	})
 })

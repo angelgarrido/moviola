@@ -1,7 +1,7 @@
 // What the question bank keeps, and the port to keep it. One DynamoDB table (ADR 0006) behind it in
 // production (dynamoStore.ts); an in-memory one in the tests.
 
-import type { Fact } from './outputs.js'
+import type { Fact, FactPlan } from './outputs.js'
 import type { Usage } from './usage.js'
 import { EntityKind, type Question, type Source } from './model.js'
 
@@ -39,10 +39,15 @@ export interface RunItem {
 export interface FactItem extends Fact {
 	id: string
 	entity: string
+	/** Every page that states it; more than one site ranks it higher */
 	sources: Source[]
 	model: string
 	prompt: string
 	createdAt: string
+	/** How good a question it makes, decided once by the plan step (with the model and prompt that decided) */
+	plan?: Omit<FactPlan, 'fact'> & { model: string; prompt: string }
+	/** Questions have been written from it; it is never written from again */
+	used?: boolean
 }
 
 export enum SourceStatus { Used = 'used', NoFacts = 'no-facts', Blocked = 'blocked', Error = 'error' }

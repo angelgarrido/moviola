@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { QuestionKind, Topic } from '../model'
-import { parseCheck, parseExtract, parseQuotes, parseWrite, quoteIsOnPage } from '../outputs'
+import { AnswerType, QuestionKind, QuestionPurpose, Topic } from '../model'
+import { parseCheck, parseExtract, parsePlan, parseQuotes, parseWrite, quoteIsOnPage } from '../outputs'
 
 const entities = ['film-1', 'person-2']
 
@@ -8,7 +8,7 @@ describe('the extract step: facts from one page', () => {
 	const fact = { about: 'film-1', statement: 'Se rodó en Martha’s Vineyard en 1974.', topic: Topic.Production, interest: 4, refersTo: '1974', timeSensitive: false, citesSite: '' }
 
 	it('keeps well-formed facts about the entities it was given', () => {
-		expect(parseExtract({ facts: [fact] }, entities)).toEqual({ facts: [fact], dropped: 0 })
+		expect(parseExtract({ facts: [fact] }, entities)).toEqual({ facts: [fact], same: [], dropped: 0 })
 	})
 
 	it.each([
@@ -18,7 +18,7 @@ describe('the extract step: facts from one page', () => {
 		['with an empty statement', { ...fact, statement: ' ' }],
 		['with a statement too long to be our own words', { ...fact, statement: 'x'.repeat(400) }],
 	])('drops a fact %s, and counts it', (_, bad) => {
-		expect(parseExtract({ facts: [fact, bad] }, entities)).toEqual({ facts: [fact], dropped: 1 })
+		expect(parseExtract({ facts: [fact, bad] }, entities)).toEqual({ facts: [fact], same: [], dropped: 1 })
 	})
 
 	it.each([['no facts list', {}], ['not an object', 'texto'], ['null', null]])('a malformed output (%s) is null', (_, output) => {
@@ -77,5 +77,43 @@ describe('the quote step: famous lines, copied exactly', () => {
 			{ about: 'film-7', quote: 'Tócala otra vez, Sam.', speaker: 'Ilsa', fame: 4 },
 		] }
 		expect(parseQuotes(output, page, entities)).toEqual({ quotes: [{ about: 'film-1', quote: 'Siempre nos quedará París.', speaker: 'Rick', fame: 5 }], dropped: 2 })
+	})
+})
+
+describe('the extract step: facts we already hold', () => {
+	const fact = { about: 'film-1', statement: 'Se rodó en 1974.', topic: Topic.Production, interest: 3, refersTo: '1974', timeSensitive: false, citesSite: '' }
+
+	it('a fact the page repeats comes back as the number of the one we hold, not as a new fact', () => {
+		const parsed = parseExtract({ facts: [{ ...fact, sameAs: -1 }, { ...fact, statement: 'Lo mismo, dicho de otro modo.', sameAs: 1 }] }, entities, 3)!
+		expect(parsed.facts).toEqual([fact])
+		expect(parsed.same).toEqual([1])
+	})
+
+	it.each([[3], [-2], [1.5]])('a number that is not one of ours (%f) drops the fact', (sameAs) => {
+		expect(parseExtract({ facts: [{ ...fact, sameAs }] }, entities, 3)).toEqual({ facts: [], same: [], dropped: 1 })
+	})
+})
+
+describe('the plan step: is each fact worth a question, and how', () => {
+	const plan = { fact: 0, worth: 4, purpose: QuestionPurpose.AboutFilm, kinds: [QuestionKind.Choice, QuestionKind.TrueFalse], answerType: AnswerType.Place, reason: 'Respuesta corta y conocida' }
+
+	it('gives one plan per fact, by its number', () => {
+		const plans = parsePlan({ plans: [plan, { ...plan, fact: 2, worth: 1, kinds: [] }] }, 3)
+		expect(plans).toEqual([plan, null, { ...plan, fact: 2, worth: 1, kinds: [] }])
+	})
+
+	it.each([
+		['a worth outside 1–5', { worth: 6 }],
+		['an unknown purpose', { purpose: 'quiz' }],
+		['a kind the write step cannot write', { kinds: [QuestionKind.Audio] }],
+		['a worthwhile fact with no kind', { kinds: [] }],
+		['an unknown answer type', { answerType: 'colour' }],
+		['a fact number it was not given', { fact: 7 }],
+	])('drops a plan with %s, which leaves that fact unplanned', (_, change) => {
+		expect(parsePlan({ plans: [{ ...plan, ...change }] }, 3)).toEqual([null, null, null])
+	})
+
+	it('a malformed answer plans nothing', () => {
+		expect(parsePlan('no', 2)).toEqual([null, null])
 	})
 })
