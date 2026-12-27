@@ -20,6 +20,7 @@
 		"deploy": "npx sst secret load .secrets && SST_TELEMETRY_DISABLED=1 npx sst deploy",
 		"deploy:dev": "npx sst secret load .secrets.dev --stage dev && SST_TELEMETRY_DISABLED=1 npx sst deploy --stage dev",
 		"deploy:prod": "npx sst secret load .secrets.prod --stage prod && SST_TELEMETRY_DISABLED=1 npx sst deploy --stage prod",
+		"quiz:enqueue": "SST_TELEMETRY_DISABLED=1 npx sst shell --stage dev -- node scripts/quiz-enqueue.mjs",
 		"remove": "SST_TELEMETRY_DISABLED=1 npx sst remove"
 	},
 	"devDependencies": {

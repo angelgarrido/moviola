@@ -1,6 +1,6 @@
 # Design: question bank (trivia, quotes, soundtrack)
 
-Status: **being built.** The pure core is in `functions/src/quiz/` (see "What is built"); the storage, the workers, the rounds and the admin screen come next, one PR each. This design follows La Gira's (`la-gira/docs/design/question-bank.md`, issue [la-gira#12](https://github.com/angelgarrido/la-gira/issues/12)) and records where Moviola differs. The architecture is in ADRs [0005](../adr/0005-few-simple-lambdas.md), [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md), [0015](../adr/0015-llm-router.md) and [0016](../adr/0016-audio-provider-port.md).
+Status: **being built.** The core, the storage and the workers are in `functions/src/quiz/` and `infra/` (see "What is built"); the game's route, the rounds and the admin screen come next, one PR each. This design follows La Gira's (`la-gira/docs/design/question-bank.md`, issue [la-gira#12](https://github.com/angelgarrido/la-gira/issues/12)) and records where Moviola differs. The architecture is in ADRs [0005](../adr/0005-few-simple-lambdas.md), [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md), [0015](../adr/0015-llm-router.md) and [0016](../adr/0016-audio-provider-port.md).
 
 ## Goal
 
@@ -95,26 +95,30 @@ A hidden page behind an admin secret (`SecretAdminKey`), as in La Gira: search, 
 
 ## What is built
 
-In `functions/src/quiz/`, all pure and tested, none of it deployed or called yet:
+In `functions/src/quiz/`. The steps are pure and tested with in-memory fakes; the wiring to AWS is checked on `dev`.
 
 | File | What |
 | --- | --- |
 | `model.ts` | Entity kinds, question kinds and their bodies, topics, difficulty, the stored question, `validateBody` |
-| `text.ts` | Clean URLs, site names, source keys (hash), name comparison |
-| `robots.ts` | `robots.txt` reading for the AI agents |
-| `ranking.ts` | Score, corroboration, freshness, votes, retiring, measured difficulty, weighted draw |
+| `text.ts`, `html.ts` | Clean URLs, site names, source keys (hash), name comparison; the readable text of a page |
+| `robots.ts`, `sites.ts` | `robots.txt` reading for the AI agents; the allowed and the left-out sites |
 | `queries.ts` | Search query templates for films, people and sagas |
-| `sites.ts` | The allowed and the left-out sites |
-| `prompts.ts` | Prompt files: loading and rendering |
-| `outputs.ts` | Each task's JSON Schema and the code that checks its answer |
-| `tasks.ts` | The task registry |
-| `router.ts` | Runs a task: kill switch, prompt, provider, checks |
+| `prompts.ts`, `outputs.ts`, `tasks.ts`, `router.ts` | Prompt files; each task's schema and checks; the task registry; the router |
 | `llm/provider.ts`, `llm/anthropic.ts` | The provider port and Claude through Anthropic's API |
+| `ranking.ts` | Score, corroboration, freshness, votes, retiring, measured difficulty, weighted draw |
+| `tmdb.ts` | A film from TMDB for identity only: title, original title, year, saga, director, three leads |
+| `store.ts`, `dynamoStore.ts` | What is kept, the storage port, and the `Data` table behind it |
+| `collect.ts` | Collect one film: the kill switch, the exhausted mark, the target, the daily cap, then search, filter, `robots.txt`, read, extract facts and quotes, record every page, queue the write step |
+| `write.ts` | Write questions from new facts, check them, store what passes with its sources |
+| `bank.ts` | What a game gets: active questions about its films and the people and sagas behind them, and up to five films queued |
+| `workers.ts` | The SQS workers (`collect`, `write`, partial batch failures) and the nightly job |
+
+In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write queues with their dead-letter queues and alarms, the two workers (one message at a time, at most two at once) and the nightly job at 04:00 Madrid. `npm run quiz:enqueue -- <tmdb ids>` queues films on `dev` by hand.
 
 ## Next
 
-1. **Storage and workers:** the table, the queues and dead-letter queues, the collect and write workers, `SecretAnthropicKey`, the API routes to read questions and send votes, the nightly run. Then the first run on 50 films by hand, to measure the real cost per film and how many questions survive the check.
-2. **The rounds** in the game: trivia and quotes, with the source at the reveal.
+1. **The first run, by hand:** about 50 well-known films with `npm run quiz:enqueue`, then read what came out (facts, questions, what the check rejected, the cost per film) before the game uses any of it.
+2. **The game's route and the rounds:** `POST /quiz/questions` for the screen (written and tested, kept out until the table and queue exist on every stage, so linking them to the API is a clean change), then trivia and quotes in the game, with the source at the reveal.
 3. **Votes and the admin screen.**
 4. **The soundtrack**, with the iTunes provider.
 5. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.

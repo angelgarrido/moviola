@@ -62,8 +62,9 @@ Ya está hecho para Moviola. Los pasos completos, con los comandos y válidos ta
 | `npm run deploy` | Carga `.secrets` y despliega tu stage personal |
 | `npm run deploy:dev` / `deploy:prod` | Carga `.secrets.dev` / `.secrets.prod` y despliega ese stage |
 | `npm run secrets:load` / `:load-dev` / `:load-prod` | Solo carga los secretos |
+| `npm run quiz:enqueue -- 578 603` | Encola películas de `dev` por su id de TMDB para el banco de preguntas. Cada una cuesta llamadas al modelo y gasta del tope diario |
 | `npm run remove -- --stage <stage>` | Borra un stage |
 
-Secretos (ver `secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey` y `SecretHostCode` (el código de anfitrión). Los tres tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
+Secretos (ver `secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey`, `SecretHostCode` (el código de anfitrión) y `SecretAnthropicKey` (la clave de la API de Anthropic del banco de preguntas). Los cuatro tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
 
 CloudFront, su certificado (us-east-1) y el registro DNS de Route 53 quedan fuera de `eu-west-3`; `npx sst remove --stage <stage>` lo borra todo igualmente.

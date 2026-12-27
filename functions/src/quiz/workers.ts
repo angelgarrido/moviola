@@ -1,0 +1,89 @@
+// The question bank's Lambda handlers: two SQS workers and the nightly job. Only wiring: the steps
+// themselves are in collect.ts and write.ts, tested with fakes.
+
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs'
+import type { SQSBatchResponse, SQSEvent } from 'aws-lambda'
+import { Resource } from 'sst'
+import { collectEntity, type CollectJob, type WriteJob } from './collect.js'
+import { dynamoStore } from './dynamoStore.js'
+import { anthropicProvider } from './llm/anthropic.js'
+import { promptLoader } from './prompts.js'
+import type { RouterDeps } from './router.js'
+import { FILM_SITES } from './sites.js'
+import { filmFromTmdb } from './tmdb.js'
+import { writeEntity } from './write.js'
+
+/** Who we are when we read a page; sites can find us and block us in their robots.txt */
+const USER_AGENT = 'MoviolaQuizBot/1.0 (+https://moviola.agp.cat)'
+/** Pages bigger than this are cut before they are read */
+const MAX_PAGE_BYTES = 2_000_000
+const FETCH_TIMEOUT_MS = 15_000
+
+const sqs = new SQSClient({})
+const store = dynamoStore(Resource.Data.name)
+
+function routerDeps(): RouterDeps {
+	return {
+		providers: { anthropic: anthropicProvider(Resource.SecretAnthropicKey.value) },
+		// The prompt files are copied next to the code (copyFiles in infra/quiz.ts)
+		loadPrompt: promptLoader(join(process.env.LAMBDA_TASK_ROOT ?? process.cwd(), 'prompts')),
+		aiEnabled: async () => (await store.settings()).aiEnabled,
+	}
+}
+
+async function fetchText(url: string): Promise<{ status: number; body: string } | null> {
+	try {
+		const response = await fetch(url, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,text/plain' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+		const body = (await response.text()).slice(0, MAX_PAGE_BYTES)
+		return { status: response.status, body }
+	} catch {
+		return null
+	}
+}
+
+async function resolveFilm(tmdbId: number) {
+	const response = await fetch(`https://api.themoviedb.org/3/movie/${tmdbId}?language=es-ES&append_to_response=credits`, {
+		headers: { authorization: `Bearer ${Resource.SecretTmdbToken.value}`, accept: 'application/json' },
+		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+	})
+	return response.ok ? filmFromTmdb(await response.json()) : null
+}
+
+const send = (queueUrl: string, job: object) => sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: JSON.stringify(job) })).then(() => undefined)
+
+/** Runs each record; a failed one comes back alone (partial batch response) and, after its retries, goes to the dead-letter queue */
+async function eachRecord(event: SQSEvent, work: (body: unknown) => Promise<unknown>): Promise<SQSBatchResponse> {
+	const failures: SQSBatchResponse['batchItemFailures'] = []
+	for (const record of event.Records) {
+		try {
+			const summary = await work(JSON.parse(record.body))
+			console.log(JSON.stringify({ message: record.messageId, summary }))
+		} catch (error) {
+			console.error(JSON.stringify({ message: record.messageId, error: String(error) }))
+			failures.push({ itemIdentifier: record.messageId })
+		}
+	}
+	return { batchItemFailures: failures }
+}
+
+export const collect = (event: SQSEvent) => eachRecord(event, (job) => collectEntity(job as CollectJob, {
+	store, router: routerDeps(), fetchText, resolveFilm,
+	queueWrite: (next) => send(Resource.QuizWriteQueue.url, next),
+	now: () => new Date(), newId: randomUUID, sites: FILM_SITES,
+}))
+
+export const write = (event: SQSEvent) => eachRecord(event, (job) => writeEntity(job as WriteJob, { store, router: routerDeps(), now: () => new Date(), newId: randomUUID }))
+
+/** Every night: films that waited for the day's cap go back in the queue, as many as today's cap allows */
+export async function nightly() {
+	const settings = await store.settings()
+	if (!settings.aiEnabled) return { queued: 0 }
+	const runs = await store.waitingRuns(settings.dailyCap)
+	for (const run of runs) {
+		const job: CollectJob = { entity: run.entity, trigger: 'nightly' }
+		await send(Resource.QuizCollectQueue.url, job)
+	}
+	return { queued: runs.length }
+}

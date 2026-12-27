@@ -12,7 +12,8 @@ describe('what each kind of question must carry', () => {
 		['a true or false', { kind: QuestionKind.TrueFalse, text: '«Alien» se rodó en Pinewood.', answer: true }],
 		['two truths and a lie', { kind: QuestionKind.Truths, text: 'Sobre «Casablanca»', truths: ['Se rodó en 1942.', 'Ganó el Óscar a la mejor película.'], lie: 'Se rodó en Marruecos.' }],
 		['a quote', { kind: QuestionKind.Quote, quote: 'Que la Fuerza te acompañe.', speaker: 'Han Solo', answer: 'La guerra de las galaxias', options: ['Star Trek', 'Dune', 'Alien'] }],
-		['a soundtrack clip', { kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '123', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: ['Alien', 'Orca', 'Piraña'] }],
+		['a quote with no stored options, which the game fills from its pool', { kind: QuestionKind.Quote, quote: 'Siempre nos quedará París.', answer: 'Casablanca', options: [] }],
+				['a soundtrack clip', { kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '123', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: ['Alien', 'Orca', 'Piraña'] }],
 	])('accepts %s', (_, body) => {
 		expect(validateBody(body)).toEqual([])
 	})

@@ -31,7 +31,7 @@ Last reviewed: 2026-12-26.
 
 ## AWS
 
-`dev` is deployed; `prod` is not yet. The resources below are what `sst.config.ts` creates for each stage.
+`dev` and `prod` are deployed. The resources below are what `infra/` creates for each stage.
 
 | What | Value |
 | --- | --- |
@@ -49,6 +49,10 @@ Resources for each stage:
 - **`Web`** (`sst.aws.StaticSite`): S3 and CloudFront, serving `web/dist`.
 - **`Api`** (`sst.aws.Function`): a Lambda with a Function URL. CORS allows the stage domain and `http://localhost:5173`.
 - **`Realtime`** (`sst.aws.Realtime`): IoT Core with a custom authorizer (`functions/src/authorizer.ts`). Topics live under `moviola/<stage>`.
+- **`Data`** (`sst.aws.Dynamo`, `infra/data.ts`): the question bank's one table (`pk`/`sk`, on demand, TTL on `expiresAt`). Key layout in `functions/src/quiz/dynamoStore.ts`.
+- **`QuizCollectQueue`** and **`QuizWriteQueue`** (`sst.aws.Queue`, `infra/quiz.ts`), each with a dead-letter queue (`QuizCollectDLQ`, `QuizWriteDLQ`, three tries) and a worker (`functions/src/quiz/workers.ts`: `collect`, 14 min, and `write`, 10 min; one message at a time, at most two at once).
+- **`QuizNightly`** (`sst.aws.CronV2`): 04:00 Madrid, puts films that waited for the daily cap back in the collect queue.
+- **`QuizCollectDLQAlarm`**, **`QuizWriteDLQAlarm`** (CloudWatch): fire on the first dead-lettered message. No notification yet; they show in the console.
 
 Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS records in Route 53, which is global. `npm run remove -- --stage <stage>` deletes those as well.
 
@@ -73,6 +77,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | `SecretTmdbApiKey` | Nothing in the app (TMDB issues it together with the token); kept as a fallback for manual tests | `.secrets.<stage>` only (not declared in `sst.config.ts`) |
 | `SecretRoomTokenKey` | `Api`, `Realtime` authorizer (signs and checks room tokens) | SST secret per stage, loaded from `.secrets.<stage>` |
 | `SecretHostCode` | `Api` (asked for when creating a room; without it there is no host token and no TMDB access) | SST secret per stage, loaded from `.secrets.<stage>`. Each screen also keeps the code it was given in its browser's `localStorage` (`moviolaHostCode`). |
+| `SecretAnthropicKey` | The question bank's `collect` and `write` workers (model calls and web search) | SST secret per stage, loaded from `.secrets.<stage>`. Created in the Anthropic console; set a spend limit there. |
 
 - **Local files:** `.secrets` (personal stage), `.secrets.dev` and `.secrets.prod`. Git ignores every `.secrets*` file; `secrets.template` lists the keys.
 - **Loading:** `npm run secrets:load*`, or automatically by `npm run deploy*`.
@@ -88,7 +93,8 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/brand/sounds.md`](brand/sounds.md). None added yet. |
 | YouTube (no-cookie) | Trailers | `web/src/ui.ts` | `https://www.youtube-nocookie.com/embed/` |
 | Google Fonts | Bebas Neue, DM Sans | `web/index.html` | |
-| Anthropic API (planned) | The question bank's model calls and web search | `functions/src/quiz/llm/anthropic.ts`, through `router.ts` | Not deployed yet. Claude Opus 5.5 (`tasks.ts`); key to come as `SecretAnthropicKey`, linked only to the workers. Sites read are in `functions/src/quiz/sites.ts`. |
+| Anthropic API | The question bank's model calls and web search | `functions/src/quiz/llm/anthropic.ts`, through `router.ts` | Claude Opus 5.5 (`tasks.ts`). Key: `SecretAnthropicKey`, linked only to the workers. Sites read are in `functions/src/quiz/sites.ts`. |
+| Allowed websites | Pages the question bank reads for facts and quotes | `functions/src/quiz/workers.ts` (`fetchText`) | Only the sites in `sites.ts`, and only where their `robots.txt` lets Anthropic's agents in. User agent `MoviolaQuizBot/1.0`. The text is never stored. |
 
 ## Configuration sources in the repo
 
