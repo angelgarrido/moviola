@@ -16,6 +16,11 @@ const seconds = (s: Snapshot) => Math.round((s.autoPress?.total ?? 0) / 1000)
 export function tvLine(s: Snapshot): Narration | null {
 	const actor = s.teams[s.actor]?.name ?? ''
 	if (s.phase === 'pass') return info(counting(s) ? `Le toca a ${actor}: ¡acción en ${seconds(s)} segundos!` : `Le toca a ${actor}: que pulse «¡Acción!»`)
+	if (s.phase === 'lightning' && s.lightning) {
+		const l = s.lightning
+		if (l.done) return info(l.done.bonus === null ? 'Fin de la ronda relámpago · nadie acertó' : `Fin de la ronda relámpago · bonus para ${s.teams[l.done.bonus]?.name ?? ''}`)
+		return info(`Ronda relámpago · pregunta ${l.index + 1} de ${l.total} · responded todos a la vez`)
+	}
 	if (s.phase === 'loading') return info(s.error ? s.error : 'Preparando la película…')
 	if (s.phase === 'reveal' && s.reveal) return info(`Era «${s.reveal.title}» (${s.reveal.year})`)
 	if (s.phase === 'rebound' && s.offer) {
@@ -49,6 +54,9 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 	if (team == null || !s.teams[team]) return null
 	const ours = team === s.actor
 	const actor = s.teams[s.actor]?.name ?? ''
+	if (s.phase === 'lightning' && s.lightning && !s.lightning.reveal && !s.lightning.done) {
+		return info(s.lightning.answered.includes(team) ? 'Respuesta enviada. Esperad a los demás.' : '¡Ronda relámpago! Elegid la respuesta antes de que se acabe el tiempo.')
+	}
 	if (s.phase === 'pass' && counting(s)) return info(ours ? `Os toca: empieza en ${seconds(s)} segundos. ¿No estáis listos? Pulsad «¡Esperad!».` : `Le toca a ${actor}: empieza en ${seconds(s)} segundos.`)
 	if (s.phase === 'pass') return info(ours ? 'Os toca: pulsad «¡Acción!» cuando estéis listos.' : `Le toca a ${actor}.`)
 	if (s.phase === 'rebound' && s.offer) {

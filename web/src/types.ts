@@ -2,7 +2,8 @@
 
 export type Role = 'host' | 'pad' | 'viewer'
 /** `rebound`: a rebound is on offer and no team has asked for it yet (only with several rival teams) */
-export type Phase = 'lobby' | 'loading' | 'guess' | 'rebound' | 'place' | 'reveal' | 'pass' | 'end'
+/** `lightning`: the «ronda relámpago», quick A–D questions both teams answer at once */
+export type Phase = 'lobby' | 'loading' | 'guess' | 'rebound' | 'place' | 'reveal' | 'pass' | 'lightning' | 'end'
 /** Por qué actúa el equipo que tiene el control ahora mismo */
 export type ActorKind = 'turn' | 'rebound' | 'steal' | 'stealLine' | 'lineRebound'
 export type Tone = 'good' | 'bad' | 'info'
@@ -54,6 +55,8 @@ export interface Options {
 	answerTime: number
 	/** Leaves out movies under 30 minutes, so shorts don't slip into the deck */
 	noShorts: boolean
+	/** A lightning round after every this many rounds; 0 for none (missing in older saved options: none) */
+	lightning?: number
 }
 
 export interface LogLine {
@@ -123,6 +126,18 @@ export interface Snapshot {
 	 */
 	autoPress?: { total: number; paused: boolean }
 	reveal?: { title: string; original?: string; year: number; poster?: string; saga?: string; log: LogLine[]; last: boolean }
+	/**
+	 * The lightning round in course: the question as everyone sees it (never its answer, until `reveal`),
+	 * who has answered, and at the end how many each team got right and who took the bonus.
+	 */
+	lightning?: {
+		index: number
+		total: number
+		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[] }
+		answered: number[]
+		reveal?: { answer: number; right: number[] }
+		done?: { right: number[]; bonus: number | null; fastest: number | null }
+	}
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
 }
@@ -155,6 +170,8 @@ export type Command =
 	| { a: 'aim'; i: number }
 	| { a: 'slot'; i: number }
 	| { a: 'next' }
+	/** Lightning round: a team's answer, the option's index; one per question */
+	| { a: 'pick'; i: number }
 	| { a: 'ready' }
 	/** On the reveal or the clapperboard, from any team: stop the countdown that would press the button by itself */
 	| { a: 'wait' }

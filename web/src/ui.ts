@@ -65,7 +65,7 @@ const SKELETON = `
 const KICKER: Record<string, string> = {
 	'guess:turn': 'Adivina', 'guess:rebound': 'Rebote para', 'guess:steal': 'Roba',
 	'place:turn': 'Coloca', 'place:stealLine': 'Coloca su robo', 'place:lineRebound': 'Rebote de línea para',
-	'reveal:turn': 'Turno de', 'pass:turn': 'Le toca a', 'loading:turn': 'Le toca a',
+	'reveal:turn': 'Turno de', 'pass:turn': 'Le toca a', 'loading:turn': 'Le toca a', 'lightning:turn': 'Ronda relámpago',
 }
 
 export function createUi(root: HTMLElement, ctx: UiContext) {
@@ -255,6 +255,47 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return `<div class="tiles">${order.map((rank) => `<i style="--d:${((rank / (COUNT - 1)) * spread).toFixed(2)}s"></i>`).join('')}</div>`
 	}
 
+	/** The letter on each option, so the room can say «la B» across the sofa */
+	const LETTERS = ['A', 'B', 'C', 'D']
+
+	/** On the screen: the question big, the film it is about above it, A–D below, and who has answered */
+	function lightningStageHtml(s: Snapshot) {
+		const l = s.lightning!
+		if (l.done) {
+			const rows = s.teams.map((team) => `<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · +1 más aciertos' : ''}${l.done!.fastest === team.id ? ' · +1 más rápidos' : ''}</span></li>`).join('')
+			return `<div class="blitz"><p class="clue-kind">Ronda relámpago</p><p class="blitz-q">Fin de la ronda</p><ul class="blitz-score">${rows}</ul></div>`
+		}
+		const q = l.question
+		const film = q.film ? `<div class="blitz-film">${q.film.poster ? `<img alt="" src="${esc(imageUrl(q.film.poster, 'w185'))}">` : ''}<b>${esc(q.film.title)}</b></div>` : ''
+		const options = q.options.map((option, i) => {
+			const state = l.reveal ? (i === l.reveal.answer ? ' right' : ' dim') : ''
+			return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}</li>`
+		}).join('')
+		const teams = s.teams.map((team) => {
+			const mark = l.reveal ? (l.reveal.right.includes(team.id) ? '✓' : '✗') : l.answered.includes(team.id) ? '●' : '…'
+			return `<span class="blitz-team" style="--c:${team.color}">${esc(team.name)} ${mark}</span>`
+		}).join('')
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+	}
+
+	/** On a phone (and on the screen for teams without one): A–D to tap, then how it went */
+	function lightningControlsHtml(s: Snapshot) {
+		const l = s.lightning!
+		const playing = ctx.role === 'pad' ? s.teams.filter((team) => team.id === ctx.team) : s.teams.filter(mine)
+		if (!playing.length) return '<p class="muted">Ronda relámpago: los equipos responden en sus móviles.</p>'
+		if (l.done) return `<p class="status">Fin de la ronda relámpago.</p>`
+		return playing.map((team) => {
+			const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
+			if (l.reveal) {
+				const right = l.reveal.right.includes(team.id)
+				return `${label}<p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
+			}
+			if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
+			const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')
+			return `${label}<div class="blitz-picks">${buttons}</div>`
+		}).join('')
+	}
+
 	function clueHtml(clue: Clue) {
 		const kicker = `<p class="clue-kind">${esc(CLUE_KINDS.find((kind) => kind.id === clue.kind)?.name ?? '')}</p>`
 		if (clue.kind === 'poster') {
@@ -403,13 +444,14 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (!s.frame) { img.style.backgroundImage = 'none'; lastFrame = 0 }
 
 		const clue = $('clue')
-		const clueMarkup = s.clue ? clueHtml(s.clue) : ''
+		// The lightning round's question takes the clue's place on the screen
+		const clueMarkup = s.phase === 'lightning' && s.lightning ? lightningStageHtml(s) : s.clue ? clueHtml(s.clue) : ''
 		// Repainting only on change keeps the poster from flickering on every heartbeat
 		if (clue.dataset.html !== clueMarkup) {
 			clue.dataset.html = clueMarkup
 			clue.innerHTML = clueMarkup
 		}
-		clue.hidden = !s.clue
+		clue.hidden = !clueMarkup
 		syncClocks(s)
 
 		const key = s.trailer ? `${s.trailer.key}:${s.trailer.start}` : ''
@@ -607,6 +649,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		else if (s.phase === 'place') html = placeHtml(s)
 		else if (s.phase === 'reveal') html = revealHtml(s)
 		else if (s.phase === 'pass') html = passHtml(s)
+		else if (s.phase === 'lightning') html = lightningControlsHtml(s)
 		// On a phone, the first thing to read is what your team should do now
 		const step = ctx.role === 'pad' && !s.error ? padStep(s, ctx.team) : null
 		if (step) html = `<p class="step ${step.tone}">${esc(step.text)}</p>${html}`
@@ -651,6 +694,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${choice('zoom', 'Dificultad', [[true, 'Recorte ampliado'], [false, 'Fotograma completo']])}
 				${choice('depth', 'Películas', [[15, 'Muy conocidas'], [50, 'Conocidas'], [150, 'Para cinéfilos']])}
 				${choice('trailer', 'Pista de 5 segundos', [[false, 'Ráfaga de fotogramas'], [true, 'Trozo del tráiler']])}
+				${choice('lightning', 'Ronda relámpago', [[2, 'Cada 2 rondas'], [3, 'Cada 3 rondas'], [0, 'No']])}
 				${steals}
 				<div class="opt" role="group" aria-label="Reglas"><span class="opt-label">Reglas</span><div class="seg">
 					${toggle('rebound', 'Rebote de película')}${toggle('lineRebound', 'Rebote de línea')}${toggle('noShorts', 'Sin cortos')}</div></div>
@@ -877,7 +921,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A button that has just appeared where another one was: the tap was meant for the old one
 			if (tapGuard.blocks(data.act, team, performance.now())) return
 			const cmd = (data.act === 'guess' ? { a: 'guess', id: Number(data.id), title: data.title ?? '' }
-				: data.act === 'slot' || data.act === 'aim' ? { a: data.act, i: Number(data.i) }
+				: data.act === 'slot' || data.act === 'aim' || data.act === 'pick' ? { a: data.act, i: Number(data.i) }
 				: data.act === 'judge' ? { a: 'judge', v: data.v }
 				: { a: data.act }) as Command
 			return ctx.act(team, cmd)
