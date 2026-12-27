@@ -130,13 +130,14 @@ export function validateBody(body: unknown): string[] {
 		case QuestionKind.Quote:
 			if (!isText(b.quote, LIMITS.quote)) problems.push(`quote: required, up to ${LIMITS.quote} characters`)
 			if (b.speaker !== undefined && !isText(b.speaker, LIMITS.option)) problems.push('speaker: up to 80 characters')
-			needAnswer(); checkOptions(b.answer, b.options, [3], problems)
+			// No stored options is fine: the game can take three other films from its own pool
+			needAnswer(); checkOptions(b.answer, b.options, [0, 3], problems)
 			break
 		case QuestionKind.Audio: {
 			const track = b.track as Record<string, unknown> | undefined
 			const providers: unknown[] = Object.values(AudioProvider)
 			if (!track || !providers.includes(track.provider) || !isText(track.id, 100) || !isText(track.title, LIMITS.answer) || !isText(track.artist, LIMITS.answer)) problems.push('track: provider, id, title and artist')
-			needAnswer(); checkOptions(b.answer, b.options, [3], problems)
+			needAnswer(); checkOptions(b.answer, b.options, [0, 3], problems)
 			break
 		}
 		default:

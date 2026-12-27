@@ -1,0 +1,55 @@
+// In-memory stand-ins for the bank's ports, for the pipeline tests. Deterministic: fixed clock, counted ids.
+
+import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
+import type { Question } from '../model'
+import { DEFAULT_SETTINGS, type BankSettings, type BankStore, type EntityItem, type FactItem, type RunItem, type SourceItem } from '../store'
+
+export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & { data: { entities: Map<string, EntityItem>; runs: Map<string, RunItem>; facts: FactItem[]; questions: Question[]; sources: Map<string, SourceItem>; days: Map<string, number> } } {
+	const data = { entities: new Map<string, EntityItem>(), runs: new Map<string, RunItem>(), facts: [] as FactItem[], questions: [] as Question[], sources: new Map<string, SourceItem>(), days: new Map<string, number>() }
+	return {
+		data,
+		settings: async () => ({ ...DEFAULT_SETTINGS, ...settings }),
+		reserveDailySlot: async (day, cap) => {
+			const used = data.days.get(day) ?? 0
+			if (used >= cap) return false
+			data.days.set(day, used + 1)
+			return true
+		},
+		entity: async (id) => data.entities.get(id) ?? null,
+		putEntity: async (entity) => void data.entities.set(entity.id, entity),
+		run: async (id) => data.runs.get(id) ?? null,
+		putRun: async (run) => void data.runs.set(run.entity, run),
+		facts: async (entity) => data.facts.filter((fact) => fact.entity === entity),
+		putFact: async (fact) => void data.facts.push(fact),
+		questions: async (entity) => data.questions.filter((question) => question.about === entity),
+		putQuestion: async (question) => void data.questions.push(question),
+		source: async (key) => data.sources.get(key) ?? null,
+		putSource: async (source) => void data.sources.set(source.key, source),
+		waitingRuns: async (limit) => [...data.runs.values()].filter((run) => run.status === 'waiting').slice(0, limit),
+	}
+}
+
+/** A model that answers each task from a script, keyed by the prompt file the request came from */
+export function scriptedProvider(answers: { byPrompt: (request: LlmRequest) => unknown; search?: (request: SearchRequest) => SearchHit[] | null }): LlmProvider & { requests: LlmRequest[]; searches: SearchRequest[] } {
+	const requests: LlmRequest[] = []
+	const searches: SearchRequest[] = []
+	return {
+		requests,
+		searches,
+		complete: async (request) => {
+			requests.push(request)
+			const json = answers.byPrompt(request)
+			return json === undefined ? null : { json, stopReason: 'end_turn', inputTokens: 100, outputTokens: 50 }
+		},
+		search: async (request) => {
+			searches.push(request)
+			return answers.search ? answers.search(request) : []
+		},
+	}
+}
+
+export const clock = (iso = '2026-12-27T10:00:00Z') => () => new Date(iso)
+export function counter(prefix = 'id') {
+	let n = 0
+	return () => `${prefix}${++n}`
+}

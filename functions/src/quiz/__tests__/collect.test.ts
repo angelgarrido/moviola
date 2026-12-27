@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest'
+import { collectEntity, type CollectDeps } from '../collect'
+import type { LlmRequest } from '../llm/provider'
+import { EntityKind, QuestionKind, Topic } from '../model'
+import { sourceKey } from '../text'
+import { clock, counter, memoryStore, scriptedProvider } from './fakes'
+
+const JAWS = { id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] }
+const SPIELBERG = { id: 'person:488', kind: EntityKind.Person, name: 'Steven Spielberg', related: [] }
+
+const PAGES: Record<string, { status: number; body: string }> = {
+	'https://www.hola.com/robots.txt': { status: 200, body: 'User-agent: *\nDisallow: /privado/' },
+	'https://www.hola.com/cine/tiburon': { status: 200, body: `<p>${'El tiburón mecánico se llamaba Bruce. '.repeat(10)}</p>` },
+	'https://www.hola.com/privado/x': { status: 200, body: '<p>secreto</p>' },
+	'https://es.wikiquote.org/robots.txt': { status: 404, body: '' },
+	'https://es.wikiquote.org/wiki/Tibur%C3%B3n': { status: 200, body: `<p>Brody: Vas a necesitar un barco más grande.</p><p>${'Texto. '.repeat(40)}</p>` },
+	'https://bekia.es/robots.txt': { status: 200, body: 'User-agent: ClaudeBot\nDisallow: /' },
+	'https://bekia.es/cine/jaws': { status: 200, body: '<p>no debería leerse</p>' },
+}
+
+const FACT = { about: 'film:578', statement: 'El tiburón mecánico de «Tiburón» se llamaba Bruce.', topic: Topic.Production, interest: 4, refersTo: '1975', timeSensitive: false, citesSite: '' }
+
+function setup(options: { search?: string[]; facts?: unknown[]; settings?: Record<string, unknown> } = {}) {
+	const store = memoryStore(options.settings)
+	const provider = scriptedProvider({
+		byPrompt: (request: LlmRequest) => {
+			if (request.user.includes('Facts we already hold')) return { facts: options.facts ?? [FACT] }
+			if (request.user.includes('Films:')) return { quotes: [{ about: 'film:578', quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', fame: 5 }] }
+			return undefined
+		},
+		search: () => (options.search ?? ['https://www.hola.com/cine/tiburon?utm_source=x', 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', 'https://www.hola.com/privado/x', 'https://bekia.es/cine/jaws', 'https://www.imdb.com/title/tt0073195/']).map((url) => ({ url, title: '' })),
+	})
+	const fetched: string[] = []
+	const writes: unknown[] = []
+	const deps: CollectDeps = {
+		store,
+		router: { providers: { anthropic: provider }, loadPrompt: (file) => (file.startsWith('extract') ? 'x\n<!-- user -->\nFacts we already hold: {{known}} {{entities}} {{site}} {{page}}' : 'x\n<!-- user -->\nFilms: {{entities}} {{page}}'), aiEnabled: async () => (store.settings().then((s) => s.aiEnabled)) },
+		fetchText: async (url) => { fetched.push(url); return PAGES[url] ?? { status: 404, body: '' } },
+		resolveFilm: async (tmdbId) => (tmdbId === 578 ? { film: JAWS, related: [SPIELBERG] } : null),
+		queueWrite: async (job) => void writes.push(job),
+		now: clock(),
+		newId: counter(),
+		sites: ['hola.com', 'es.wikiquote.org', 'bekia.es'],
+	}
+	return { store, provider, deps, fetched, writes }
+}
+
+describe('collecting facts and quotes for a film', () => {
+	it('resolves the film, searches the allowed sites, reads the allowed pages and stores new facts and quotes', async () => {
+		const { store, provider, deps, fetched, writes } = setup()
+		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+
+		expect(summary).toMatchObject({ outcome: 'done', pages: 2, facts: 1, quotes: 1 })
+		expect(store.data.entities.get('film:578')?.name).toBe('Tiburón')
+		expect(store.data.entities.get('person:488')?.name).toBe('Steven Spielberg')
+		// Searches name only the allowed sites, and the queries come from the templates
+		expect(provider.searches[0].allowedDomains).toEqual(['hola.com', 'es.wikiquote.org', 'bekia.es'])
+		expect(provider.searches.some((s) => s.query === '"Tiburón" 1975 curiosidades')).toBe(true)
+		// Never the page robots.txt closes, the site that shuts Claude out, or a site off the list
+		expect(fetched).not.toContain('https://www.hola.com/privado/x')
+		expect(fetched).not.toContain('https://bekia.es/cine/jaws')
+		expect(fetched.some((url) => url.includes('imdb'))).toBe(false)
+
+		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v1.md' })])
+		expect(store.data.questions).toEqual([expect.objectContaining({
+			about: 'film:578', topic: Topic.Quote, lang: 'es', status: 'active',
+			body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', answer: 'Tiburón', options: [] },
+			sources: [{ url: 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', site: 'es.wikiquote.org' }],
+		})])
+		expect(writes).toEqual([{ entity: 'film:578', facts: [store.data.facts[0].id] }])
+		// Every page looked at is in the inventory, so it is never read twice
+		expect(store.data.sources.get(sourceKey('https://www.hola.com/cine/tiburon'))).toMatchObject({ status: 'used', facts: 1 })
+		expect(store.data.sources.get(sourceKey('https://bekia.es/cine/jaws'))).toMatchObject({ status: 'blocked' })
+		expect(store.data.runs.get('film:578')).toMatchObject({ status: 'done', misses: 0 })
+	})
+
+	it('a page already in the inventory is not read again', async () => {
+		const { store, deps, fetched } = setup()
+		await store.putSource({ key: sourceKey('https://www.hola.com/cine/tiburon'), url: 'https://www.hola.com/cine/tiburon', site: 'hola.com', entities: ['film:578'], status: 'used' as never, fetchedAt: '', facts: 1 })
+		await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		expect(fetched).not.toContain('https://www.hola.com/cine/tiburon')
+	})
+
+	it('a run that finds nothing new marks the film exhausted for 30 days, then 90', async () => {
+		const { store, deps } = setup({ search: [] })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ outcome: 'done', facts: 0 })
+		expect(store.data.runs.get('film:578')).toMatchObject({ misses: 1, exhaustedUntil: '2027-01-26T10:00:00.000Z' })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'exhausted' })
+		// The admin's «Buscar ahora» ignores the mark
+		await collectEntity({ entity: 'film:578', trigger: 'admin' }, deps)
+		expect(store.data.runs.get('film:578')).toMatchObject({ misses: 2, exhaustedUntil: '2027-03-27T10:00:00.000Z' })
+	})
+
+	it.each([
+		['AI is switched off', { settings: { aiEnabled: false } }, 'disabled'],
+		['the day\'s cap is used up', { settings: { dailyCap: 0 } }, 'waiting'],
+	])('does nothing when %s', async (_, options, outcome) => {
+		const { store, provider, deps, fetched } = setup(options)
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome })
+		expect(provider.searches).toHaveLength(0)
+		expect(fetched).toHaveLength(0)
+		if (outcome === 'waiting') expect(store.data.runs.get('film:578')?.status).toBe('waiting')
+	})
+
+	it('a film that already has enough questions is not searched', async () => {
+		const { store, provider, deps } = setup({ settings: { targets: { film: 0 } } })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'enough' })
+		expect(provider.searches).toHaveLength(0)
+		expect(store.data.days.size).toBe(0) // and spends nothing of the day's cap
+	})
+
+	it.each([['an unknown film', 'film:9999'], ['a kind not collected yet', 'person:488'], ['a malformed id', 'film:abc']])('skips %s', async (_, entity) => {
+		const { deps } = setup()
+		expect(await collectEntity({ entity, trigger: 'game' }, deps)).toEqual({ outcome: 'unknown' })
+	})
+
+	it('reads at most ten pages per run', async () => {
+		const urls = Array.from({ length: 15 }, (_, i) => `https://www.hola.com/cine/p${i}`)
+		for (const url of urls) PAGES[url] = { status: 200, body: `<p>${'Dato. '.repeat(60)}</p>` }
+		const { deps } = setup({ search: urls })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ pages: 10 })
+	})
+})

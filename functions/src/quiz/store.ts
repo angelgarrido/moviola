@@ -1,0 +1,90 @@
+// What the question bank keeps, and the port to keep it. One DynamoDB table (ADR 0006) behind it in
+// production (dynamoStore.ts); an in-memory one in the tests.
+
+import type { Fact } from './outputs.js'
+import { EntityKind, type Question, type Source } from './model.js'
+
+/** Something questions can be about; its id is `<kind>:<canonical id>` (a TMDB id for films) */
+export interface EntityItem {
+	id: string
+	kind: EntityKind
+	name: string
+	originalName?: string
+	year?: number
+	tmdbId?: number
+	/** Entities above it (a film's saga, director and leads), copied onto its questions */
+	related: string[]
+}
+
+export enum RunStatus { Queued = 'queued', Waiting = 'waiting', Done = 'done', Failed = 'failed' }
+
+/** The pipeline's record for one entity: what happened last, and whether to search it again */
+export interface RunItem {
+	entity: string
+	status: RunStatus
+	/** Runs in a row that found nothing new */
+	misses: number
+	/** Not searched again before this date, unless the admin asks */
+	exhaustedUntil?: string
+	queuedAt?: string
+	lastRunAt?: string
+	pagesRead: number
+	factsFound: number
+}
+
+export interface FactItem extends Fact {
+	id: string
+	entity: string
+	sources: Source[]
+	model: string
+	prompt: string
+	createdAt: string
+}
+
+export enum SourceStatus { Used = 'used', NoFacts = 'no-facts', Blocked = 'blocked', Error = 'error' }
+
+/** A page the pipeline looked at; its text is never kept, only that it was read and what came of it */
+export interface SourceItem {
+	key: string
+	url: string
+	site: string
+	entities: string[]
+	status: SourceStatus
+	fetchedAt: string
+	facts: number
+}
+
+export interface BankSettings {
+	/** The kill switch: off stops every model call */
+	aiEnabled: boolean
+	/** Entities processed per day, all triggers together */
+	dailyCap: number
+	/** Films one game may queue */
+	perGame: number
+	/** Active questions after which an entity is not queued again */
+	targets: Partial<Record<EntityKind, number>>
+}
+
+export const DEFAULT_SETTINGS: BankSettings = {
+	aiEnabled: true,
+	dailyCap: 100,
+	perGame: 5,
+	targets: { [EntityKind.Film]: 5, [EntityKind.Saga]: 10, [EntityKind.Person]: 20 },
+}
+
+export interface BankStore {
+	settings(): Promise<BankSettings>
+	/** Takes one of the day's slots; false once `cap` are taken. Atomic, so two workers can't both take the last one. */
+	reserveDailySlot(day: string, cap: number): Promise<boolean>
+	entity(id: string): Promise<EntityItem | null>
+	putEntity(entity: EntityItem): Promise<void>
+	run(entity: string): Promise<RunItem | null>
+	putRun(run: RunItem): Promise<void>
+	facts(entity: string): Promise<FactItem[]>
+	putFact(fact: FactItem): Promise<void>
+	questions(entity: string): Promise<Question[]>
+	putQuestion(question: Question): Promise<void>
+	source(key: string): Promise<SourceItem | null>
+	putSource(source: SourceItem): Promise<void>
+	waitingRuns(limit: number): Promise<RunItem[]>
+}
