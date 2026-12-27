@@ -20,15 +20,16 @@ const PAGES: Record<string, { status: number; body: string }> = {
 
 const FACT = { about: 'film:578', statement: 'El tiburón mecánico de «Tiburón» se llamaba Bruce.', topic: Topic.Production, interest: 4, refersTo: '1975', timeSensitive: false, citesSite: '' }
 
-function setup(options: { search?: string[]; facts?: unknown[]; settings?: Record<string, unknown> } = {}) {
+function setup(options: { search?: string[]; facts?: unknown[]; settings?: Record<string, unknown>; searchFails?: boolean; modelFails?: boolean } = {}) {
 	const store = memoryStore(options.settings)
 	const provider = scriptedProvider({
 		byPrompt: (request: LlmRequest) => {
+			if (options.modelFails) return undefined
 			if (request.user.includes('Facts we already hold')) return { facts: options.facts ?? [FACT] }
 			if (request.user.includes('Films:')) return { quotes: [{ about: 'film:578', quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', fame: 5 }] }
 			return undefined
 		},
-		search: () => (options.search ?? ['https://www.hola.com/cine/tiburon?utm_source=x', 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', 'https://www.hola.com/privado/x', 'https://bekia.es/cine/jaws', 'https://www.imdb.com/title/tt0073195/']).map((url) => ({ url, title: '' })),
+		search: () => options.searchFails ? null : (options.search ?? ['https://www.hola.com/cine/tiburon?utm_source=x', 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', 'https://www.hola.com/privado/x', 'https://bekia.es/cine/jaws', 'https://www.imdb.com/title/tt0073195/']).map((url) => ({ url, title: '' })),
 	})
 	const fetched: string[] = []
 	const writes: unknown[] = []
@@ -74,7 +75,31 @@ describe('collecting facts and quotes for a film', () => {
 		expect(store.data.runs.get('film:578')).toMatchObject({ status: 'done', misses: 0 })
 	})
 
-	it('a page already in the inventory is not read again', async () => {
+	it('when the model provider fails (no credit, an outage), the run fails and the film is not marked exhausted', async () => {
+		const { store, deps, fetched } = setup({ searchFails: true })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'failed' })
+		expect(fetched.filter((url) => !url.endsWith('robots.txt'))).toEqual([])
+		const run = store.data.runs.get('film:578')
+		expect(run).toMatchObject({ status: 'failed', misses: 0 })
+		expect(run?.exhaustedUntil).toBeUndefined()
+	})
+
+	it('when every model call on the pages read fails, the run fails too, and nothing is marked or stored', async () => {
+		const { store, deps } = setup({ modelFails: true })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'failed' })
+		expect(store.data.runs.get('film:578')?.exhaustedUntil).toBeUndefined()
+		expect(store.data.facts).toEqual([])
+	})
+
+	it('a run after a failed one searches again: a failure never rests the film', async () => {
+		const { deps } = setup({ searchFails: true })
+		await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		const again = setup()
+		again.store.data.runs.set('film:578', { entity: 'film:578', status: 'failed' as never, misses: 0, pagesRead: 0, factsFound: 0 })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, again.deps)).toMatchObject({ outcome: 'done', facts: 1 })
+	})
+
+		it('a page already in the inventory is not read again', async () => {
 		const { store, deps, fetched } = setup()
 		await store.putSource({ key: sourceKey('https://www.hola.com/cine/tiburon'), url: 'https://www.hola.com/cine/tiburon', site: 'hola.com', entities: ['film:578'], status: 'used' as never, fetchedAt: '', facts: 1 })
 		await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
