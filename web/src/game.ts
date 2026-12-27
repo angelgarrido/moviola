@@ -343,7 +343,8 @@ export class Game {
 	async command(teamId: number, cmd: Command): Promise<void> {
 		const s = this.snap
 		const turn = this.current
-		if (!s.teams[teamId]) return
+		// The id comes from a phone: `s.teams['constructor']` would find something, so only integers count
+		if (!Number.isInteger(teamId) || !s.teams[teamId]) return
 		if (cmd.a === 'rename') {
 			// The name arrives from a phone: only text, and only while the teams are being set up
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)

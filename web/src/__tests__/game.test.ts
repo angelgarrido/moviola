@@ -1684,3 +1684,14 @@ describe('old browsers', () => {
 		}
 	})
 })
+
+describe('a command whose team id is not a team', () => {
+	// The id arrives from a phone over the network, so it can be anything
+	it.each([['constructor'], ['length'], ['0'], [1.5], [-1], [99], [null], [undefined]])('ignores team %s without throwing or changing the game', async (team) => {
+		const { game } = await newGame()
+		const before = JSON.stringify(game.snap)
+		await expect(game.command(team as unknown as number, { a: 'steal' })).resolves.toBeUndefined()
+		await expect(game.command(team as unknown as number, { a: 'rename', name: 'Intrusos' } as Command)).resolves.toBeUndefined()
+		expect(JSON.stringify(game.snap)).toBe(before)
+	})
+})
