@@ -2,15 +2,16 @@
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
-import { ApiError, DEMO, type Session, createRoom, joinRoom, makeTmdb } from './api'
+import { ApiError, DEMO, type Session, createRoom, fetchInvite, joinRoom, makeTmdb } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies } from './game'
 import { openGuide } from './guideView'
+import { INVITE_REFRESH_MS, INVITE_RETRY_MS, formatJoinCode, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest } from './reload'
-import { readSavedHost } from './session'
+import { readSavedHost, readSavedPad } from './session'
 import { unlockSound } from './sound'
 import { cachedDiscover } from './tmdbCache'
 import type { Options, PadMessage, Snapshot } from './types'
@@ -21,6 +22,8 @@ const params = new URLSearchParams(location.search)
 const OPTIONS_KEY = 'moviolaOptions'
 /** In the tab's sessionStorage: survives a reload, not closing the tab, which suits a room token */
 const HOST_KEY = 'moviolaHost'
+/** Also in the tab: a phone that reloads goes back in with its token, as its invite has expired by then */
+const PAD_SESSION_KEY = 'moviolaPadSession'
 const PLAYED_KEY = 'moviolaPlayed'
 /** Enough for many evenings; past it the oldest are forgotten first */
 const PLAYED_LIMIT = 3000
@@ -77,8 +80,9 @@ function home() {
 		</div>
 		<form class="panel" id="joinForm">
 			<h2>Unirse a una partida</h2>
-			<label>Código de sala<input id="code" type="text" autocomplete="off" autocapitalize="characters" maxlength="5" placeholder="BCDFG"></label>
+			<label>Código de la tele<input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="BCDFG-K7MPQX"></label>
 			<button class="wide">Unirse</button>
+			<p class="bad" id="joinError" hidden></p>
 		</form>
 		${DEMO ? '<p class="muted">Modo demostración: películas inventadas y sin servidor. Abre el enlace de unirse en otra pestaña de este navegador.</p>' : ''}
 		<p class="muted version">${esc(buildLabel(import.meta.env.VITE_BUILD_TIME))}
@@ -125,8 +129,14 @@ function home() {
 	})
 	document.getElementById('joinForm')!.addEventListener('submit', (event) => {
 		event.preventDefault()
-		const code = (document.getElementById('code') as HTMLInputElement).value.trim().toUpperCase()
-		if (code) location.href = withParams({ sala: code })
+		const code = parseJoinCode((document.getElementById('code') as HTMLInputElement).value)
+		if (code) {
+			location.href = withParams({ sala: code.room, inv: code.invite })
+			return
+		}
+		const joinError = document.getElementById('joinError')!
+		joinError.textContent = 'Escribe el código completo que sale en la tele, por ejemplo BCDFG-K7MPQX.'
+		joinError.hidden = false
 	})
 }
 
@@ -189,13 +199,42 @@ async function host(session: Session, saved?: unknown) {
 	}
 
 	app.innerHTML = ''
-	ui = createUi(app, { role: 'host', team: null, host: game, joinUrl: withParams({ sala: session.room }), search: makeTmdb(session.token), act: (team, cmd) => void game.command(team, cmd) })
+	// The QR and the typed code appear once the first invite arrives
+	ui = createUi(app, { role: 'host', team: null, host: game, search: makeTmdb(session.token), act: (team, cmd) => void game.command(team, cmd) })
 	channel = openChannel(session, onPadMessage, (status) => ui?.setStatus(status))
 	ui.update(clone(game.snap))
+	keepInviteFresh(session, (invite) => ui?.setJoin(withParams({ sala: session.room, inv: invite }), formatJoinCode(session.room, invite)))
 
 	// El latido repara mensajes perdidos y pone al día a los espectadores, que no pueden pedir el estado
 	setInterval(() => { countPads(); channel?.publish(clone(game.snap)) }, HEARTBEAT_MS)
 	addEventListener('beforeunload', (event) => { if (game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault() })
+}
+
+/**
+ * The invite lasts only minutes, so the screen asks for a new one before the one shown runs out, and
+ * at once when it comes back into view (a hidden tab's timers are slowed down). A reloaded screen
+ * comes through here too, so its invite is always fresh, never one kept from before.
+ */
+function keepInviteFresh(session: Session, show: (invite: string) => void) {
+	let timer = 0
+	let asking = false
+	const refresh = async () => {
+		if (asking) return
+		clearTimeout(timer)
+		let delay = INVITE_REFRESH_MS
+		if (!document.hidden) {
+			asking = true
+			try {
+				show(await fetchInvite(session))
+			} catch {
+				delay = INVITE_RETRY_MS // the code on screen is still good for a while: try again soon
+			}
+			asking = false
+		}
+		timer = window.setTimeout(refresh, delay)
+	}
+	document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh() })
+	void refresh()
 }
 
 function loadOptions(): Partial<Options> {
@@ -281,11 +320,21 @@ function saveOptions(options: Options) {
 
 // ── Mando y espectador ──────────────────────────────────────────────────────
 
-async function join(room: string) {
+/** The phone's room session: the one saved in this tab, so a reload needs no new invite, or a new one with `invite` */
+async function padSession(room: string, invite: string | undefined): Promise<Session> {
+	const saved = readSavedPad(sessionStorage.getItem(PAD_SESSION_KEY), room)
+	if (saved) return saved
+	if (!invite) throw new Error('Escanea el QR de la tele o escribe el código completo que sale en ella.')
+	const session = await joinRoom(room, invite)
+	sessionStorage.setItem(PAD_SESSION_KEY, JSON.stringify(session))
+	return session
+}
+
+async function join(room: string, invite: string | undefined) {
 	showMessage(`Sala ${room}`, 'Conectando…')
 	let session: Session
 	try {
-		session = await joinRoom(room)
+		session = await padSession(room, invite)
 	} catch (error) {
 		return showMessage('No se ha podido entrar', error instanceof Error ? error.message : 'Revisa el código de sala.', { label: 'Volver', href: withParams({}) })
 	}
@@ -359,6 +408,6 @@ async function join(room: string) {
 
 const room = params.get('sala')?.trim().toUpperCase()
 const resumed = room ? null : savedHost()
-if (room) void join(room)
+if (room) void join(room, params.get('inv')?.trim().toUpperCase())
 else if (resumed) void host(resumed.session, resumed.game)
 else home()

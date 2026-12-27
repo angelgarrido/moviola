@@ -6,6 +6,7 @@ There are no accounts and no database. Two things keep the backend from being an
 
 - **Host code.** Creating a game asks for it on the home screen (`SecretHostCode`). Each device asks once and keeps it in `localStorage`; if the code changes, it asks again. There is no limit on attempts, so the code must be long.
 - **Room token.** Creating a room returns a `host` token; joining returns a `pad` (controller) or `viewer` token. Tokens are signed, carry room, role and expiry, and last 12 hours. Joining doesn't need the host code.
+- **Invite.** Joining as a controller or viewer also needs an invite that only the screen can get, with its host token. It is shown in the QR and in the code to type (room + invite), and lasts between 2.5 and 5 minutes; the screen fetches a new one every 2 minutes while the lobby is showing. A phone that already joined keeps its token across a reload, so it doesn't need a new invite.
 - **Rotating.** Changing the host code stops new rooms, but host tokens already issued keep working until they expire. To cut off every device at once, rotate `SecretRoomTokenKey` as well.
 
 ## What each role may ask TMDB for

@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
 import { sameSecret, tmdbRequest } from './access.js'
-import { type Role, isRoomCode, newRoomCode, signToken, verifyToken } from './token.js'
+import { type Role, inviteFor, isRoomCode, isValidInvite, newRoomCode, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
 const JOIN_ROLES: Role[] = ['pad', 'viewer']
@@ -28,7 +28,7 @@ function bearer(event: APIGatewayProxyEventV2) {
 }
 
 /** The request's JSON body; anything unreadable counts as an empty one */
-function bodyOf(body: string | undefined): { role?: Role; code?: unknown } {
+function bodyOf(body: string | undefined): { role?: Role; code?: unknown; invite?: unknown } {
 	try {
 		const parsed: unknown = JSON.parse(body || '{}')
 		return parsed && typeof parsed === 'object' ? parsed : {}
@@ -71,7 +71,19 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		const role = bodyOf(event.body).role ?? 'pad'
 		if (!isRoomCode(room)) return json(400, { error: 'Código de sala no válido' })
 		if (!JOIN_ROLES.includes(role)) return json(400, { error: 'Papel no válido' })
+		// Without a room list, the invite from the TV's QR is what proves the phone is in the room;
+		// otherwise anyone could mint controller tokens, and search TMDB on our key, for any code
+		if (!isValidInvite(room, bodyOf(event.body).invite, Resource.SecretRoomTokenKey.value)) return json(403, { error: 'El código ha caducado. Escanea el QR de la tele otra vez.' })
 		return json(200, issue(room, role))
+	}
+
+	// The TV asks for a fresh invite every couple of minutes; only its own room's screen gets one
+	const invite = /^rooms\/([^/]+)\/invite$/.exec(path)
+	if (method === 'POST' && invite) {
+		const claims = bearer(event)
+		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
+		if (claims.role !== 'host' || claims.room !== invite[1].toUpperCase()) return json(403, { error: 'Solo la pantalla de la sala puede invitar.' })
+		return json(200, { invite: inviteFor(claims.room, Resource.SecretRoomTokenKey.value) })
 	}
 
 	if (method === 'GET' && path.startsWith('tmdb/')) return proxyTmdb(path.slice(5), event)

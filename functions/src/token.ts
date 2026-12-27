@@ -42,3 +42,37 @@ export function newRoomCode(random: (max: number) => number): string {
 export function isRoomCode(code: unknown): code is string {
 	return typeof code === 'string' && code.length === ROOM_CODE_LENGTH && [...code].every((c) => ROOM_ALPHABET.includes(c))
 }
+
+// Invite: what the TV's QR (and its typed code) carries, so only someone in front of the TV can join.
+// Rooms live in no database, so the invite is derived, not stored: an HMAC of the room and a time
+// bucket. `/join` takes the current bucket and the previous one, so a code lasts between one and two
+// buckets (2.5 to 5 minutes), and the TV asks for a fresh one before that.
+// Kept in step by hand with `web/src/invite.ts` (length, alphabet, and a refresh shorter than a bucket).
+export const INVITE_LENGTH = 6
+export const INVITE_BUCKET_SECONDS = 150
+
+/** The invite to `room` for the bucket that holds `nowSeconds` */
+export function inviteFor(room: string, secret: string, nowSeconds = Date.now() / 1000): string {
+	return inviteForBucket(room, secret, Math.floor(nowSeconds / INVITE_BUCKET_SECONDS))
+}
+
+function inviteForBucket(room: string, secret: string, bucket: number): string {
+	// The `invite:` prefix keeps this HMAC apart from the token signatures made with the same secret
+	const digest = createHmac('sha256', secret).update(`invite:${room}:${bucket}`).digest()
+	// A byte modulo 28 is slightly uneven; with 28^6 codes that live five minutes it doesn't matter
+	return Array.from(digest.subarray(0, INVITE_LENGTH), (byte) => ROOM_ALPHABET[byte % ROOM_ALPHABET.length]).join('')
+}
+
+/** True when `invite` opens `room` now: this bucket's or the previous one's. Compared in constant time. */
+export function isValidInvite(room: string, invite: unknown, secret: string, nowSeconds = Date.now() / 1000): boolean {
+	if (typeof invite !== 'string' || invite.length !== INVITE_LENGTH) return false
+	const given = Buffer.from(invite)
+	const bucket = Math.floor(nowSeconds / INVITE_BUCKET_SECONDS)
+	// Both comparisons always run, so a code from the previous bucket takes as long to check as a current one
+	const matches = [bucket, bucket - 1].map((b) => {
+		const expected = Buffer.from(inviteForBucket(room, secret, b))
+		// Byte lengths can differ from string lengths for non-ASCII input, and timingSafeEqual throws on that
+		return expected.length === given.length && timingSafeEqual(expected, given)
+	})
+	return matches.includes(true)
+}
