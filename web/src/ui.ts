@@ -138,12 +138,30 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	/** The TV asks before ending a game: one stray tap must not throw away everyone's scores */
 	let confirmingEnd = false
+	/** A phone's «ⓘ» details under the header: the room, the settings, the connection, the version */
+	let infoOpen = false
 
 	function endGameHtml(inGame: boolean) {
 		if (!ctx.host || !inGame) return ''
 		if (!confirmingEnd) return '<button class="ghost small" data-ui="endGame">Terminar partida</button>'
 		return `<span class="confirm-end">¿Terminar la partida? Se pierden los puntos.
 			<button class="primary small" data-ui="endGameYes">Sí, terminar</button><button class="ghost small" data-ui="endGameNo">Seguir jugando</button></span>`
+	}
+
+	/** What the phone leaves out to fit one screen, for whoever wants to check it */
+	function padInfoHtml(s: Snapshot, me: Team | null) {
+		const o = s.opts
+		const rows: [string, string][] = [
+			['Sala', `<b>${esc(s.room)}</b>`],
+			['Vuestro equipo', me ? esc(me.name) : '—'],
+			['Escena', `${s.turn + 1} de ${o.rounds * s.teams.length} · ${o.rounds} rondas por equipo`],
+			['Respuesta', o.aloud ? 'En voz alta' : 'Escribir el título'],
+			['Tiempo para responder', o.answerTime ? `${o.answerTime} s` : 'Sin límite'],
+			['Robos', o.steal ? `${o.stealsPerTeam} por equipo` : 'Sin robos'],
+			['Conexión', status === 'online' ? 'Conectado' : 'Sin conexión'],
+			['Versión', esc(document.getElementById('buildVersion')?.textContent || 'local')],
+		]
+		return `<dl class="pad-info">${rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>`
 	}
 
 	function renderMarquee(s: Snapshot) {
@@ -154,6 +172,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const me = ctx.role === 'pad' && ctx.team != null ? s.teams[ctx.team] : null
 		const round = inGame ? `<span class="round">Ronda ${Math.floor(s.turn / s.teams.length) + 1} de ${s.opts.rounds}</span>` : ''
 		if (!inGame) confirmingEnd = false
+		const info = ctx.role === 'pad' && inGame
 		setHtml('marquee', `
 			<img class="brand" src="/logo.svg" alt="Moviola">
 			${s.phase === 'rebound' ? '<div class="turn"><span class="kicker">¡Rebote!</span><span class="who">¿Quién lo pide?</span></div>'
@@ -162,12 +181,14 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${me ? `<span class="me" style="--c:${me.color}">${esc(me.name)}</span>` : ''}
 				${round}<span class="room">Sala <b>${esc(s.room)}</b></span>
 				<span class="dot ${status}" title="${status === 'online' ? 'Conectado' : 'Sin conexión'}"></span>
+				${info ? `<button class="ghost small info-btn" data-ui="info" aria-expanded="${infoOpen}" aria-label="Más detalles" title="Más detalles">${infoOpen ? '✕' : 'i'}</button>` : ''}
 				${ctx.changeTeam ? `<button class="ghost small" data-ui="changeTeam">${ctx.role === 'viewer' ? 'Elegir equipo' : 'Cambiar de equipo'}</button>` : ''}
 				${ctx.role === 'host' && s.phase === 'lobby' ? '<button class="ghost small" data-ui="guide" data-guide-open>¿Cómo se juega?</button>' : ''}
 				${ctx.role === 'host' ? `<button class="ghost small" data-ui="sound">${isMuted() ? 'Activar sonido' : 'Silenciar'}</button>` : ''}
 				${ctx.role === 'host' && 'requestFullscreen' in document.documentElement ? '<button class="ghost small" data-ui="fullscreen">Pantalla completa</button>' : ''}
 				${endGameHtml(inGame)}
-			</div>`)
+			</div>
+			${info && infoOpen ? padInfoHtml(s, me) : ''}`)
 	}
 
 	// ── Escenario ───────────────────────────────────────────────────────────────
@@ -781,7 +802,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			setMuted(!isMuted())
 			return renderMarquee(snap)
 		}
-		if (data.ui === 'guide') return openGuide() // only the TV draws this button
+		if (data.ui === 'info') {
+			infoOpen = !infoOpen
+			return renderMarquee(snap)
+		}
+				if (data.ui === 'guide') return openGuide() // only the TV draws this button
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {

@@ -557,3 +557,10 @@ html.pad-game .strip { flex: 1 1 auto; min-height: 110px; overflow-y: auto; over
 @media (max-height: 700px) { html.pad-game .panel:has(.strip) > p.muted { display: none; } }
 html.pad-game .strip .slot { min-height: 48px; }
 html.pad-game .place-title { font-size: 26px; }
+/* «i» on a phone: the details the slim header leaves out, until it is tapped again */
+html.pad-game .info-btn { width: 28px; height: 28px; padding: 0; border-radius: 50%; font-weight: 700; font-style: italic; font-family: Georgia, serif; flex: none; }
+html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family: var(--body); }
+.pad-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 6px 0 2px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; text-align: left; }
+.pad-info dt { color: var(--muted); }
+.pad-info dd { margin: 0; overflow-wrap: anywhere; }
+.pad-info b { letter-spacing: .12em; }
