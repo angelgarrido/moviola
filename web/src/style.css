@@ -48,9 +48,9 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 button.primary { color: #1a1204; border: 0; background: linear-gradient(135deg, var(--amber), var(--hot)); box-shadow: 0 10px 24px -12px rgba(246, 185, 59, .75); }
 button.primary:hover { filter: brightness(1.07); }
 button.wide { width: 100%; }
-/* A button that presses itself: a bar fills it while it counts down (with reduced motion, no bar) */
+/* A button that presses itself: a lighter fill sweeps across it while it counts down (with reduced motion, no sweep) */
 button.auto { position: relative; overflow: hidden; }
-button.auto::after { content: ''; position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: rgba(26, 18, 4, .45); transform-origin: left; transform: scaleX(0); animation: auto-press var(--auto) linear forwards; }
+button.auto::after { content: ''; position: absolute; inset: 0; background: rgba(255, 255, 255, .32); transform-origin: left; transform: scaleX(0); animation: auto-press var(--auto) linear forwards; pointer-events: none; }
 @keyframes auto-press { to { transform: scaleX(1); } }
 button.big { font-size: 20px; padding: 16px; }
 button.small { padding: 6px 10px; font-size: 13px; font-weight: 500; }
