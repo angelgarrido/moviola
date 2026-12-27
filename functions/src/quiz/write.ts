@@ -4,7 +4,7 @@
 // their plan, so nothing is planned or written twice.
 
 import type { WriteJob } from './collect.js'
-import { CreatedBy, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
+import { CreatedBy, Domain, EntityKind, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
 import { WORTH_WRITING } from './outputs.js'
 import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
@@ -75,6 +75,22 @@ function namesFilm(body: QuestionBody, entity: EntityItem): boolean {
 	return [entity.name, entity.originalName].filter((name): name is string => !!name).some((name) => text.includes(` ${normalise(name)} `))
 }
 
+/**
+ * A person's questions are always about them; a film's never are. Code decides it from the entity, so a
+ * plan that picks the other purpose can't send a person's fact into a guess-the-film question.
+ */
+function purposeFor(entity: EntityItem, planned: QuestionPurpose): QuestionPurpose {
+	if (entity.kind === EntityKind.Person) return QuestionPurpose.AboutPerson
+	return planned === QuestionPurpose.AboutPerson ? QuestionPurpose.AboutFilm : planned
+}
+
+/** A question about a person must say who it is about: their full name or their surname */
+function namesPerson(body: QuestionBody, entity: EntityItem): boolean {
+	const text = ` ${normalise(shownText(body))} `
+	const surname = entity.name.trim().split(/\s+/).at(-1) ?? entity.name
+	return [entity.name, surname].some((name) => text.includes(` ${normalise(name)} `))
+}
+
 export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<WriteSummary> {
 	const entity = await deps.store.entity(job.entity)
 	if (!entity) return { outcome: 'nothing' }
@@ -98,7 +114,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 			for (const [i, plan] of result.output.entries()) {
 				if (!plan) continue // no valid plan: tried again next time
 				const { fact: _index, ...rest } = plan
-				toPlan[i].plan = { ...rest, model: result.model, prompt: result.prompt }
+				toPlan[i].plan = { ...rest, purpose: purposeFor(entity, rest.purpose), model: result.model, prompt: result.prompt }
 				await deps.store.putFact(toPlan[i])
 				planned++
 			}
@@ -122,16 +138,21 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	const factList = facts
 		.map(
 			(fact, i) =>
-				`${i}. [${[fact.topic, fact.refersTo, fact.timeSensitive ? 'time-sensitive' : ''].filter(Boolean).join(', ')}] ${fact.statement}\n   → purpose: ${fact.plan!.purpose}; kinds: ${fact.plan!.kinds.join(', ')}; answer: ${fact.plan!.answerType}`,
+				`${i}. [${[fact.topic, fact.refersTo, fact.timeSensitive ? 'time-sensitive' : ''].filter(Boolean).join(', ')}] ${fact.statement}\n   → purpose: ${purposeFor(entity, fact.plan!.purpose)}; kinds: ${fact.plan!.kinds.join(', ')}; answer: ${fact.plan!.answerType}`,
 		)
 		.join('\n')
 	const written = await runTask(QuizTask.Write, { lang: 'español', entity: titleOf(entity), facts: factList }, deps.router, facts.length)
 	if (!written.ok) return { outcome: 'failed' }
 	usage = addUsage(usage, written)
-	// Code holds the plan: the kinds it asked for, and never the film's name when the film is the answer
+	// Code holds the plan: the kinds it asked for, never the film's name when the film is the answer, and
+	// always the person's name when the question is about a person
 	const questions = written.output.questions.filter((q) => {
 		const plan = facts[q.fact].plan!
-		return plan.kinds.includes(q.body.kind) && !(plan.purpose === QuestionPurpose.GuessFilm && namesFilm(q.body, entity))
+		const purpose = purposeFor(entity, plan.purpose)
+		if (!plan.kinds.includes(q.body.kind)) return false
+		if (purpose === QuestionPurpose.GuessFilm) return !namesFilm(q.body, entity)
+		if (purpose === QuestionPurpose.AboutPerson) return namesPerson(q.body, entity)
+		return true
 	})
 	const dropped = written.output.dropped + written.output.questions.length - questions.length
 	for (const fact of facts) await deps.store.putFact({ ...fact, used: true })
@@ -167,7 +188,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 			model: written.model,
 			prompt: written.prompt,
 			facts: [fact.id],
-			purpose: fact.plan!.purpose,
+			purpose: purposeFor(entity, fact.plan!.purpose),
 			createdAt: deps.now().toISOString(),
 			shown: 0,
 			asked: 0,

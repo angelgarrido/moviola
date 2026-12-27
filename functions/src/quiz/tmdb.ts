@@ -1,11 +1,13 @@
-// A film from TMDB, for identity only: its ids, title, year and who made it. TMDB's descriptive text
-// (synopsis, tagline, reviews) is never kept or sent to the model.
+// A film or a person from TMDB, for identity only: ids, titles, years, who made a film and what a person
+// is known for. TMDB's descriptive text (synopsis, tagline, reviews, biography) is never kept or sent to the model.
 
 import { EntityKind } from './model.js'
 import type { EntityItem } from './store.js'
 
 /** How many of the leading cast are linked to a film */
 const LEADS = 3
+/** How many of a person's films are linked to them: their best known */
+const KNOWN_FILMS = 5
 
 interface TmdbMovie {
 	id?: number
@@ -39,4 +41,46 @@ export function filmFromTmdb(json: unknown): { film: EntityItem; related: Entity
 		related: related.map((entity) => entity.id),
 	}
 	return { film, related }
+}
+
+interface TmdbCredit {
+	id: number
+	title?: string
+	original_title?: string
+	release_date?: string
+	vote_count?: number
+	job?: string
+}
+interface TmdbPerson {
+	id?: number
+	name?: string
+	birthday?: string | null
+	movie_credits?: { cast?: TmdbCredit[]; crew?: TmdbCredit[] }
+}
+
+/**
+ * The person and their best known films (acted in or directed, the most voted first), from
+ * `/person/{id}?append_to_response=movie_credits`. Their `year` is the year they were born.
+ */
+export function personFromTmdb(json: unknown): { person: EntityItem; related: EntityItem[] } | null {
+	const data = json as TmdbPerson
+	if (!data || typeof data.id !== 'number' || typeof data.name !== 'string') return null
+	const credits = [...(data.movie_credits?.cast ?? []), ...(data.movie_credits?.crew ?? []).filter((credit) => credit.job === 'Director')]
+	const films: EntityItem[] = []
+	for (const credit of [...credits].sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))) {
+		if (films.length >= KNOWN_FILMS || typeof credit.title !== 'string' || films.some((film) => film.tmdbId === credit.id)) continue
+		const year = Number(credit.release_date?.slice(0, 4))
+		films.push({
+			id: `film:${credit.id}`,
+			kind: EntityKind.Film,
+			name: credit.title,
+			...(credit.original_title && credit.original_title !== credit.title ? { originalName: credit.original_title } : {}),
+			...(year ? { year } : {}),
+			tmdbId: credit.id,
+			related: [],
+		})
+	}
+	const born = Number(data.birthday?.slice(0, 4))
+	const person: EntityItem = { id: `person:${data.id}`, kind: EntityKind.Person, name: data.name, ...(born ? { year: born } : {}), tmdbId: data.id, related: films.map((film) => film.id) }
+	return { person, related: films }
 }
