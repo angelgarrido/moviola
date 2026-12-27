@@ -23,6 +23,8 @@
 - Si la tele enseña una versión antigua: tras un despliegue, la portada tiene el botón «Recargar la última versión»: vacía lo que el navegador tenga guardado y vuelve a pedir la página y sus archivos. El botón sale en todos los stages menos en `prod`. Al lado sale la fecha de la versión cargada, para comparar dos dispositivos de un vistazo.
 - Abajo, en todas las pantallas, sale la versión del juego: la etiqueta en `prod` (por ejemplo «v1.0.0 · 27 dic, 14:52») y el commit en `dev`. Si la tele y un móvil enseñan versiones distintas, uno de los dos tiene una copia antigua.
 
+- Ronda relámpago (en la sala de espera: cada 2 rondas, cada 3 o ninguna): 5 preguntas rápidas de opción A, B, C o D sobre las películas que ya han salido en la partida (año, cuál se estrenó antes, título original, a quién da vida un actor). Los dos equipos responden a la vez en el móvil, con 15 segundos por pregunta; cada acierto vale 1 punto, y el equipo con más aciertos gana 1 punto más (si empatan, el más rápido).
+
 ### Adivinar la película
 
 - La respuesta se dice en voz alta por defecto; escribir el título es la alternativa. En voz alta, el equipo que lo sabe pulsa «¡Lo sé!» y lo dice; después un rival pulsa «Destapar», el título sale en la pantalla y ese rival decide si acertó. Nadie juzga su propia respuesta. Si ningún rival tiene mando, los botones salen en la pantalla.

@@ -5,10 +5,11 @@ import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, pickWeighted } from './clues'
 import { AVATARS, TEAM_COLORS, freshAvatar, funnyName } from './names'
+import { buildLightning, type LightningFilm, type LightningQuestion } from './lightning'
 import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
-export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3 }
+export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1 }
 export const MAX_TEAMS = 6
 const TRIES_PER_TURN = 2
 /** Past this, a draw replays a played movie rather than keep the screen waiting on more pages */
@@ -20,6 +21,12 @@ export const POSTER_MS = 15000
 export const REBOUND_OFFER_MS = 10000
 /** How long the reveal and the clapperboard wait before their button presses itself */
 export const AUTO_PRESS_MS = 3000
+/** Lightning round: time to answer each question, how long its answer stays up, and the round's summary */
+export const LIGHTNING_ASK_MS = 15000
+export const LIGHTNING_SHOW_MS = 3000
+export const LIGHTNING_END_MS = 5000
+/** Fewer questions than this and the round is skipped: early in a game there may be too few films */
+const LIGHTNING_MIN = 3
 const POSTER_STEP_MS = POSTER_MS / 3
 /** The screens open the curtain and count 3-2-1 first: the clock waits for them */
 export const POSTER_LEAD_MS = 2000
@@ -51,6 +58,15 @@ interface Movie extends Card {
 	poster?: string
 	backdrop: string
 	saga?: { id: number; name: string } | null
+}
+
+/** A film as the lightning round needs it: from the movie and, when it loaded, its details with the cast */
+function filmFor(movie: Movie, detail: any): LightningFilm {
+	const cast = Array.isArray(detail?.credits?.cast) ? detail.credits.cast : []
+	return {
+		title: movie.title, original: movie.original, year: movie.year, poster: movie.poster,
+		cast: cast.filter((p: any) => typeof p?.name === 'string' && typeof p?.character === 'string').slice(0, 8).map((p: any) => ({ name: p.name, character: p.character })),
+	}
 }
 
 /** The film's title in its own language, when TMDB gives one and it is not the title already shown */
@@ -112,7 +128,7 @@ export const defaultOptions = (): Options => ({
 	// The zoomed-in crop is the default difficulty; the whole frame is the easier choice
 	cats: [0], clues: CLUE_KINDS.map((kind) => kind.id), rounds: 8, zoom: true, aloud: true, trailer: false,
 	rebound: true, lineRebound: true, steal: true, stealsPerTeam: 2, depth: 50, answerTime: 30,
-	noShorts: true,
+	noShorts: true, lightning: 2,
 })
 
 /** 2: clocks carry their length; saves from before the time limits are refused, not half-read */
@@ -133,6 +149,8 @@ export interface SavedGame {
 	decks: CategoryDeck[]
 	fxId: number
 	frameId: number
+	/** Films already seen in this game, for the lightning round; missing in older saves */
+	films?: LightningFilm[]
 }
 
 /** Checks the whole shape before anything is touched: a half-applied restore would leave the screen broken */
@@ -165,6 +183,15 @@ export class Game {
 	private autoPressId = 0
 	/** Goes up when a game is ended, so a film still on its way to the old game is dropped */
 	private gameId = 0
+	/**
+	 * Films already seen in this game (each team's first card and every turn's film), the only ones the
+	 * lightning round asks about: a film still in the deck could come up later, and its year would give
+	 * away where it goes on the timeline.
+	 */
+	private films: LightningFilm[] = []
+	/** The lightning round in course: its questions with their answers, and each team's picks and score */
+	private blitz: { id: number; questions: { question: LightningQuestion; answer: number }[]; index: number; askedAt: number; picks: Map<number, { i: number; ms: number }>; right: number[]; ms: number[] } | null = null
+	private blitzId = 0
 
 	constructor(private readonly deps: Deps, room: string) {
 		this.snap = { v: 0, room, phase: 'lobby', opts: defaultOptions(), teams: [], turn: 0, owner: 0, actor: 0, kind: 'turn' }
@@ -249,7 +276,7 @@ export class Game {
 		if (current?.placeClock && placeClock) current.placeClock = { ...current.placeClock, base: this.elapsed(placeClock), since: null }
 		return clone({
 			version: SAVE_VERSION, snap: { ...this.snap, fx: undefined }, current, clockRunning: clock?.since != null, guestRunning: guest?.since != null, placeRunning: placeClock?.since != null,
-			pool: this.pool, replays: this.replays, seen: [...this.seen], decks: this.decks, fxId: this.fxId, frameId: this.frameId,
+			pool: this.pool, replays: this.replays, seen: [...this.seen], decks: this.decks, fxId: this.fxId, frameId: this.frameId, films: this.films,
 		})
 	}
 
@@ -269,7 +296,15 @@ export class Game {
 		this.decks = saved.decks
 		this.fxId = saved.fxId
 		this.frameId = saved.frameId
+		this.films = saved.films ?? []
 		this.pendingFx = []
+		// The lightning round's questions and picks died with the old page: the game goes on without the rest of it
+		if (this.snap.phase === 'lightning') {
+			this.snap.lightning = undefined
+			this.snap.timer = undefined
+			this.toNextTurn()
+			return true
+		}
 		if (this.snap.phase === 'loading' && !this.snap.error) {
 			await this.startTurn()
 			return true
@@ -325,7 +360,12 @@ export class Game {
 		this.emit()
 		const game = this.gameId
 		try {
-			for (const team of s.teams) team.timeline.push(toCard(await this.draw())) // each team starts with one card on its timeline
+			this.films = []
+			for (const team of s.teams) {
+				const first = await this.draw()
+				team.timeline.push(toCard(first)) // each team starts with one card on its timeline
+				this.films.push({ title: first.title, original: first.original, year: first.year, poster: first.poster, cast: [] })
+			}
 		} catch (error) {
 			if (this.gameId !== game) return
 			s.phase = 'lobby'
@@ -338,8 +378,9 @@ export class Game {
 	/** From the end of a game, or from the middle of one when the screen ends it */
 	backToLobby() {
 		this.current = null
+		this.blitz = null
 		this.gameId++
-		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, offer: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined, autoPress: undefined })
+		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, offer: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined, autoPress: undefined, lightning: undefined })
 		this.emit()
 	}
 
@@ -361,6 +402,7 @@ export class Game {
 			if (s.phase !== 'end') return
 			return cmd.a === 'again' ? this.start() : this.backToLobby()
 		}
+		if (s.phase === 'lightning') return cmd.a === 'pick' ? this.pick(teamId, cmd.i) : undefined
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
 		if ((s.phase === 'reveal' || s.phase === 'pass') && cmd.a === 'wait') return this.holdAutoPress()
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
@@ -420,6 +462,7 @@ export class Game {
 			const answerMs = (s.opts.answerTime ?? 0) * 1000
 			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
 			if (this.gameId !== game) return
+			this.films.push(filmFor(movie, detail))
 			this.current = { movie, clue, main, extra, pos: `${15 + r() * 70}% ${15 + r() * 70}%`, tries: 0, hintUsed: false, opened: false, sagaHit: false, clock, guest: null, placeClock: null, ownerPoints: 0, busy: false, log: [] }
 		} catch (error) {
 			if (this.gameId !== game) return
@@ -987,12 +1030,101 @@ export class Game {
 			this.fx('end')
 			return this.emit()
 		}
-		if (s.teams.length < 2) return this.startTurn()
+		const every = s.opts.lightning ?? 0
+		if (every > 0 && s.turn % (every * s.teams.length) === 0) return this.startLightning()
+		this.toNextTurn()
+	}
+
+	/** The clapperboard of the next turn, or the turn itself with a single team */
+	private toNextTurn() {
+		const s = this.snap
+		if (s.teams.length < 2) return void this.startTurn()
 		Object.assign(s, { phase: 'pass', owner: s.turn % s.teams.length, kind: 'turn', frame: undefined, clue: undefined, reveal: undefined })
 		s.actor = s.owner
 		this.current = null
 		this.armAutoPress()
 		this.emit()
+	}
+
+	// ── Ronda relámpago ─────────────────────────────────────────────────────────
+
+	private startLightning() {
+		const questions = buildLightning(this.films, this.deps.random)
+		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
+		const teams = this.snap.teams.length
+		this.current = null
+		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0) }
+		Object.assign(this.snap, { frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
+		this.askLightning()
+	}
+
+	private askLightning() {
+		const blitz = this.blitz!
+		const { id, index } = blitz
+		blitz.picks = new Map()
+		blitz.askedAt = this.deps.now()
+		Object.assign(this.snap, { phase: 'lightning', timer: { total: LIGHTNING_ASK_MS, elapsed: 0, running: true } })
+		this.snap.lightning = { index, total: blitz.questions.length, question: blitz.questions[index].question, answered: [] }
+		this.emit()
+		void this.deps.sleep(LIGHTNING_ASK_MS).then(() => {
+			if (this.blitz?.id === id && this.blitz.index === index && !this.snap.lightning?.reveal) this.revealLightning()
+		})
+	}
+
+	private pick(teamId: number, choice: number) {
+		const blitz = this.blitz
+		const l = this.snap.lightning
+		if (!blitz || !l || l.reveal || l.done || !Number.isInteger(choice) || choice < 0 || choice >= l.question.options.length) return
+		if (blitz.picks.has(teamId)) return // one answer per team and question
+		blitz.picks.set(teamId, { i: choice, ms: this.deps.now() - blitz.askedAt })
+		l.answered = [...l.answered, teamId]
+		if (blitz.picks.size >= this.snap.teams.length) return this.revealLightning()
+		this.emit()
+	}
+
+	private revealLightning() {
+		const blitz = this.blitz!
+		const { id, index } = blitz
+		const answer = blitz.questions[index].answer
+		const right: number[] = []
+		for (const [teamId, pick] of blitz.picks) {
+			if (pick.i !== answer) continue
+			right.push(teamId)
+			blitz.right[teamId]++
+			blitz.ms[teamId] += pick.ms
+			this.award(this.snap.teams[teamId], POINTS.lightning)
+		}
+		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b) }
+		this.snap.timer = undefined
+		this.emit()
+		void this.deps.sleep(LIGHTNING_SHOW_MS).then(() => {
+			if (this.blitz?.id !== id || this.blitz.index !== index) return
+			if (index + 1 < this.blitz.questions.length) {
+				this.blitz.index++
+				this.askLightning()
+			} else this.endLightning()
+		})
+	}
+
+	/** The bonus: most right answers; between teams level on that, the quickest over the round */
+	private endLightning() {
+		const blitz = this.blitz!
+		const id = blitz.id
+		const best = Math.max(...blitz.right)
+		let bonus: number | null = null
+		if (best > 0) {
+			const leaders = blitz.right.flatMap((right, teamId) => (right === best ? [teamId] : []))
+			bonus = leaders.reduce((a, b) => (blitz.ms[b] < blitz.ms[a] ? b : a))
+			this.award(this.snap.teams[bonus], POINTS.lightningBonus)
+		}
+		this.snap.lightning!.done = { right: [...blitz.right], bonus }
+		this.emit()
+		void this.deps.sleep(LIGHTNING_END_MS).then(() => {
+			if (this.blitz?.id !== id) return
+			this.blitz = null
+			this.snap.lightning = undefined
+			this.toNextTurn()
+		})
 	}
 
 	/**

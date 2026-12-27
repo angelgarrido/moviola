@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import { AUTO_PRESS_MS, Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
+import { AUTO_PRESS_MS, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -46,7 +46,8 @@ async function newGame(options: Partial<Options> = {}, teams = 2, deps: Partial<
 	const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1')
 	while (game.snap.teams.length < teams) game.addTeam()
 	// The frame is the clue unless a test asks for another: these tests are about the turn rules
-	game.setOptions({ rounds: 3, aloud: false, clues: ['frame'], answerTime: 0, ...options })
+	// No lightning round unless a test asks for one: these tests are about the turns
+	game.setOptions({ rounds: 3, aloud: false, clues: ['frame'], answerTime: 0, lightning: 0, ...options })
 	await game.start()
 	return { game, snapshots, s: game.snap }
 }
@@ -1793,5 +1794,121 @@ describe('«¡Acción!» and «Siguiente turno» press themselves unless a team 
 			await later.advance(AUTO_PRESS_MS)
 			expect(again.snap.phase).toBe(paused ? 'pass' : 'guess')
 		}
+	})
+})
+
+describe('the lightning round («ronda relámpago»)', () => {
+	/** Two teams, no answer clock, time that only moves when the test says so */
+	async function lightningGame(options: Partial<Options> = {}) {
+		const time = steppedTime()
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3, ...options }, 2, time)
+		/** Plays the turn in course to its end: «No lo sé», no placing, then «Siguiente turno» */
+		const finishTurn = async () => {
+			await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'skip' })
+			await game.command(s.owner, { a: 'next' })
+		}
+		const answerOf = () => (game as any).blitz.questions[s.lightning!.index].answer as number
+		return { game, s, time, finishTurn, answerOf }
+	}
+
+	it('comes after every N rounds, with five A–D questions both teams answer at once, then the game goes on', async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn()
+		expect(s.phase).toBe('pass') // one round is two turns with two teams
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		expect(s.phase).toBe('lightning')
+		expect(s.lightning).toMatchObject({ index: 0, total: 5, answered: [] })
+		expect(s.lightning!.question.options).toHaveLength(4)
+		expect(s.timer).toEqual({ total: LIGHTNING_ASK_MS, elapsed: 0, running: true })
+		for (let i = 0; i < 5; i++) {
+			const right = answerOf()
+			await game.command(0, { a: 'pick', i: right })
+			expect(s.lightning).toMatchObject({ index: i, answered: [0] })
+			expect(s.lightning!.reveal).toBeUndefined() // still waiting for team 1
+			await game.command(1, { a: 'pick', i: (right + 1) % 4 })
+			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0] }) // everyone answered: shown at once
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.done).toEqual({ right: [5, 0], bonus: 0 })
+		expect(s.teams.map((t) => t.score)).toEqual([5 * POINTS.lightning + POINTS.lightningBonus, 0])
+		await time.advance(LIGHTNING_END_MS)
+		expect([s.phase, s.turn, s.owner]).toEqual(['pass', 2, 0])
+		expect(s.lightning).toBeUndefined()
+	})
+
+	it('never shows the answer before the reveal', async () => {
+		const { s, finishTurn, game } = await lightningGame()
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		expect(JSON.stringify(s.lightning)).not.toContain('"answer"')
+	})
+
+	it('a team answers once: a second pick, a pick out of range or outside the round changes nothing', async () => {
+		const { game, s, finishTurn, answerOf } = await lightningGame()
+		await game.command(0, { a: 'pick', i: 0 }) // not in a lightning round
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		const right = answerOf()
+		await game.command(0, { a: 'pick', i: 7 })
+		expect(s.lightning!.answered).toEqual([])
+		await game.command(0, { a: 'pick', i: (right + 1) % 4 })
+		await game.command(0, { a: 'pick', i: right })
+		await game.command(1, { a: 'pick', i: right })
+		expect(s.lightning!.reveal).toEqual({ answer: right, right: [1] })
+	})
+
+	it('when time runs out the answer is shown, and a team that didn\'t answer scores nothing', async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await game.command(1, { a: 'pick', i: answerOf() })
+		await time.advance(LIGHTNING_ASK_MS - 1)
+		expect(s.lightning!.reveal).toBeUndefined()
+		await time.advance(1)
+		expect(s.lightning!.reveal).toMatchObject({ right: [1] })
+		expect(s.timer).toBeUndefined()
+	})
+
+	it('the round bonus goes to the team with most right answers, and a tie to the faster one', async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		for (let i = 0; i < 5; i++) {
+			// Both always right; team 1 always answers first
+			await time.advance(100)
+			await game.command(1, { a: 'pick', i: answerOf() })
+			await time.advance(900)
+			await game.command(0, { a: 'pick', i: answerOf() })
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.done).toEqual({ right: [5, 5], bonus: 1 })
+		expect(s.teams.map((t) => t.score)).toEqual([5, 5 + POINTS.lightningBonus])
+	})
+
+	it('nobody right means no bonus', async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		for (let i = 0; i < 5; i++) {
+			await game.command(0, { a: 'pick', i: (answerOf() + 1) % 4 })
+			await game.command(1, { a: 'pick', i: (answerOf() + 2) % 4 })
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.done).toEqual({ right: [0, 0], bonus: null })
+		expect(s.teams.map((t) => t.score)).toEqual([0, 0])
+	})
+
+	it.each([['switched off', { lightning: 0 }], ['the last round, where the game ends instead', { rounds: 1 }]])('does not come when %s', async (_, options) => {
+		const { game, s, finishTurn } = await lightningGame(options)
+		await finishTurn()
+		if (s.phase === 'pass') { await game.command(1, { a: 'ready' }); await finishTurn() }
+		expect(s.phase).not.toBe('lightning')
+	})
+
+	it('a screen that reloads during the round skips the rest of it and carries on', async () => {
+		const { game, finishTurn } = await lightningGame()
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		const later = steppedTime()
+		const again = new Game({ tmdb: demoTmdb, ...later, random: seeded(3), played: new Set(), onChange: () => {} }, 'TEST1')
+		await again.restore(JSON.parse(JSON.stringify(game.save())))
+		expect([again.snap.phase, again.snap.turn]).toEqual(['pass', 2])
+		expect(again.snap.lightning).toBeUndefined()
 	})
 })
