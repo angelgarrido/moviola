@@ -12,6 +12,7 @@
 ### Sala de espera y partida
 
 - «¿Cómo se juega?», en la portada de la tele y en la sala de espera, abre seis páginas que explican el juego en un minuto. Se pasan con «Siguiente» o las flechas del mando, y se cierran con «Cerrar», «¡A jugar!» en la última o el botón de volver. Nunca se abre sola, ni siquiera en una partida nueva.
+- En la tele, todo se maneja con el mando a distancia: las flechas pasan de un botón al más cercano en esa dirección y «OK» lo pulsa. Cada pantalla empieza con el botón principal ya marcado («Crear partida», «Siguiente», «Empezar»). Los ajustes son botones, no listas desplegables.
 - La sala de espera va en dos pasos: primero los ajustes de la partida y después los equipos, con el QR para unirse.
 - Para unirse, se escanea el QR o se escribe en el móvil el código completo que enseña la tele (por ejemplo, «BCDFG-K7MPQX»). El código cambia cada pocos minutos, y el código de sala solo ya no basta. Un móvil que ya está dentro sigue en la partida aunque recargue la página. El QR y el código solo salen en la sala de espera.
 - Desde el móvil se elige equipo o mirar, y se puede añadir un equipo más. Cada mando puede cambiar el nombre de su equipo antes de empezar. Si alguien se equivoca de equipo, en la sala de espera basta con tocar el equipo correcto en su móvil; durante la partida está «Cambiar de equipo» arriba.

@@ -36,7 +36,7 @@ footer { font-size: 12px; color: var(--muted); text-align: center; padding: 8px 
 	-webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 24px 60px -32px #000; }
 label { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-input[type="text"], input:not([type]), select { font: inherit; color: var(--text); background: var(--solid); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
+input[type="text"], input[type="password"], input:not([type]), select { font: inherit; color: var(--text); background: var(--solid); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
 input:focus, select:focus { outline: 0; border-color: var(--team); box-shadow: 0 0 0 3px color-mix(in srgb, var(--team) 30%, transparent); }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--amber); }
 button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 13px 16px; cursor: pointer; color: var(--text); background: rgba(255, 255, 255, .04); border: 1px solid var(--line);
@@ -44,7 +44,10 @@ button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; paddin
 button:hover { border-color: var(--muted); }
 button:active { transform: scale(.97); }
 button:disabled { opacity: .45; cursor: default; transform: none; }
-button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+/* Focus has to be obvious from the sofa: a thick ring, a glow and a slightly bigger control, never a
+   thin outline. A TV remote has nothing else to show where it is. */
+button:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; box-shadow: 0 0 0 7px rgba(246, 185, 59, .28); transform: scale(1.04); position: relative; z-index: 1; }
+input:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 button.primary { color: #1a1204; border: 0; background: linear-gradient(135deg, var(--amber), var(--hot)); box-shadow: 0 10px 24px -12px rgba(246, 185, 59, .75); }
 button.primary:hover { filter: brightness(1.07); }
 button.wide { width: 100%; }
@@ -568,3 +571,57 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 .pad-info dt { color: var(--muted); }
 .pad-info dd { margin: 0; overflow-wrap: anywhere; }
 .pad-info b { letter-spacing: .12em; }
+
+/* ── Setting up on a TV ──────────────────────────────────────────────────────
+   10-foot rules: everything inside the inner 90% of the screen (some TVs crop the edges), text that
+   grows with the TV's height, big targets the remote moves between, and one screen without scrolling. */
+.config { display: flex; flex-direction: column; gap: 12px; }
+.config-picks, .config-opts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.opt { display: flex; flex-direction: column; gap: 6px; }
+.opt-label { color: var(--muted); font-size: 14px; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 900px) and (orientation: landscape) {
+	html:not(.tv-game) #app { padding: 5vh 5vw 2vh; min-height: 0; gap: 2vh; }
+	html:not(.tv-game) footer { padding: 0 5vw 3vh; }
+	html:not(.tv-game) .full { max-width: none; }
+	html:not(.tv-game) body { font-size: clamp(16px, 2.6vh, 30px); }
+	html:not(.tv-game) .panel { padding: 2.2vh 2vw; gap: 1.4vh; }
+	html:not(.tv-game) h2 { font-size: clamp(24px, 4.2vh, 48px); }
+	html:not(.tv-game) .muted, html:not(.tv-game) label { font-size: clamp(14px, 2.3vh, 26px); }
+	html:not(.tv-game) button:not(.token) { padding: 1.3vh 1.6vw; }
+	html:not(.tv-game) button.big { padding: 1.9vh 2vw; font-size: clamp(18px, 3.2vh, 36px); }
+	html:not(.tv-game) input { font-size: clamp(16px, 3vh, 32px); padding: 1.4vh 1.2vw; }
+
+	/* The settings: what is guessed and the categories on the left, every other setting on the right */
+	.config { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 2vh 2.5vw; align-items: start; }
+	.config .opt-title { font-size: clamp(18px, 3vh, 36px); }
+	.config .opt-title small { font-size: clamp(12px, 1.8vh, 20px); }
+	.config .picks, .config .seg { gap: .8vh .5vw; }
+	.config button.pick { font-size: clamp(13px, 2.1vh, 24px); padding: .7vh .9vw; }
+	.config-opts { gap: 1vh; }
+	.opt { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: .8vw; }
+	.opt-label { font-size: clamp(12px, 1.9vh, 22px); line-height: 1.2; }
+	.lobby-step { font-size: clamp(13px, 2.2vh, 24px); }
+	/* «Paso 1 de 2» and the step's title on one line: a row of height back for the settings */
+	.lobby .panel:has(> .lobby-step) { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 1.2vw; }
+	.lobby .panel:has(> .lobby-step) > :not(.lobby-step, h2) { grid-column: 1 / -1; }
+
+	/* Short TVs (many report 960×540): a little less air, still clear of the edges */
+	@media (max-height: 620px) {
+		html:not(.tv-game) #app { padding-top: 4vh; gap: 1.6vh; }
+		html:not(.tv-game) .panel { padding: 1.8vh 1.8vw; gap: 1.1vh; }
+		.config-opts { gap: .7vh; }
+	}
+	/* The QR as big as the height allows, so the teams step fits one screen too */
+	.lobby .qr { width: min(260px, 70%, 42vh); }
+	.lobby .code { font-size: clamp(28px, 7vh, 72px); }
+
+	/* Home: the title across the top, then creating and joining side by side */
+	/* Home: the title, the tagline and «¿Cómo se juega?» across both columns, then creating and joining
+	   side by side as two boxes of the same height, their buttons lined up at the bottom */
+	.home { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.4vh 3vw; align-items: stretch; }
+	.home > :not(.panel) { grid-column: 1 / -1; }
+	.home > h1 { margin: 0; }
+	.home h1 img { height: clamp(48px, 9vh, 110px); }
+	.home > .panel > button { margin-top: auto; }
+}

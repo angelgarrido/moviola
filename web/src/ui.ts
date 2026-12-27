@@ -128,9 +128,35 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const target = $(id)
 		const typing = target.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && document.activeElement.dataset.keep === '1'
 		if (typing) return false // se repinta al salir del campo (ver focusout)
+		const focused = target.contains(document.activeElement) ? document.activeElement as HTMLElement : null
 		lastHtml.set(id, html)
 		target.innerHTML = html
+		if (focused) refocus(target, focused)
 		return true
+	}
+
+	/**
+	 * After a repaint, focus goes back to the new copy of the control that had it, so a TV remote stays
+	 * where it was instead of jumping to the top of the page. A toggle's value flips when pressed, so
+	 * without an exact twin the same setting will do.
+	 */
+	function refocus(within: HTMLElement, old: HTMLElement) {
+		const d = old.dataset
+		// Quoted attribute values, not CSS.escape: some older TV browsers don't have it
+		const quote = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`
+		const attrs = (keys: string[]) => keys.filter((k) => d[k] != null).map((k) => `[data-${k}=${quote(d[k]!)}]`).join('')
+		const exact = attrs(['ui', 'act', 'team', 'opt', 'value', 'i', 'kind', 'step'])
+		const loose = attrs(['ui', 'act', 'team', 'opt'])
+		const find = (selector: string) => (selector ? within.querySelector<HTMLElement>(selector) : null)
+		const twin = find(exact) ?? find(loose) ?? find(old.id ? `[id=${quote(old.id)}]` : '')
+		twin?.focus({ preventScroll: true })
+	}
+
+	/** The TV starts each lobby step on its main button, so OK on the remote goes on */
+	function focusLobbyStep() {
+		if (ctx.role !== 'host') return
+		const main = root.querySelector<HTMLElement>(lobbyStep === 'teams' ? '[data-ui="start"]' : '[data-step="teams"]')
+		main?.focus({ preventScroll: true })
 	}
 
 	/** ¿Puede este dispositivo actuar por ese equipo? La pantalla actúa por los equipos sin mando. */
@@ -594,27 +620,42 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	// ── Sala de espera y final ──────────────────────────────────────────────────
 
+	/**
+	 * The game's settings as rows of big buttons, never dropdowns: a TV remote moves along buttons and
+	 * presses them, while a dropdown opens a tiny native list that is hard to read and to use from the sofa.
+	 */
 	function optionsHtml(o: Options) {
-		const select = (key: keyof Options, label: string, options: [string | number | boolean, string][]) =>
-			`<label>${label}<select data-opt="${key}">${options.map(([value, text]) => `<option value="${value}"${String(o[key]) === String(value) ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`
-		const toggle = (key: keyof Options, label: string) => `<label class="check"><input type="checkbox" data-opt="${key}"${o[key] ? ' checked' : ''}> ${label}</label>`
-		return `<p class="opt-title">Qué se adivina<small>en cada turno sale una de las elegidas</small></p>
-			<div class="picks">${CLUE_KINDS.map((kind) => `<button class="pick" data-ui="clue" data-kind="${kind.id}" aria-pressed="${(o.clues ?? []).includes(kind.id)}">${esc(kind.name)}</button>`).join('')}</div>
-			<p class="opt-title">Categorías<small>se mezclan las que elijas</small></p>
-			<div class="picks">${CATEGORIES.map((c, i) => `<button class="pick" data-ui="cat" data-i="${i}" aria-pressed="${o.cats.includes(i)}">${esc(c.name)}</button>`).join('')}</div>
-			<div class="row">
-				${select('rounds', 'Rondas por equipo', [[5, '5'], [8, '8'], [12, '12']])}
-				${select('answerTime', 'Tiempo para responder', [[20, '20 s'], [30, '30 s'], [45, '45 s'], [0, 'Sin límite']])}
-				${select('zoom', 'Dificultad', [[false, 'Fotograma completo'], [true, 'Recorte ampliado']])}
-				${select('aloud', 'Respuesta', [[true, 'En voz alta (en grupo)'], [false, 'Escribir el título']])}
-				${select('trailer', 'Pista de 5 segundos', [[false, 'Ráfaga de fotogramas'], [true, 'Trozo del tráiler']])}
-				${select('depth', 'Películas', [[15, 'Muy conocidas'], [50, 'Conocidas'], [150, 'Para cinéfilos']])}
+		const pressed = (on: boolean) => `aria-pressed="${on}"`
+		const choice = (key: keyof Options, label: string, options: [string | number | boolean, string][]) =>
+			`<div class="opt" role="group" aria-label="${label}"><span class="opt-label">${label}</span><div class="seg">${options.map(([value, text]) =>
+				`<button class="pick" data-ui="opt" data-opt="${key}" data-value="${value}" ${pressed(String(o[key]) === String(value))}>${text}</button>`).join('')}</div></div>`
+		// Missing counts as on for «Sin cortos»: a game saved before the option existed leaves shorts out too
+		const isOn = (key: keyof Options) => (key === 'noShorts' ? o[key] !== false : !!o[key])
+		const toggle = (key: keyof Options, label: string) =>
+			`<button class="pick" data-ui="opt" data-opt="${key}" data-value="${!isOn(key)}" ${pressed(isOn(key))}>${label}</button>`
+		// The steal switch and how many: one row, «Sin robo» or a number
+		const steals = `<div class="opt" role="group" aria-label="Robos por equipo"><span class="opt-label">Robos por equipo</span><div class="seg">
+			<button class="pick" data-ui="steals" data-value="off" ${pressed(!o.steal)}>Sin robo</button>
+			${[1, 2, 3].map((n) => `<button class="pick" data-ui="steals" data-value="${n}" ${pressed(o.steal && o.stealsPerTeam === n)}>${n}</button>`).join('')}</div></div>`
+		return `<div class="config">
+			<div class="config-picks">
+				<p class="opt-title">Qué se adivina<small>en cada turno sale una de las elegidas</small></p>
+				<div class="picks">${CLUE_KINDS.map((kind) => `<button class="pick" data-ui="clue" data-kind="${kind.id}" ${pressed((o.clues ?? []).includes(kind.id))}>${esc(kind.name)}</button>`).join('')}</div>
+				<p class="opt-title">Categorías<small>se mezclan las que elijas</small></p>
+				<div class="picks">${CATEGORIES.map((c, i) => `<button class="pick" data-ui="cat" data-i="${i}" ${pressed(o.cats.includes(i))}>${esc(c.name)}</button>`).join('')}</div>
 			</div>
-			<div class="row checks">
-				${toggle('steal', 'Robo')}${select('stealsPerTeam', 'Robos por equipo', [[1, '1'], [2, '2'], [3, '3']])}
-				${toggle('rebound', 'Rebote de película')}${toggle('lineRebound', 'Rebote de línea')}
-				${toggle('noShorts', 'Sin cortos (menos de 30 min)')}
-			</div>`
+			<div class="config-opts">
+				${choice('rounds', 'Rondas por equipo', [[5, '5'], [8, '8'], [12, '12']])}
+				${choice('answerTime', 'Tiempo para responder', [[20, '20 s'], [30, '30 s'], [45, '45 s'], [0, 'Sin límite']])}
+				${choice('aloud', 'Respuesta', [[true, 'En voz alta'], [false, 'Escribir el título']])}
+				${choice('zoom', 'Dificultad', [[true, 'Recorte ampliado'], [false, 'Fotograma completo']])}
+				${choice('depth', 'Películas', [[15, 'Muy conocidas'], [50, 'Conocidas'], [150, 'Para cinéfilos']])}
+				${choice('trailer', 'Pista de 5 segundos', [[false, 'Ráfaga de fotogramas'], [true, 'Trozo del tráiler']])}
+				${steals}
+				<div class="opt" role="group" aria-label="Reglas"><span class="opt-label">Reglas</span><div class="seg">
+					${toggle('rebound', 'Rebote de película')}${toggle('lineRebound', 'Rebote de línea')}${toggle('noShorts', 'Sin cortos')}</div></div>
+			</div>
+		</div>`
 	}
 
 	function qrSvg(url: string) {
@@ -855,7 +896,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
 			lobbyStep = data.step === 'teams' ? 'teams' : 'config'
-			return void setHtml('full', lobbyHtml(snap))
+			setHtml('full', lobbyHtml(snap))
+			return focusLobbyStep()
 		}
 		if (data.ui === 'fullscreen') {
 			const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
@@ -877,6 +919,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'start') void host.start()
 		if (data.ui === 'lobby') host.backToLobby()
 		if (data.ui === 'forget') host.forgetPlayed()
+		if (data.ui === 'opt') {
+			const value = data.value === 'true' ? true : data.value === 'false' ? false : Number(data.value)
+			host.setOptions({ [data.opt as keyof Options]: value })
+		}
+		if (data.ui === 'steals') host.setOptions(data.value === 'off' ? { steal: false } : { steal: true, stealsPerTeam: Number(data.value) })
 		if (data.ui === 'cat') {
 			const index = Number(data.i)
 			const cats = snap.opts.cats.includes(index) ? snap.opts.cats.filter((c) => c !== index) : [...snap.opts.cats, index]
@@ -906,12 +953,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			if (ctx.role === 'pad' && team === ctx.team) ctx.act(team, { a: 'rename', name: field.value })
 			return
 		}
-		if (!ctx.host) return
-		const key = field.dataset.opt as keyof Options | undefined
-		if (!key) return
-		const value = field instanceof HTMLInputElement && field.type === 'checkbox' ? field.checked
-			: field.value === 'true' ? true : field.value === 'false' ? false : Number(field.value)
-		ctx.host.setOptions({ [key]: value })
 	})
 
 	// Un campo de nombre con foco aplaza el repintado: se pone al día al salir de él
@@ -976,6 +1017,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A new visit to the lobby (after a game) starts again from the game's settings
 			if (s.phase !== 'lobby') lobbyStep = 'config'
 			setHtml('full', s.phase === 'lobby' ? lobbyHtml(s) : endHtml(s))
+			// Arriving in the lobby (a new room, or back from a game) with nothing focused yet
+			if (s.phase === 'lobby' && (!document.activeElement || document.activeElement === document.body)) focusLobbyStep()
 			lastHtml.delete('controls')
 		}
 	}
