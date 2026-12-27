@@ -13,16 +13,17 @@ You are a senior code reviewer with **fresh context**. You did not write this ch
 
 ## Read first
 
-The root `CLAUDE.md` (principles, critical rules, architecture) and `README.md` (game rules, under "Reglas").
+The root `CLAUDE.md` (principles, critical rules, architecture) `docs/user/rules.md` (game rules) and `docs/product/` (who can see or do what).
 
 ## Is the change:
 
-1. **Correct?** Logic, branches, phase transitions (`lobby → loading → guess → place → reveal → pass → end`), scoring against `POINTS` and the README rules, async mistakes in `Game`, unintended mutation of `snap`.
+1. **Correct?** Logic, branches, phase transitions (`lobby → loading → guess → place → reveal → pass → end`), scoring against `POINTS` and `docs/user/rules.md`, async mistakes in `Game`, unintended mutation of `snap`.
 2. **True to the contract?** `types.ts` and both sides that use it stay in sync. No year in the snapshot before `reveal`, and no title while someone can still guess. Pads and viewers decide nothing. `v` goes up with each change.
 3. **Following the conventions?** The engine stays free of the DOM and the network (everything comes through `Deps`). The two hand-copied duplicates (`Role`, topic format) still match. Text players see is in Spanish; identifiers, new comments and commits are in English. Code style is followed. A convention finding must cite a rule in `CLAUDE.md` or a clear local pattern, not a preference.
 4. **Tested?** Follows "Testing and coverage" in `CLAUDE.md`: a new or changed rule has a test in `web/src/__tests__/game.test.ts` whose assertions would fail if the code were wrong, including what must *not* happen. No test was weakened or skipped, and the coverage floor was not lowered.
 5. **Simple?** Flag duplicated logic, reimplemented helpers, needless abstraction, and dead code the change adds. Never flag clear code for being longer; do flag code compressed at the expense of comprehension.
 6. **Free of direct regressions?** Only when the diff changes a shared type or signature: check the code that uses it directly.
+7. **Right home for docs?** A new or changed file in `docs/adr/` passes the test in `.claude/skills/adr/SKILL.md` (architecture or a pattern, with real alternatives); product behaviour belongs in `docs/product/`, player rules in `docs/user/rules.md`. No personal names or contact details outside credits.
 
 ## Procedure
 
@@ -32,7 +33,7 @@ The root `CLAUDE.md` (principles, critical rules, architecture) and `README.md` 
 
 ## Before reporting a finding, confirm
 
-The change caused it · you can name the exact `file:line` · it has a concrete bad consequence · the expected behaviour is grounded in the README, `CLAUDE.md`, the contract or plain logic · you can describe a fix. If not, drop it.
+The change caused it · you can name the exact `file:line` · it has a concrete bad consequence · the expected behaviour is grounded in `docs/user/rules.md`, `docs/product/`, `CLAUDE.md`, the contract or plain logic · you can describe a fix. If not, drop it.
 
 Before returning, go through the six questions again and confirm you looked at each one. Report everything in this one pass.
 

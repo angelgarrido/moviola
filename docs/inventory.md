@@ -11,6 +11,7 @@ Last reviewed: 2026-12-26.
 | Ticket system | GitHub Issues: <https://github.com/angelgarrido/moviola/issues> | One issue per piece of work; branches and PRs reference it (see `CLAUDE.md` → "Branches, commits and PRs"). |
 | Board | GitHub Projects: <https://github.com/users/angelgarrido/projects/2> | "Moviola" board, linked to the repo. Items without a status are unprioritized backlog. Managing it from `gh` needs the `project` scope; the stored login has it, but the `GITHUB_TOKEN` env var overrides it, so run `env -u GITHUB_TOKEN gh project …`. |
 | Roadmap | `docs/next-steps.md` | The order of the next steps and why, including work that has no issue yet. |
+| Docs map | `README.md` (players), `docs/user/`, `docs/dev/`, `docs/product/`, `docs/adr/`, `docs/brand/` | Rules, setup, product behaviour, design decisions, brand and sounds. |
 | Backlog: deploy from Actions | [#3](https://github.com/angelgarrido/moviola/issues/3) | Not prioritized. Manual deploy button through AWS OIDC. |
 | Claude Code config | `CLAUDE.md`, `.claude/` | Rules, reviewer agents (`pr-`, `security-`, `adversarial-reviewer`), `/commit-push-pr` and settings (attribution off, secrets and deploys blocked). Personal overrides go in `.claude/settings.local.json`, which git ignores. |
 | Claude Code memory | `~/.claude/projects/<repo path with dashes>/memory/` | Local to this machine, and tied to the folder path: renaming the folder starts a new, empty memory. |
@@ -28,7 +29,7 @@ Last reviewed: 2026-12-26.
 
 ## AWS
 
-Nothing has been deployed yet: the resources below are what `sst.config.ts` will create.
+`dev` is deployed; `prod` is not yet. The resources below are what `sst.config.ts` creates for each stage.
 
 | What | Value |
 | --- | --- |
@@ -59,7 +60,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | --- | --- |
 | Registrar | Dinahosting s.l. (<https://dinahosting.com>). Registered 2013-06-06, **expires 2028-06-06**. |
 | DNS | Route 53 public hosted zone `agp.cat`, in the same account. Its name servers match the ones the registry delegates to. |
-| Records | None for `moviola` yet; SST creates them on the first deploy. |
+| Records | `dev.moviola.agp.cat`, created by SST. None for `moviola.agp.cat` until `prod` is deployed. |
 
 ## Secrets
 
@@ -79,9 +80,9 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 
 | Service | Used for | Where in the code | Notes |
 | --- | --- | --- | --- |
-| TMDB API | Movie data and search | `functions/src/api.ts` (proxy), `web/src/api.ts` | `https://api.themoviedb.org/3`. The proxy only allows `TMDB_ALLOWED` paths. TMDB's terms require the notice that ends the README. |
+| TMDB API | Movie data and search | `functions/src/api.ts` (proxy), `web/src/api.ts` | `https://api.themoviedb.org/3`. The proxy only allows the routes in `TMDB_ROUTES` (`functions/src/access.ts`). TMDB's terms require the notice at the end of the README. |
 | TMDB images | Frames and posters | `web/src/api.ts` → `imageUrl` | `https://image.tmdb.org/t/p/` |
-| Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/sounds.md`](sounds.md). None added yet. |
+| Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/brand/sounds.md`](brand/sounds.md). None added yet. |
 | YouTube (no-cookie) | Trailers | `web/src/ui.ts` | `https://www.youtube-nocookie.com/embed/` |
 | Google Fonts | Bebas Neue, DM Sans | `web/index.html` | |
 

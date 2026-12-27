@@ -18,7 +18,7 @@ export const CREDITS: Credit[] = [
 ]
 
 /**
- * The recordings in web/public/sounds/, one entry per file added (see docs/sounds.md), e.g.
+ * The recordings in web/public/sounds/, one entry per file added (see docs/brand/sounds.md), e.g.
  * { what: 'Aplausos', who: 'Autora, en freesound.org', note: 'CC0' }
  */
 export const SOUND_CREDITS: Credit[] = []
