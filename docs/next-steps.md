@@ -6,34 +6,30 @@ Last reviewed: 2026-12-27.
 
 ## Where we are
 
-- **Deployed and played twice on `dev.moviola.agp.cat`** with phones: first on the old voice flow, then on the new one («¡Lo sé!», a rival judging, the timed poster, the TV status line).
-- **Merged since the second game, not yet played:**
-  - a time limit for every question kind, with half the time for rebounds and steals (#32);
-  - the phone buzzing when its team has something to do, with a chime on iPhones (#34);
-  - bigger actor photos in «Reparto» (#33);
-  - the frame and the hidden poster coming up more often (#35);
-  - the game surviving a reload of the TV (#17).
-- The old single-file version is retired (#19): deleted, and GitHub Pages is off. `prod` (`moviola.agp.cat`) is not deployed yet.
+- **Live on two stages**, deployed from GitHub Actions (#3): `dev.moviola.agp.cat` on every merge to `main`, `prod` (`moviola.agp.cat`) on a `v*` tag. `prod` runs v1.0.1.
+- **On `dev`, not yet on `prod` and not yet played with a real TV and phones:**
+  - «Siguiente turno» and «¡Acción!» press themselves after 3 s unless a team asks to wait (#82);
+  - a team's phone fits one screen, with an «i» button for the details (#83);
+  - long titles shrink to fit the TV's announcement card (#84);
+  - the TV's setup screens: button choices instead of dropdowns, the remote's arrows, focus on the main action (#85).
+- Done since the last review: joining needs a short-lived invite from the screen (#70), the authorizer refuses bad tokens (#71), the security hardening (#73), the onboarding guide, and the old single-file version retired (#19).
 
-## 1. Play the new version on `dev`
+## 1. Play the new version on `dev`, then ship it
 
-No issue. A person deploys (`npm run sso`, then `npm run deploy:dev`, from an up-to-date `main`) and plays a full game with phones. Things to look at:
+No issue. A full game with a real TV and phones. Things to look at:
 
-- **The time limit.** Whether 30 seconds (and 15 for rebounds and steals) feels right, and whether the room notices the time bar under the screen.
-- **The buzz.** A real Android vibration, and the iPhone chime (silent mode mutes it).
-- **A reload of the TV mid-game.** It should come straight back to the same room and turn.
-- **Quiz clues with real data.** How many films have a poster without text, three usable Spanish character names, and a synopsis long enough. If a kind hardly ever comes up, decide whether to fall back to English data or drop it.
-- **TMDB category ids.** `docs/inventory.md` says they were checked against the API, while an earlier version of this document said they were written from memory. A real game with each category settles it.
-- **Trailers.** Whether the 5-second trailer hint works on a TV browser, and whether YouTube's overlay shows the title.
-- **The TV layout on a real TV browser.** It was checked only in a desktop browser at TV sizes.
+- **The auto-press.** Whether 3 s is enough on the reveal to read who scored what, and whether «¡Esperad!» is found when needed.
+- **The phone.** The one-screen layout on the phones people actually bring.
+- **The TV remote.** The arrows and the focus on the TV's own browser, and the TV layout on a real TV (only a desktop browser at TV sizes has been checked).
+- **The Content-Security-Policy** ([#72](https://github.com/angelgarrido/moviola/issues/72)): no CSP errors in the console during a game with a trailer. Close #72 after.
+- **Quiz clues and categories with real data**, and the 5-second trailer on a TV browser.
+
+Then a person tags the release (`git tag v1.1.0 && git push origin v1.1.0`), which deploys `prod`.
 
 ## 2. Robustness before showing it to anyone outside
 
-- ~~**Keep the game when the screen reloads**~~ ([#17](https://github.com/angelgarrido/moviola/issues/17)): done. The screen saves the game in its tab and a reload goes back into the same room. Closing the tab still loses it, on purpose: the room token stays out of long-lived storage.
-- **Close the open TMDB search** ([#70](https://github.com/angelgarrido/moviola/issues/70)). A controller token could be had for any room code and used to search TMDB on our key. Joining now needs a short-lived invite from the screen's QR.
-- **Check the hardening on `dev`** ([#71](https://github.com/angelgarrido/moviola/issues/71), [#72](https://github.com/angelgarrido/moviola/issues/72)): the authorizer refusing bad tokens, and the Content-Security-Policy, during a full game with a phone and a trailer.
 - **Rate limits and a cost cap** ([#18](https://github.com/angelgarrido/moviola/issues/18)): parked, to decide later. Until then nothing limits requests or AWS spend; an AWS budget alert is the cheapest safety net.
-- ~~**Retire the old `index.html`**~~ ([#19](https://github.com/angelgarrido/moviola/issues/19)): done. The old page is deleted and GitHub Pages is off.
+- **A phone that drops out mid-game** can only rejoin with the code, and the code only shows in the lobby. Decide whether the TV shows it during a game too.
 
 ## 3. More kinds of rounds
 
@@ -50,6 +46,6 @@ The four quiz clues (hidden poster, cast, characters, synopsis) use data TMDB al
 
 ## 5. Nice to have
 
-- **Deploy from GitHub Actions** with a manual button through AWS OIDC: issue [#3](https://github.com/angelgarrido/moviola/issues/3). Worth it once deploys are routine.
+- **Approve each `prod` deploy by hand**: a required reviewer on the `prod` environment. Optional.
 - **Brand:** the slogan is still open in the brand book.
 - **A shared package with La Gira** for the realtime channel, room tokens, characters and QR, which today are copied. Only once both games have been played for real.

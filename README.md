@@ -6,7 +6,7 @@
 
 Moviola es el juego de cine para jugar con tus amigos y tu familia delante de la tele. Abrid la web en la tele, usad los móviles como mandos y a jugar.
 
-**[Jugar](https://dev.moviola.agp.cat)**
+**[Jugar](https://moviola.agp.cat)**
 
 ![La sala de espera, con el QR para entrar](docs/images/tele-sala.png)
 
