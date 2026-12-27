@@ -51,44 +51,9 @@ npm run secrets:load-prod            # antes de la primera etiqueta
 
 Desplegar desde el portátil (`npm run deploy:dev`) sigue funcionando, pero solo para emergencias.
 
-### Preparar el despliegue desde GitHub (una vez por cuenta)
+### Preparar el despliegue desde GitHub (una vez por repositorio)
 
-Ya está hecho en GitHub: los entornos `dev` (solo despliega desde `main`) y `prod` (solo desde etiquetas `v*`), cada uno con la variable `AWS_ROLE_ARN`. En AWS hacen falta el proveedor OIDC de GitHub y el rol `moviola-github-deploy`, que solo acepta esos dos entornos de este repositorio:
-
-```bash
-ACC=$(aws sts get-caller-identity --profile moviola-temp --query Account --output text)
-
-aws iam create-open-id-connect-provider --profile moviola-temp \
-  --url https://token.actions.githubusercontent.com \
-  --client-id-list sts.amazonaws.com \
-  --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1 \
-  --tags Key=project,Value=moviola
-
-cat > /tmp/moviola-trust.json <<JSON
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Principal": { "Federated": "arn:aws:iam::${ACC}:oidc-provider/token.actions.githubusercontent.com" },
-    "Action": "sts:AssumeRoleWithWebIdentity",
-    "Condition": { "StringEquals": {
-      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-      "token.actions.githubusercontent.com:sub": [
-        "repo:angelgarrido/moviola:environment:dev",
-        "repo:angelgarrido/moviola:environment:prod"
-      ]
-    } }
-  }]
-}
-JSON
-
-aws iam create-role --profile moviola-temp --role-name moviola-github-deploy \
-  --assume-role-policy-document file:///tmp/moviola-trust.json --tags Key=project,Value=moviola
-aws iam attach-role-policy --profile moviola-temp --role-name moviola-github-deploy \
-  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
-```
-
-El rol tiene permisos amplios porque SST toca muchos servicios (CloudFront, Lambda, IoT, S3, IAM, SSM, Route 53, ACM); lo que lo protege es que solo lo pueden usar esos dos entornos.
+Ya está hecho para Moviola. Los pasos completos, con los comandos y válidos también para La Gira, están en [`github-deploy-setup.md`](github-deploy-setup.md).
 
 | Script | Qué hace |
 | --- | --- |
