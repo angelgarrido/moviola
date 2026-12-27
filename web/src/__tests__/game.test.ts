@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import { Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, lineItems, type Deps } from '../game'
+import { Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -80,6 +80,17 @@ describe('preparación', () => {
 		const { game, snapshots } = await newGame()
 		const { title } = secret(game)
 		expect(JSON.stringify(snapshots.at(-1))).not.toContain(`"${title}"`)
+	})
+})
+
+describe('default options', () => {
+	it('start with the zoomed-in crop, so the first look at a frame is the hard one', async () => {
+		expect(defaultOptions().zoom).toBe(true)
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		game.setOptions({ clues: ['frame'] })
+		await game.start()
+		expect(game.snap.frame?.zoomed).toBe(true)
+		expect([game.snap.phase, game.snap.guess?.canOpen]).toEqual(['guess', true])
 	})
 })
 
@@ -373,7 +384,7 @@ describe('voice mode: «¡Lo sé!» and a rival judges', () => {
 	})
 
 	it('with a single team there is no rival, so the team uncovers and judges itself', async () => {
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
 		game.removeLastTeam() // a game starts with two teams
 		game.setOptions({ aloud: true, steal: false, answerTime: 0 }) // about judging, not the clock
 		await game.start()
@@ -512,7 +523,7 @@ describe('ending the game from a controller', () => {
 	})
 
 	it.each(['again', 'setup'] as const)('«%s» does nothing in the lobby', async (order) => {
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
 		await game.command(0, { a: order })
 		expect(game.snap.phase).toBe('lobby')
 	})
