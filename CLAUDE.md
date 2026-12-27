@@ -36,7 +36,7 @@ Party game where you guess the movie from a single frame. A small SST app: `web/
 - **Update the docs in the same change:** `docs/user/rules.md` when a rule changes, `docs/dev/quickstart.md` for a command or deployment step, `docs/product/` when who can see or do what changes, and `docs/next-steps.md` for an open item.
 - **ADRs:** use the `adr` skill (`.claude/skills/adr/SKILL.md`) before adding or changing anything in `docs/adr/`. Product behaviour is not an ADR.
 - **No personal names or contact details in the repo's docs**, except in credits.
-- **Never deploy or change secrets yourself.** A person runs `npm run sso` and then `npm run deploy:dev` or `npm run deploy:prod`.
+- **Never deploy or change secrets yourself.** Merging a PR into `main` deploys `dev`, and pushing a `v*` tag deploys `prod` (`.github/workflows/deploy.yml`), so never push a tag, and merge only when the person asks. A person loads secrets with `npm run secrets:load-<stage>`; a laptop deploy (`npm run deploy:<stage>`) is only for emergencies.
 
 ## Commands
 
@@ -119,7 +119,7 @@ Without an issue, leave out the number (`fix/steal-after-rebound`). Branch names
 - `attribution`: fails if a new commit has an AI author or attribution line
 - `secrets`: a gitleaks scan for committed secrets
 
-There is no automatic deploy yet (issue #3).
+`.github/workflows/deploy.yml` deploys: `dev` on every push to `main`, `prod` on a `v*` tag. It runs the checks again, then assumes the AWS role `moviola-github-deploy` through GitHub's OIDC provider (the `AWS_ROLE_ARN` variable of the `dev` and `prod` environments). The role trusts only those two environments, and the environments only accept `main` and `v*` tags. GitHub holds no secrets: SST keeps each stage's secrets in the account.
 
 **The repository uses Git's SHA-256 object format** (64-character hashes). `actions/checkout` can't fetch it, so the workflow checks out with plain git (the `CHECKOUT` snippet in `ci.yml`). Any new workflow or tool that reads git must cope with SHA-256.
 

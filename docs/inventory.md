@@ -23,7 +23,9 @@ Last reviewed: 2026-12-26.
 | --- | --- | --- |
 | Repository | <https://github.com/angelgarrido/moviola> | Public. Renamed from `Moviola` on 2026-12-26; GitHub redirects the old URL. Default branch `main`. Merged branches are deleted automatically. |
 | Pull requests | <https://github.com/angelgarrido/moviola/pulls> | #1 (SST real-time app), #2 (brand and characters) and #4 (Claude Code setup, CI) merged. |
-| CI | GitHub Actions, `.github/workflows/ci.yml` | Jobs `checks`, `attribution`, `secrets` (gitleaks). No deploy job. |
+| CI | GitHub Actions, `.github/workflows/ci.yml` | Jobs `checks`, `attribution`, `secrets` (gitleaks). |
+| Deploys | GitHub Actions, `.github/workflows/deploy.yml` | `dev` on every push to `main`, `prod` on a `v*` tag. Checks run again first. |
+| Environments | GitHub → Settings → Environments | `dev` (deploys only from `main`) and `prod` (only from `v*` tags), each with the variable `AWS_ROLE_ARN`. |
 | Branch protection | GitHub → Settings → Branches → `main` | On since 2026-12-26, for admins too. Requires a PR (no approval needed, since there's a single developer), the `checks`, `attribution` and `secrets` jobs passing on the PR, and resolved conversations. The PR doesn't have to be up to date with `main` (turned off 2026-12-26: GitHub still blocks conflicts, and CI runs again on `main` after each merge). No force pushes or deletion. |
 | Legacy site | Retired (#19) | The old single-file version is deleted from `main` (it stays in git history) and GitHub Pages is off, so nothing is published at `angelgarrido.github.io/moviola`. |
 
@@ -35,6 +37,7 @@ Last reviewed: 2026-12-26.
 | --- | --- |
 | Account | The one behind the `moviola-temp` profile (`aws sts get-caller-identity --profile moviola-temp`) |
 | Login | `npm run sso` → `aws sso login --profile moviola-temp` |
+| Deploy role | IAM role `moviola-github-deploy`, trusted by the GitHub OIDC provider (`token.actions.githubusercontent.com`) only for this repo's `dev` and `prod` environments. Created by hand (see `docs/dev/quickstart.md`), not by SST. |
 | CLI profile | `moviola-temp` (dropped in CI, when `CI` is set) |
 | Region | `eu-west-3` (Paris) |
 | Stages | `dev`, `prod`, and personal stages for `npm run dev` / `npm run deploy` |
@@ -73,7 +76,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 
 - **Local files:** `.secrets` (personal stage), `.secrets.dev` and `.secrets.prod`. Git ignores every `.secrets*` file; `secrets.template` lists the keys.
 - **Loading:** `npm run secrets:load*`, or automatically by `npm run deploy*`.
-- **CI:** no secrets yet. Issue #3 would add them as GitHub environment secrets.
+- **CI:** no secrets in GitHub. The deploy workflow reuses the ones SST keeps in the account, loaded by a person with `npm run secrets:load-<stage>`.
 - **Source of the TMDB key:** the maintainer's TMDB account, under Settings → API on <https://www.themoviedb.org/settings/api>. Renew or rotate it there, then update `.secrets.<stage>` and run `npm run secrets:load-<stage>`.
 
 ## Third-party services

@@ -35,12 +35,60 @@ npm run typecheck
 
 Perfil `moviola-temp`, región `eu-west-3`. Dominio: `moviola.agp.cat` en `prod` y `{stage}.moviola.agp.cat` en el resto.
 
+Se despliega desde GitHub Actions (`.github/workflows/deploy.yml`):
+
+- **`dev`:** cada vez que se fusiona un PR en `main`.
+- **`prod`:** al subir una etiqueta de versión, por ejemplo `git tag v1.0.0 && git push origin v1.0.0`.
+
+Antes, el flujo vuelve a pasar los tests. GitHub no guarda ningún secreto: SST guarda los de cada stage en la cuenta, así que solo hay que cargarlos una vez por stage, y de nuevo cuando cambian:
+
 ```bash
 npm install
-npm run sso                 # inicio de sesión SSO con el perfil `moviola-temp`
-cp secrets.template .secrets.dev   # y rellena los valores
-npm run deploy:dev          # carga .secrets.dev y despliega el stage dev
+npm run sso                          # inicio de sesión SSO con el perfil `moviola-temp`
+cp secrets.template .secrets.prod    # y rellena los valores
+npm run secrets:load-prod            # antes de la primera etiqueta
 ```
+
+Desplegar desde el portátil (`npm run deploy:dev`) sigue funcionando, pero solo para emergencias.
+
+### Preparar el despliegue desde GitHub (una vez por cuenta)
+
+Ya está hecho en GitHub: los entornos `dev` (solo despliega desde `main`) y `prod` (solo desde etiquetas `v*`), cada uno con la variable `AWS_ROLE_ARN`. En AWS hacen falta el proveedor OIDC de GitHub y el rol `moviola-github-deploy`, que solo acepta esos dos entornos de este repositorio:
+
+```bash
+ACC=$(aws sts get-caller-identity --profile moviola-temp --query Account --output text)
+
+aws iam create-open-id-connect-provider --profile moviola-temp \
+  --url https://token.actions.githubusercontent.com \
+  --client-id-list sts.amazonaws.com \
+  --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1 \
+  --tags Key=project,Value=moviola
+
+cat > /tmp/moviola-trust.json <<JSON
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::${ACC}:oidc-provider/token.actions.githubusercontent.com" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": { "StringEquals": {
+      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+      "token.actions.githubusercontent.com:sub": [
+        "repo:angelgarrido/moviola:environment:dev",
+        "repo:angelgarrido/moviola:environment:prod"
+      ]
+    } }
+  }]
+}
+JSON
+
+aws iam create-role --profile moviola-temp --role-name moviola-github-deploy \
+  --assume-role-policy-document file:///tmp/moviola-trust.json --tags Key=project,Value=moviola
+aws iam attach-role-policy --profile moviola-temp --role-name moviola-github-deploy \
+  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+```
+
+El rol tiene permisos amplios porque SST toca muchos servicios (CloudFront, Lambda, IoT, S3, IAM, SSM, Route 53, ACM); lo que lo protege es que solo lo pueden usar esos dos entornos.
 
 | Script | Qué hace |
 | --- | --- |
