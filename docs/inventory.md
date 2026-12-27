@@ -37,7 +37,7 @@ Last reviewed: 2026-12-26.
 | --- | --- |
 | Account | The one behind the `moviola-temp` profile (`aws sts get-caller-identity --profile moviola-temp`) |
 | Login | `npm run sso` → `aws sso login --profile moviola-temp` |
-| Deploy role | IAM role `moviola-github-deploy`, trusted by the GitHub OIDC provider (`token.actions.githubusercontent.com`) only for this repo's `dev` and `prod` environments. GitHub sends the repo's immutable subject (`repo:angelgarrido@<owner id>/moviola@<repo id>:environment:<env>`), so the trust policy matches the ids, not just the name. Created by hand (see `docs/dev/quickstart.md`), not by SST. |
+| Deploy role | IAM role `moviola-github-deploy`, trusted by the GitHub OIDC provider (`token.actions.githubusercontent.com`) only for this repo's `dev` and `prod` environments. GitHub sends the repo's immutable subject (`repo:angelgarrido@<owner id>/moviola@<repo id>:environment:<env>`), so the trust policy matches the ids, not just the name. Created by hand (see `docs/dev/github-deploy-setup.md`), not by SST. |
 | CLI profile | `moviola-temp` (dropped in CI, when `CI` is set) |
 | Region | `eu-west-3` (Paris) |
 | Stages | `dev`, `prod`, and personal stages for `npm run dev` / `npm run deploy` |
