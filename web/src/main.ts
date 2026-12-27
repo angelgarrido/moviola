@@ -109,6 +109,7 @@ function home() {
 		</div>
 		<form class="panel" id="joinForm">
 			<h2>Unirse a una partida</h2>
+			<p class="muted">Desde un móvil: escribe el código que enseña la tele, o escanea su QR.</p>
 			<label>Código de la tele<input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="BCDFG-K7MPQX"></label>
 			<button class="wide">Unirse</button>
 			<p class="bad" id="joinError" hidden></p>

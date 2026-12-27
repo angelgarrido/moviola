@@ -617,10 +617,11 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 	.lobby .code { font-size: clamp(28px, 7vh, 72px); }
 
 	/* Home: the title across the top, then creating and joining side by side */
-	.home { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.4vh 3vw; align-items: start; }
+	/* Home: the title, the tagline and «¿Cómo se juega?» across both columns, then creating and joining
+	   side by side as two boxes of the same height, their buttons lined up at the bottom */
+	.home { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.4vh 3vw; align-items: stretch; }
 	.home > :not(.panel) { grid-column: 1 / -1; }
-	/* The logo and «¿Cómo se juega?» share the top row */
-	.home > h1 { grid-column: 1; margin: 0; }
-	.home > #guide { grid-column: 2; align-self: center; }
+	.home > h1 { margin: 0; }
 	.home h1 img { height: clamp(48px, 9vh, 110px); }
+	.home > .panel > button { margin-top: auto; }
 }
