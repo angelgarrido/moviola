@@ -30,6 +30,8 @@ export default $config({
 		// TMDB read access token (sent as a Bearer header). The v3 API key is not used by the app.
 		const tmdbToken = new sst.Secret('SecretTmdbToken')
 		const tokenSecret = new sst.Secret('SecretRoomTokenKey')
+		// Asked for when creating a room: without it nobody gets the host token that opens the TMDB proxy
+		const hostCode = new sst.Secret('SecretHostCode')
 
 		const realtime = new sst.aws.Realtime('Realtime', {
 			authorizer: { handler: 'functions/src/authorizer.handler', link: [tokenSecret] },
@@ -37,7 +39,7 @@ export default $config({
 
 		const api = new sst.aws.Function('Api', {
 			handler: 'functions/src/api.handler',
-			link: [tmdbToken, tokenSecret],
+			link: [tmdbToken, tokenSecret, hostCode],
 			timeout: '15 seconds',
 			url: { cors: { allowOrigins: [`https://${domain}`, 'http://localhost:5173'] } },
 		})

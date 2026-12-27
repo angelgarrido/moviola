@@ -30,7 +30,7 @@ No issue. A person deploys (`npm run sso`, then `npm run deploy:dev`, from an up
 ## 2. Robustness before showing it to anyone outside
 
 - ~~**Keep the game when the screen reloads**~~ ([#17](https://github.com/angelgarrido/moviola/issues/17)): done. The screen saves the game in its tab and a reload goes back into the same room. Closing the tab still loses it, on purpose: the room token stays out of long-lived storage.
-- **Limit `POST /rooms`** ([#18](https://github.com/angelgarrido/moviola/issues/18)). It is public; rate-limit it before the address spreads. The issue lists the options; one needs choosing.
+- **Limit `POST /rooms`** ([#18](https://github.com/angelgarrido/moviola/issues/18)). Creating a room now needs the host code, and each role's token only reaches its own TMDB routes, so the proxy is no longer open. There is still no limit on attempts or requests: rate-limit it before the address spreads, and cap the cost (reserved concurrency on the API function once the account's quota is checked, and an AWS budget alert).
 - **Retire the old `index.html`** ([#19](https://github.com/angelgarrido/moviola/issues/19)) and GitHub Pages once the new domain works, so there is one Moviola.
 
 ## 3. More kinds of rounds

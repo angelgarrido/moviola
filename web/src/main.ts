@@ -1,7 +1,7 @@
 // Arranque: pantalla de inicio, y según el caso, pantalla de juego (crea la sala y ejecuta
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './style.css'
-import { DEMO, type Session, createRoom, joinRoom, makeTmdb } from './api'
+import { ApiError, DEMO, type Session, createRoom, joinRoom, makeTmdb } from './api'
 import { characterSvg } from './characters'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies } from './game'
@@ -36,6 +36,26 @@ function showMessage(title: string, text: string, action?: { label: string; href
 	app.innerHTML = `<div class="home"><h1><img src="/logo.svg" alt="Moviola"></h1><div class="panel"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<a href="${action.href}"><button class="primary wide">${esc(action.label)}</button></a>` : ''}</div></div>`
 }
 
+const HOST_CODE_KEY = 'moviolaHostCode'
+
+/** The host code typed on this device before, so the TV only asks for it once */
+function savedHostCode(): string {
+	try {
+		return localStorage.getItem(HOST_CODE_KEY) ?? ''
+	} catch {
+		return '' // site data blocked: the code is asked for every time
+	}
+}
+
+function saveHostCode(code: string) {
+	try {
+		if (code) localStorage.setItem(HOST_CODE_KEY, code)
+		else localStorage.removeItem(HOST_CODE_KEY)
+	} catch {
+		// nothing to do: without storage the code is simply asked for again
+	}
+}
+
 // ── Inicio ──────────────────────────────────────────────────────────────────
 
 function home() {
@@ -45,6 +65,9 @@ function home() {
 		<div class="panel">
 			<h2>Crear partida</h2>
 			<p class="muted">Este dispositivo será la pantalla: ponlo en la tele o donde lo vea todo el mundo.</p>
+			<label id="hostCodeField" hidden>Código de anfitrión
+				<input id="hostCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+				<small class="muted">Lo tiene quien ha montado el juego. Se pide una vez y se guarda en este dispositivo.</small></label>
 			<button class="primary wide big" id="create">Crear partida</button>
 			<p class="bad" id="createError" hidden></p>
 		</div>
@@ -64,15 +87,35 @@ function home() {
 		void reloadLatest(browserReloadEnv())
 	})
 	const create = document.getElementById('create') as HTMLButtonElement
+	const codeField = document.getElementById('hostCodeField') as HTMLElement
+	const codeInput = document.getElementById('hostCode') as HTMLInputElement
+	const createError = document.getElementById('createError')!
+	const askForCode = (message: string) => {
+		codeField.hidden = false
+		createError.textContent = message
+		createError.hidden = !message
+		codeInput.focus()
+	}
+	// Demo mode has no server, so nobody to ask for a code
+	if (!DEMO && !savedHostCode()) codeField.hidden = false
 	create.addEventListener('click', async () => {
+		const code = DEMO ? '' : codeInput.value.trim() || savedHostCode()
+		if (!DEMO && !code) return askForCode('Escribe el código de anfitrión.')
 		create.disabled = true
 		try {
-			await host(await createRoom())
+			const session = await createRoom(code)
+			saveHostCode(code)
+			await host(session)
 		} catch (error) {
-			const box = document.getElementById('createError')!
-			box.textContent = error instanceof Error ? error.message : 'No se ha podido crear la partida.'
-			box.hidden = false
 			create.disabled = false
+			if (error instanceof ApiError && error.status === 403) {
+				// The saved code no longer works (it was changed, or mistyped): ask again
+				saveHostCode('')
+				codeInput.value = ''
+				return askForCode(error.message)
+			}
+			createError.textContent = error instanceof Error ? error.message : 'No se ha podido crear la partida.'
+			createError.hidden = false
 		}
 	})
 	document.getElementById('joinForm')!.addEventListener('submit', (event) => {

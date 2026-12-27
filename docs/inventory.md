@@ -69,6 +69,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | `SecretTmdbToken` | `Api` (TMDB proxy, `Authorization: Bearer`) | SST secret per stage, loaded from `.secrets.<stage>` |
 | `SecretTmdbApiKey` | Nothing in the app (TMDB issues it together with the token); kept as a fallback for manual tests | `.secrets.<stage>` only (not declared in `sst.config.ts`) |
 | `SecretRoomTokenKey` | `Api`, `Realtime` authorizer (signs and checks room tokens) | SST secret per stage, loaded from `.secrets.<stage>` |
+| `SecretHostCode` | `Api` (asked for when creating a room; without it there is no host token and no TMDB access) | SST secret per stage, loaded from `.secrets.<stage>`. Each screen also keeps the code it was given in its browser's `localStorage` (`moviolaHostCode`). |
 
 - **Local files:** `.secrets` (personal stage), `.secrets.dev` and `.secrets.prod`. Git ignores them; `.secrets.template` lists the keys.
 - **Loading:** `npm run secrets:load*`, or automatically by `npm run deploy*`.

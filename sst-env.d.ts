@@ -5,6 +5,7 @@ declare module 'sst' {
 		App: { name: string; stage: string }
 		SecretTmdbToken: { type: 'sst.sst.Secret'; value: string }
 		SecretRoomTokenKey: { type: 'sst.sst.Secret'; value: string }
+		SecretHostCode: { type: 'sst.sst.Secret'; value: string }
 	}
 }
 export {}
