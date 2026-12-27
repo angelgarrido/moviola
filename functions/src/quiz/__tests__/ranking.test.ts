@@ -3,7 +3,13 @@ import { Difficulty } from '../model'
 import { corroboration, freshness, measuredDifficulty, pickWeighted, score, shouldRetire, voteFactor } from '../ranking'
 
 describe('ranking a question', () => {
-	it.each([[1, 1], [2, 1.25], [3, 1.5], [7, 1.5], [0, 1]])('%i independent sites weigh %f', (sites, weight) => {
+	it.each([
+		[1, 1],
+		[2, 1.25],
+		[3, 1.5],
+		[7, 1.5],
+		[0, 1],
+	])('%i independent sites weigh %f', (sites, weight) => {
 		expect(corroboration(sites)).toBe(weight)
 	})
 
@@ -52,12 +58,35 @@ describe('retiring and difficulty', () => {
 describe('drawing a question weighted by its score', () => {
 	const items = ['a', 'b', 'c']
 	const weights: Record<string, number> = { a: 1, b: 0, c: 3 }
-	it.each([[0, 'a'], [0.24, 'a'], [0.26, 'c'], [0.99, 'c']])('a random draw of %f picks %s; a zero score is never picked', (r, picked) => {
-		expect(pickWeighted(items, (item) => weights[item], () => r)).toBe(picked)
+	it.each([
+		[0, 'a'],
+		[0.24, 'a'],
+		[0.26, 'c'],
+		[0.99, 'c'],
+	])('a random draw of %f picks %s; a zero score is never picked', (r, picked) => {
+		expect(
+			pickWeighted(
+				items,
+				(item) => weights[item],
+				() => r,
+			),
+		).toBe(picked)
 	})
 
 	it('picks nothing from an empty list or when every score is zero', () => {
-		expect(pickWeighted([], () => 1, () => 0.5)).toBeUndefined()
-		expect(pickWeighted(['a'], () => 0, () => 0.5)).toBeUndefined()
+		expect(
+			pickWeighted(
+				[],
+				() => 1,
+				() => 0.5,
+			),
+		).toBeUndefined()
+		expect(
+			pickWeighted(
+				['a'],
+				() => 0,
+				() => 0.5,
+			),
+		).toBeUndefined()
 	})
 })

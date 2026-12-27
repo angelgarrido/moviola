@@ -1,17 +1,39 @@
 import { describe, expect, it } from 'vitest'
 import { forGame, gameQuestions } from '../forGame'
-import { memoryStore } from './fakes'
+import { AnswerType, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionKind, QuestionStatus, Topic } from '../model'
 import type { FactItem } from '../store'
-import { AnswerType, CreatedBy, Difficulty, Domain, QuestionKind, QuestionStatus, Topic, type Question, type QuestionBody } from '../model'
+import { memoryStore } from './fakes'
 
 const question = (body: QuestionBody, about = 'film:603', counts: Partial<Question> = {}): Question => ({
-	id: 'q1', domain: Domain.Film, about, related: [], lang: 'es', topic: Topic.Trivia, difficulty: Difficulty.Medium, timeSensitive: false, status: QuestionStatus.Active, createdBy: CreatedBy.Pipeline, createdAt: '',
-	body, sources: [{ url: 'https://hola.com/x', site: 'hola.com' }], shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0, ...counts,
+	id: 'q1',
+	domain: Domain.Film,
+	about,
+	related: [],
+	lang: 'es',
+	topic: Topic.Trivia,
+	difficulty: Difficulty.Medium,
+	timeSensitive: false,
+	status: QuestionStatus.Active,
+	createdBy: CreatedBy.Pipeline,
+	createdAt: '',
+	body,
+	sources: [{ url: 'https://hola.com/x', site: 'hola.com' }],
+	shown: 0,
+	asked: 0,
+	correct: 0,
+	likes: 0,
+	dislikes: 0,
+	wrong: 0,
+	...counts,
 })
 
 describe('what the screen gets of a bank question, for the lightning round', () => {
 	it('a four-option question keeps its answer apart from the wrong options, with its film and weight', () => {
-		const q = question({ kind: QuestionKind.Choice, text: '¿Quién dirigió «Matrix»?', answer: 'Las Wachowski', options: ['Spielberg', 'Nolan', 'Cameron'] }, 'film:603', { shown: 4, likes: 3, dislikes: 1 })
+		const q = question({ kind: QuestionKind.Choice, text: '¿Quién dirigió «Matrix»?', answer: 'Las Wachowski', options: ['Spielberg', 'Nolan', 'Cameron'] }, 'film:603', {
+			shown: 4,
+			likes: 3,
+			dislikes: 1,
+		})
 		expect(forGame(q)).toEqual({ id: 'q1', film: 603, text: '¿Quién dirigió «Matrix»?', weight: 4 / 6, answer: { kind: 'choice', right: 'Las Wachowski', wrong: ['Spielberg', 'Nolan', 'Cameron'] } })
 	})
 
@@ -29,7 +51,11 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 		['zero', { kind: QuestionKind.Number, text: '¿Cuántos Óscar ganó?', answer: 0 }, { kind: 'figure', value: 0 }],
 		['a year with decimals is a figure', { kind: QuestionKind.Number, text: '¿En qué año?', answer: 1998.5 }, { kind: 'figure', value: 1998.5 }],
 		['a negative number', { kind: QuestionKind.Number, text: '¿Cuántos?', answer: -3 }, null],
-		['an open question with three stored wrong options, played as four', { kind: QuestionKind.Open, text: '¿Quién?', answer: 'Neo', options: ['Trinity', 'Morfeo', 'Smith'] }, { kind: 'choice', right: 'Neo', wrong: ['Trinity', 'Morfeo', 'Smith'] }],
+		[
+			'an open question with three stored wrong options, played as four',
+			{ kind: QuestionKind.Open, text: '¿Quién?', answer: 'Neo', options: ['Trinity', 'Morfeo', 'Smith'] },
+			{ kind: 'choice', right: 'Neo', wrong: ['Trinity', 'Morfeo', 'Smith'] },
+		],
 		['an open question with no options, never free text', { kind: QuestionKind.Open, text: '¿Quién?', answer: 'Neo', options: [] }, null],
 		['two truths and a lie, played as «which is the lie»', { kind: QuestionKind.Truths, text: '¿Cuál es mentira?', truths: ['a', 'b'], lie: 'c' }, { kind: 'lie', lie: 'c', truths: ['a', 'b'] }],
 		['a quote', { kind: QuestionKind.Quote, quote: 'Hola', answer: 'Matrix', options: [] }, null],
@@ -43,18 +69,22 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 		[AnswerType.Year, { kind: 'year', year: 1999 }],
 		[AnswerType.Number, { kind: 'figure', value: 1999 }],
 		[undefined, { kind: 'figure', value: 1999 }],
-	])('a number in the years\' range with no year word is a year only when its plan says so (%s)', (type, answer) => {
+	])("a number in the years' range with no year word is a year only when its plan says so (%s)", (type, answer) => {
 		expect(forGame(question({ kind: QuestionKind.Number, text: '¿Se estrenó?', answer: 1999 }), type)?.answer).toEqual(answer)
 	})
 
 	it('reads the answer type from the plan of the fact a number question was written from', async () => {
 		const store = memoryStore()
-		const fact = (id: string, answerType: AnswerType) => ({ id, entity: 'film:603', statement: 'x', plan: { answerType } } as unknown as FactItem)
+		const fact = (id: string, answerType: AnswerType) => ({ id, entity: 'film:603', statement: 'x', plan: { answerType } }) as unknown as FactItem
 		store.data.facts.push(fact('f1', AnswerType.Year), fact('f2', AnswerType.Number))
 		const asked = (id: string, facts: string[]) => question({ kind: QuestionKind.Number, text: '¿Se estrenó?', answer: 1999 }, 'film:603', { id, facts })
 		const quote = question({ kind: QuestionKind.Quote, quote: 'x', answer: 'y', options: [] }, 'film:603', { id: 'd' })
 		const got = await gameQuestions([asked('a', ['f1']), asked('b', ['f2']), asked('c', []), quote], store)
-		expect(got.map((q) => [q.id, q.answer])).toEqual([['a', { kind: 'year', year: 1999 }], ['b', { kind: 'figure', value: 1999 }], ['c', { kind: 'figure', value: 1999 }]])
+		expect(got.map((q) => [q.id, q.answer])).toEqual([
+			['a', { kind: 'year', year: 1999 }],
+			['b', { kind: 'figure', value: 1999 }],
+			['c', { kind: 'figure', value: 1999 }],
+		])
 	})
 
 	it.each(['person:6384', 'saga:2344', 'film:abc'])('skips one about %s: the screen must be able to name its film', (about) => {

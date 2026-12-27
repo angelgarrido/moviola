@@ -1,8 +1,8 @@
 // Llamadas al backend: crear sala, unirse y TMDB a través del proxy (la clave vive en el servidor).
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
-import { ROOM_ALPHABET, ROOM_CODE_LENGTH, demoInvite } from './invite'
 import type { BankVoteCounts } from './game'
+import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
 import type { BankQuestion } from './lightning'
 import type { Role, Tmdb } from './types'
 
@@ -20,7 +20,10 @@ const demoRoomCode = () => Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_A
 
 /** The server answered, and said no. `status` lets the caller tell a wrong host code from the rest. */
 export class ApiError extends Error {
-	constructor(message: string, readonly status: number) {
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
 		super(message)
 	}
 }
@@ -40,8 +43,7 @@ async function post<T>(path: string, body?: unknown, token?: string): Promise<T>
 }
 
 /** `hostCode`: what the server asks for before it lets a device be the screen. Demo mode has no server to ask. */
-export const createRoom = (hostCode: string): Promise<Session> =>
-	DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms', { code: hostCode })
+export const createRoom = (hostCode: string): Promise<Session> => (DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms', { code: hostCode }))
 
 /** `invite`: from the TV's QR or typed code; the server only takes it for a few minutes. Demo mode takes anything. */
 export const joinRoom = (room: string, invite: string): Promise<Session> =>
@@ -52,10 +54,11 @@ export const fetchInvite = (session: Session): Promise<string> =>
 	DEMO ? Promise.resolve(demoInvite(demoRandom)) : post<{ invite: string }>(`rooms/${encodeURIComponent(session.room)}/invite`, {}, session.token).then((data) => data.invite)
 
 /** Demo mode: two made-up bank questions per film, so the lightning round and the votes can be tried without a server */
-const demoBank = (films: number[]): BankQuestion[] => films.flatMap((film) => [
-	{ id: `demo-${film}-tf`, film, text: 'En el rodaje se usaron más de cien decorados.', weight: 1, answer: { kind: 'true-false' as const, value: film % 2 === 0 } },
-	{ id: `demo-${film}-c`, film, text: '¿Qué animal aparece en la primera escena?', weight: 1, answer: { kind: 'choice' as const, right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
-])
+const demoBank = (films: number[]): BankQuestion[] =>
+	films.flatMap((film) => [
+		{ id: `demo-${film}-tf`, film, text: 'En el rodaje se usaron más de cien decorados.', weight: 1, answer: { kind: 'true-false' as const, value: film % 2 === 0 } },
+		{ id: `demo-${film}-c`, film, text: '¿Qué animal aparece en la primera escena?', weight: 1, answer: { kind: 'choice' as const, right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
+	])
 
 /** The bank's questions about the game's films, answers included: only the screen's token gets them */
 export const fetchBankQuestions = (session: Session, films: number[]): Promise<BankQuestion[]> =>

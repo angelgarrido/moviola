@@ -55,7 +55,7 @@ describe('saved phone session after a reload', () => {
 		['a token that has expired', pad('ABCDE', token(NOW / 1000 - 1))],
 		['a token about to expire', pad('ABCDE', token(NOW / 1000 + 30))],
 		['a token that is not a token', pad('ABCDE', 'garbage')],
-		['the screen\'s session', pad('ABCDE', 'demo', 'host')],
+		["the screen's session", pad('ABCDE', 'demo', 'host')],
 		['no token', JSON.stringify({ room: 'ABCDE', role: 'pad' })],
 	])('ignores %s', (_, raw) => {
 		expect(readSavedPad(raw, 'ABCDE', NOW)).toBeNull()

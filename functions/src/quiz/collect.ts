@@ -3,15 +3,15 @@
 // already. Every page looked at is recorded, so nothing is read twice.
 
 import { htmlToText } from './html.js'
-import { LlmProviderCode } from './llm/provider.js'
-import { CreatedBy, Difficulty, Domain, EntityKind, QuestionKind, QuestionStatus, Topic, type Question, type Source } from './model.js'
+import type { LlmProviderCode } from './llm/provider.js'
+import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionKind, QuestionStatus, type Source, Topic } from './model.js'
+import { WORTH_WRITING } from './outputs.js'
 import { queriesFor } from './queries.js'
 import { siteAllowsAi } from './robots.js'
-import { runTask, type RouterDeps } from './router.js'
+import { type RouterDeps, runTask } from './router.js'
 import { isAllowedSite } from './sites.js'
-import { RunStatus, SourceStatus, type BankStore, type EntityItem, type FactItem, type RunItem } from './store.js'
+import { type BankStore, type EntityItem, type FactItem, type RunItem, RunStatus, SourceStatus } from './store.js'
 import { QuizTask, SEARCH } from './tasks.js'
-import { WORTH_WRITING } from './outputs.js'
 import { cleanUrl, sameText, siteOf, sourceKey } from './text.js'
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
 
@@ -35,7 +35,10 @@ export interface CollectJob {
 	trigger: 'game' | 'nightly' | 'admin' | 'seed'
 }
 
-export interface WriteJob { entity: string; facts: string[] }
+export interface WriteJob {
+	entity: string
+	facts: string[]
+}
 
 export interface CollectDeps {
 	store: BankStore
@@ -87,7 +90,14 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	const stock = (await store.facts(job.entity)).filter((fact) => !fact.used && (!fact.plan || fact.plan.worth >= WORTH_WRITING))
 	const fromStock = stock.length >= STOCK_FACTS
 
-	const run: RunItem = { entity: job.entity, status: RunStatus.Waiting, misses: previous?.misses ?? 0, pagesRead: 0, factsFound: 0, ...(previous?.exhaustedUntil ? { exhaustedUntil: previous.exhaustedUntil } : {}) }
+	const run: RunItem = {
+		entity: job.entity,
+		status: RunStatus.Waiting,
+		misses: previous?.misses ?? 0,
+		pagesRead: 0,
+		factsFound: 0,
+		...(previous?.exhaustedUntil ? { exhaustedUntil: previous.exhaustedUntil } : {}),
+	}
 	if (!(await store.reserveDailySlot(dayOf(now), settings.dailyCap))) {
 		await store.putRun(run) // the nightly run picks it up when there is room again
 		return { outcome: 'waiting' }
@@ -144,7 +154,11 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 			return null
 		}
 		pages++
-		return { text: htmlToText(page.body), source: { url, site } as Source, done: (found: number) => store.putSource({ ...record, status: found ? SourceStatus.Used : SourceStatus.NoFacts, facts: found }) }
+		return {
+			text: htmlToText(page.body),
+			source: { url, site } as Source,
+			done: (found: number) => store.putSource({ ...record, status: found ? SourceStatus.Used : SourceStatus.NoFacts, facts: found }),
+		}
 	}
 	/** Counts a model call; null means the provider failed */
 	const count = (result: number | null) => {
@@ -180,7 +194,14 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	const misses = foundAny ? 0 : run.misses + 1
 	const costUsd = estimateCostUsd(spent.usage)
 	await store.putRun({
-		entity: film.id, status: RunStatus.Done, misses, pagesRead: pages, factsFound: newFacts.length, lastRunAt: now.toISOString(), usage: spent.usage, costUsd,
+		entity: film.id,
+		status: RunStatus.Done,
+		misses,
+		pagesRead: pages,
+		factsFound: newFacts.length,
+		lastRunAt: now.toISOString(),
+		usage: spent.usage,
+		costUsd,
 		...(foundAny ? {} : { exhaustedUntil: addDays(now, REST_DAYS[Math.min(misses, REST_DAYS.length) - 1]) }),
 	})
 	return { outcome: 'done', pages, facts: newFacts.length, corroborated: corroborated.count, quotes, usage: spent.usage, costUsd }
@@ -211,7 +232,16 @@ async function findPages(film: EntityItem, deps: CollectDeps, spent: { usage: Us
 }
 
 /** New facts stored, or null when the model could not be reached */
-async function factsFrom(film: EntityItem, text: string, source: Source, known: FactItem[], newFacts: FactItem[], deps: CollectDeps, spent: { usage: Usage }, corroborated: { count: number }): Promise<number | null> {
+async function factsFrom(
+	film: EntityItem,
+	text: string,
+	source: Source,
+	known: FactItem[],
+	newFacts: FactItem[],
+	deps: CollectDeps,
+	spent: { usage: Usage },
+	corroborated: { count: number },
+): Promise<number | null> {
 	// Numbered, so the model can say which fact a page repeats
 	const vars = { entities: describe(film), known: known.map((fact, i) => `${i}. ${fact.statement}`).join('\n') || '(none)', site: source.site, page: text }
 	const result = await runTask(QuizTask.Extract, vars, deps.router, { entities: [film.id], knownCount: known.length })
@@ -246,11 +276,27 @@ async function quotesFrom(film: EntityItem, text: string, source: Source, deps: 
 	const lang = source.site.split('.')[0] === 'en' ? 'en' : 'es'
 	for (const found of result.output.quotes) {
 		const question: Question = {
-			id: deps.newId(), domain: Domain.Film, about: film.id, related: film.related, lang, topic: Topic.Quote,
-			difficulty: quoteDifficulty(found.fame), timeSensitive: false, status: QuestionStatus.Active, createdBy: CreatedBy.Pipeline,
+			id: deps.newId(),
+			domain: Domain.Film,
+			about: film.id,
+			related: film.related,
+			lang,
+			topic: Topic.Quote,
+			difficulty: quoteDifficulty(found.fame),
+			timeSensitive: false,
+			status: QuestionStatus.Active,
+			createdBy: CreatedBy.Pipeline,
 			body: { kind: QuestionKind.Quote, quote: found.quote, ...(found.speaker ? { speaker: found.speaker } : {}), answer: film.name, options: [] },
-			sources: [source], model: result.model, prompt: result.prompt, createdAt: deps.now().toISOString(),
-			shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0,
+			sources: [source],
+			model: result.model,
+			prompt: result.prompt,
+			createdAt: deps.now().toISOString(),
+			shown: 0,
+			asked: 0,
+			correct: 0,
+			likes: 0,
+			dislikes: 0,
+			wrong: 0,
 		}
 		await deps.store.putQuestion(question)
 	}

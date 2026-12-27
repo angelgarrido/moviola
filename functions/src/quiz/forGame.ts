@@ -3,7 +3,7 @@
 // names the film above each question. The screen builds the options; the answer travels with them but
 // only ever to the screen.
 
-import { AnswerType, QuestionKind, type Question } from './model.js'
+import { AnswerType, type Question, QuestionKind } from './model.js'
 import { voteFactor } from './ranking.js'
 import type { BankStore } from './store.js'
 

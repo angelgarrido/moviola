@@ -42,7 +42,12 @@ function slim(data: any): CachedPage['data'] {
 		total_pages: data.total_pages,
 		total_results: data.total_results,
 		results: (data.results ?? []).map((m: any) => ({
-			id: m.id, title: m.title, original_title: m.original_title, release_date: m.release_date, poster_path: m.poster_path, backdrop_path: m.backdrop_path,
+			id: m.id,
+			title: m.title,
+			original_title: m.original_title,
+			release_date: m.release_date,
+			poster_path: m.poster_path,
+			backdrop_path: m.backdrop_path,
 		})),
 	}
 }

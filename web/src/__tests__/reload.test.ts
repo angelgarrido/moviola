@@ -1,13 +1,26 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type ReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from '../reload'
+import { buildLabel, offersReload, type ReloadEnv, reloadLatest, versionLabel } from '../reload'
 
 function fakeEnv(overrides: Partial<ReloadEnv> = {}) {
 	const deleted: string[] = []
 	const unregistered: string[] = []
 	const env: ReloadEnv = {
 		cacheKeys: async () => ['assets-v1', 'pages'],
-		deleteCache: async (key) => { deleted.push(key) },
-		workers: async () => [{ unregister: async () => { unregistered.push('a') } }, { unregister: async () => { unregistered.push('b') } }],
+		deleteCache: async (key) => {
+			deleted.push(key)
+		},
+		workers: async () => [
+			{
+				unregister: async () => {
+					unregistered.push('a')
+				},
+			},
+			{
+				unregister: async () => {
+					unregistered.push('b')
+				},
+			},
+		],
 		refetch: vi.fn(async () => {}),
 		loaded: () => ['/assets/index-abc.js', '/logo.svg', '/sounds/clapper.mp3'],
 		path: '/',
@@ -32,10 +45,38 @@ describe('reloadLatest', () => {
 	})
 
 	it.each([
-		['the cache list', { cacheKeys: async () => { throw new Error('no caches') } }],
-		['deleting a cache', { deleteCache: async () => { throw new Error('denied') } }],
-		['the worker list', { workers: async () => { throw new Error('no workers') } }],
-		['the refetch', { refetch: async () => { throw new Error('offline') } }],
+		[
+			'the cache list',
+			{
+				cacheKeys: async () => {
+					throw new Error('no caches')
+				},
+			},
+		],
+		[
+			'deleting a cache',
+			{
+				deleteCache: async () => {
+					throw new Error('denied')
+				},
+			},
+		],
+		[
+			'the worker list',
+			{
+				workers: async () => {
+					throw new Error('no workers')
+				},
+			},
+		],
+		[
+			'the refetch',
+			{
+				refetch: async () => {
+					throw new Error('offline')
+				},
+			},
+		],
 	] as [string, Partial<ReloadEnv>][])('still reloads when %s fails', async (_what, broken) => {
 		const { env } = fakeEnv(broken)
 		await reloadLatest(env)
@@ -57,7 +98,11 @@ describe('reloadLatest', () => {
 	})
 
 	it('still reloads when the list of loaded files cannot be read', async () => {
-		const { env } = fakeEnv({ loaded: () => { throw new Error('no performance api') } })
+		const { env } = fakeEnv({
+			loaded: () => {
+				throw new Error('no performance api')
+			},
+		})
 		await reloadLatest(env)
 		expect(env.refetch).toHaveBeenCalledWith('/')
 		expect(env.go).toHaveBeenCalledWith('/?v=1234')

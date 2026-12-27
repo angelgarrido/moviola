@@ -9,7 +9,7 @@ import { Resource } from 'sst'
 import { dynamoStore } from '../functions/src/quiz/dynamoStore'
 import { anthropicProvider } from '../functions/src/quiz/llm/anthropic'
 import type { LlmProvider } from '../functions/src/quiz/llm/provider'
-import { WORTH_WRITING, type FactPlan } from '../functions/src/quiz/outputs'
+import { type FactPlan, WORTH_WRITING } from '../functions/src/quiz/outputs'
 import { promptLoader } from '../functions/src/quiz/prompts'
 import { runTask } from '../functions/src/quiz/router'
 import { QuizTask } from '../functions/src/quiz/tasks'
@@ -58,8 +58,11 @@ for (const id of films) {
 		if (o) totals.planned.opus++
 		if (!h || !o) return
 		totals.both++
-		const same = (h.worth >= WORTH_WRITING) === (o.worth >= WORTH_WRITING)
-		if (same) { totals.sameVerdict++; filmAgree++ }
+		const same = h.worth >= WORTH_WRITING === o.worth >= WORTH_WRITING
+		if (same) {
+			totals.sameVerdict++
+			filmAgree++
+		}
 		if (h.worth === o.worth) totals.sameWorth++
 		totals.worthDiff += Math.abs(h.worth - o.worth)
 		if (h.purpose === o.purpose) totals.samePurpose++
@@ -71,6 +74,8 @@ for (const id of films) {
 
 const pct = (n: number) => `${Math.round((100 * n) / Math.max(1, totals.both))}%`
 console.log(`\nFacts: ${totals.facts} · planned by Haiku ${totals.planned.haiku}, by Opus ${totals.planned.opus}, by both ${totals.both}`)
-console.log(`Same verdict (worth writing or not): ${pct(totals.sameVerdict)} · same worth: ${pct(totals.sameWorth)} · mean worth difference: ${(totals.worthDiff / Math.max(1, totals.both)).toFixed(2)}`)
+console.log(
+	`Same verdict (worth writing or not): ${pct(totals.sameVerdict)} · same worth: ${pct(totals.sameWorth)} · mean worth difference: ${(totals.worthDiff / Math.max(1, totals.both)).toFixed(2)}`,
+)
 console.log(`Same purpose: ${pct(totals.samePurpose)} · kinds overlap: ${pct(totals.kindsOverlap)}`)
 for (const model of MODELS) console.log(`${model}: ${JSON.stringify(usage[model].models[model] ?? {})} · about $${estimateCostUsd(usage[model]).toFixed(2)}`)

@@ -9,7 +9,7 @@ import { Resource } from 'sst'
 import { sameSecret, tmdbRequest } from './access.js'
 import { bankQuestions, bankVotes } from './quiz/bankRoute.js'
 import { parseVotes } from './quiz/votes.js'
-import { type Role, inviteFor, isRoomCode, isValidInvite, newRoomCode, signToken, verifyToken } from './token.js'
+import { inviteFor, isRoomCode, isValidInvite, newRoomCode, type Role, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
 const JOIN_ROLES: Role[] = ['pad', 'viewer']

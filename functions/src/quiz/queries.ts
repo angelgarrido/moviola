@@ -3,7 +3,12 @@
 
 import { EntityKind } from './model.js'
 
-export interface QueryTarget { kind: EntityKind; name: string; originalName?: string; year?: number }
+export interface QueryTarget {
+	kind: EntityKind
+	name: string
+	originalName?: string
+	year?: number
+}
 export type QueryPurpose = 'facts' | 'quotes'
 
 /** `{n}`: the name with its year; `{o}`: the original title, for English sources */

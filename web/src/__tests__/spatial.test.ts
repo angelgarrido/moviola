@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { arrowDirection, nearestInDirection, type Box } from '../spatial'
+import { arrowDirection, type Box, nearestInDirection } from '../spatial'
 
 /** A box `w`×`h` with its top-left corner at (x, y) */
 const box = (x: number, y: number, w = 100, h = 40): Box => ({ left: x, top: y, right: x + w, bottom: y + h })
 
 describe('the remote arrows', () => {
 	it.each([
-		['ArrowUp', 0, 'up'], ['ArrowDown', 0, 'down'], ['ArrowLeft', 0, 'left'], ['ArrowRight', 0, 'right'],
+		['ArrowUp', 0, 'up'],
+		['ArrowDown', 0, 'down'],
+		['ArrowLeft', 0, 'left'],
+		['ArrowRight', 0, 'right'],
 		// Older TV browsers send no key name, only the code
-		['Unidentified', 38, 'up'], ['', 40, 'down'], ['Left', 0, 'left'], ['Right', 0, 'right'],
-		['Enter', 13, null], ['a', 65, null],
+		['Unidentified', 38, 'up'],
+		['', 40, 'down'],
+		['Left', 0, 'left'],
+		['Right', 0, 'right'],
+		['Enter', 13, null],
+		['a', 65, null],
 	])('%s (code %i) moves focus %s', (key, keyCode, direction) => {
 		expect(arrowDirection({ key, keyCode })).toBe(direction)
 	})

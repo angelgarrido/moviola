@@ -7,13 +7,43 @@ export const CHARACTERS = ['robot', 'alien', 'mago', 'dino', 'vampiro', 'vaquero
 export type Character = (typeof CHARACTERS)[number]
 
 export type Mood =
-	| 'calm' | 'happy' | 'proud' | 'smug' | 'ecstatic' | 'party'
-	| 'thinking' | 'eager' | 'nervous' | 'plotting' | 'sneaky'
-	| 'shocked' | 'sad' | 'crying' | 'angry' | 'hate' | 'sulk' | 'sleepy'
+	| 'calm'
+	| 'happy'
+	| 'proud'
+	| 'smug'
+	| 'ecstatic'
+	| 'party'
+	| 'thinking'
+	| 'eager'
+	| 'nervous'
+	| 'plotting'
+	| 'sneaky'
+	| 'shocked'
+	| 'sad'
+	| 'crying'
+	| 'angry'
+	| 'hate'
+	| 'sulk'
+	| 'sleepy'
 	// Variantes para que la misma jugada no se celebre ni se llore siempre igual
-	| 'dance' | 'starstruck' | 'laugh' | 'cool' | 'kiss'
-	| 'dizzy' | 'deflate' | 'frozen' | 'tantrum' | 'facepalm'
-	| 'evil' | 'betrayed' | 'chatter' | 'gulp' | 'idea' | 'hmm' | 'bored' | 'whistle'
+	| 'dance'
+	| 'starstruck'
+	| 'laugh'
+	| 'cool'
+	| 'kiss'
+	| 'dizzy'
+	| 'deflate'
+	| 'frozen'
+	| 'tantrum'
+	| 'facepalm'
+	| 'evil'
+	| 'betrayed'
+	| 'chatter'
+	| 'gulp'
+	| 'idea'
+	| 'hmm'
+	| 'bored'
+	| 'whistle'
 
 /** Varias expresiones para una misma situación; se elige una con `pickMood` */
 export const MOOD_SETS = {
@@ -141,7 +171,8 @@ function eyes(kind: Eyes, [dx, dy]: [number, number] = [0, 0]) {
 	const each = (draw: (cx: number) => string) => draw(24) + draw(40)
 	if (kind === 'arc') return each((cx) => `<path d="M${cx - 5} 33 q5 -7 10 0" fill="none" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>`)
 	if (kind === 'shut') return each((cx) => `<path d="M${cx - 5} 32 q5 3 10 0" fill="none" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>`)
-	if (kind === 'star') return `<g class="x-stars">${each((cx) => `<path d="M${cx} 24.5l2 4.3 4.7.6-3.4 3.2.9 4.7-4.2-2.3-4.2 2.3.9-4.7-3.4-3.2 4.7-.6z" fill="${AMBER}" stroke="${INK}" stroke-width="1"/>`)}</g>`
+	if (kind === 'star')
+		return `<g class="x-stars">${each((cx) => `<path d="M${cx} 24.5l2 4.3 4.7.6-3.4 3.2.9 4.7-4.2-2.3-4.2 2.3.9-4.7-3.4-3.2 4.7-.6z" fill="${AMBER}" stroke="${INK}" stroke-width="1"/>`)}</g>`
 	if (kind === 'dot') return each((cx) => `<circle cx="${cx}" cy="32" r="2" fill="${INK}"/>`)
 	if (kind === 'cross') return each((cx) => `<path d="M${cx - 4} 27l8 8M${cx + 4} 27l-8 8" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>`)
 	const ry = kind === 'wide' ? 7.2 : kind === 'squint' ? 3.2 : 6
@@ -161,18 +192,43 @@ const WAVY = 'M12 58 V30 a20 20 0 0 1 40 0 V58 l-6.7 -5 -6.6 5 -6.7 -5 -6.7 5 -6
 /** Cuerpo y rasgo propio de cada personaje. `behind` se pinta bajo la cara y `front` encima. */
 function traits(kind: Character, color: string): { body: string; behind?: string; front?: string } {
 	switch (kind) {
-		case 'robot': return { body: BLOB, front: `<path d="M32 10V4" stroke="${INK}" stroke-width="2.6"/><circle class="x-blink" cx="32" cy="3" r="3.2" fill="${AMBER}"/><rect x="7.5" y="30" width="5" height="9" rx="2" fill="${INK}"/><rect x="51.5" y="30" width="5" height="9" rx="2" fill="${INK}"/>` }
-		case 'alien': return { body: BLOB, front: `<path d="M24 12 Q20 6 17 3 M40 12 Q44 6 47 3" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/><circle cx="17" cy="3" r="3" fill="${AMBER}"/><circle cx="47" cy="3" r="3" fill="${AMBER}"/>` }
-		case 'mago': return { body: BLOB, front: `<path d="M17 17 L33 -4 L47 17 Z" fill="#4a3791"/><path d="M11 17 H53" stroke="#4a3791" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="8" r="2.4" fill="${AMBER}"/>` }
-		case 'dino': return { body: BLOB, front: `<path d="M20 14l4-8 4 8z M28 11l4-9 4 9z M36 14l4-8 4 8z" fill="${AMBER}"/>` }
-		case 'vampiro': return { body: BLOB, behind: `<path d="M12 46 L3 30 L15 37 Z M52 46 L61 30 L49 37 Z" fill="#e5484d"/>`, front: `<path d="M17 18 Q32 7 47 18 L32 23 Z" fill="${INK}"/>` }
-		case 'vaquero': return { body: BLOB, front: `<path d="M21 14 V7 q11 -6 22 0 V14 Z" fill="#a06a35"/><ellipse cx="32" cy="14" rx="24" ry="4.4" fill="#8a5a2b"/>` }
-		case 'heroe': return { body: BLOB, behind: `<path d="M12 40 L2 58 H14 Z M52 40 L62 58 H50 Z" fill="#e5484d"/><rect x="12" y="23" width="40" height="15" fill="${INK}" opacity=".82"/>` }
-		case 'zombi': return { body: BLOB, front: `<path d="M36 15l8 5M39 13l-2 6M43 15l-2 6" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/><path d="M14 50h7v6h-7z" fill="${INK}" opacity=".3"/>` }
-		case 'ninja': return { body: BLOB, front: `<rect x="12" y="17" width="40" height="6" fill="${INK}"/><path d="M52 19 l9 -4 M52 21 l9 4" stroke="${INK}" stroke-width="3.2" stroke-linecap="round"/>` }
-		case 'pulpo': return { body: 'M12 54 V30 a20 20 0 0 1 40 0 V54 Z', behind: `<g fill="${color}"><circle cx="16" cy="56" r="5.5"/><circle cx="27" cy="57.5" r="5.5"/><circle cx="37" cy="57.5" r="5.5"/><circle cx="48" cy="56" r="5.5"/></g>`, front: `<g fill="${WHITE}" opacity=".35"><circle cx="19" cy="20" r="2.2"/><circle cx="45" cy="18" r="1.8"/><circle cx="40" cy="14" r="1.4"/></g>` }
-		case 'tiburon': return { body: BLOB, behind: `<path d="M27 13 L39 -4 L43 13 Z" fill="${color}"/>`, front: `<path d="M17 60 V50 q15 -8 30 0 V60 Z" fill="${WHITE}" opacity=".35"/>` }
-		case 'fantasma': return { body: WAVY, front: `<path d="${WAVY}" fill="${WHITE}" opacity=".28"/>` }
+		case 'robot':
+			return {
+				body: BLOB,
+				front: `<path d="M32 10V4" stroke="${INK}" stroke-width="2.6"/><circle class="x-blink" cx="32" cy="3" r="3.2" fill="${AMBER}"/><rect x="7.5" y="30" width="5" height="9" rx="2" fill="${INK}"/><rect x="51.5" y="30" width="5" height="9" rx="2" fill="${INK}"/>`,
+			}
+		case 'alien':
+			return {
+				body: BLOB,
+				front: `<path d="M24 12 Q20 6 17 3 M40 12 Q44 6 47 3" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/><circle cx="17" cy="3" r="3" fill="${AMBER}"/><circle cx="47" cy="3" r="3" fill="${AMBER}"/>`,
+			}
+		case 'mago':
+			return {
+				body: BLOB,
+				front: `<path d="M17 17 L33 -4 L47 17 Z" fill="#4a3791"/><path d="M11 17 H53" stroke="#4a3791" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="8" r="2.4" fill="${AMBER}"/>`,
+			}
+		case 'dino':
+			return { body: BLOB, front: `<path d="M20 14l4-8 4 8z M28 11l4-9 4 9z M36 14l4-8 4 8z" fill="${AMBER}"/>` }
+		case 'vampiro':
+			return { body: BLOB, behind: `<path d="M12 46 L3 30 L15 37 Z M52 46 L61 30 L49 37 Z" fill="#e5484d"/>`, front: `<path d="M17 18 Q32 7 47 18 L32 23 Z" fill="${INK}"/>` }
+		case 'vaquero':
+			return { body: BLOB, front: `<path d="M21 14 V7 q11 -6 22 0 V14 Z" fill="#a06a35"/><ellipse cx="32" cy="14" rx="24" ry="4.4" fill="#8a5a2b"/>` }
+		case 'heroe':
+			return { body: BLOB, behind: `<path d="M12 40 L2 58 H14 Z M52 40 L62 58 H50 Z" fill="#e5484d"/><rect x="12" y="23" width="40" height="15" fill="${INK}" opacity=".82"/>` }
+		case 'zombi':
+			return { body: BLOB, front: `<path d="M36 15l8 5M39 13l-2 6M43 15l-2 6" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/><path d="M14 50h7v6h-7z" fill="${INK}" opacity=".3"/>` }
+		case 'ninja':
+			return { body: BLOB, front: `<rect x="12" y="17" width="40" height="6" fill="${INK}"/><path d="M52 19 l9 -4 M52 21 l9 4" stroke="${INK}" stroke-width="3.2" stroke-linecap="round"/>` }
+		case 'pulpo':
+			return {
+				body: 'M12 54 V30 a20 20 0 0 1 40 0 V54 Z',
+				behind: `<g fill="${color}"><circle cx="16" cy="56" r="5.5"/><circle cx="27" cy="57.5" r="5.5"/><circle cx="37" cy="57.5" r="5.5"/><circle cx="48" cy="56" r="5.5"/></g>`,
+				front: `<g fill="${WHITE}" opacity=".35"><circle cx="19" cy="20" r="2.2"/><circle cx="45" cy="18" r="1.8"/><circle cx="40" cy="14" r="1.4"/></g>`,
+			}
+		case 'tiburon':
+			return { body: BLOB, behind: `<path d="M27 13 L39 -4 L43 13 Z" fill="${color}"/>`, front: `<path d="M17 60 V50 q15 -8 30 0 V60 Z" fill="${WHITE}" opacity=".35"/>` }
+		case 'fantasma':
+			return { body: WAVY, front: `<path d="${WAVY}" fill="${WHITE}" opacity=".28"/>` }
 	}
 }
 

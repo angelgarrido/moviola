@@ -67,16 +67,18 @@ const recordings = new Map<string, AudioBuffer>()
 
 async function loadRecordings(a: AudioContext) {
 	const files = new Set(Object.values(RECORDINGS).map((recording) => recording!.file))
-	await Promise.all([...files].map(async (file) => {
-		try {
-			const response = await fetch(`${import.meta.env.BASE_URL}sounds/${file}.mp3`)
-			// Not added: the synthesised sound plays alone. A site answers a missing file with its page, as HTML.
-			if (!response.ok || response.headers.get('content-type')?.includes('text/html')) return
-			recordings.set(file, await a.decodeAudioData(await response.arrayBuffer()))
-		} catch {
-			// unreadable or offline: the synthesised sound plays alone
-		}
-	}))
+	await Promise.all(
+		[...files].map(async (file) => {
+			try {
+				const response = await fetch(`${import.meta.env.BASE_URL}sounds/${file}.mp3`)
+				// Not added: the synthesised sound plays alone. A site answers a missing file with its page, as HTML.
+				if (!response.ok || response.headers.get('content-type')?.includes('text/html')) return
+				recordings.set(file, await a.decodeAudioData(await response.arrayBuffer()))
+			} catch {
+				// unreadable or offline: the synthesised sound plays alone
+			}
+		}),
+	)
 }
 
 function playRecording(a: AudioContext, buffer: AudioBuffer, start: number, volume: number) {
@@ -215,7 +217,12 @@ function voice(a: BaseAudioContext, start: number, freq: number, duration: numbe
 
 /** A bell: inharmonic partials that die away at different speeds */
 function bell(a: BaseAudioContext, start: number, freq: number, duration = 1.2, volume = 0.22) {
-	const partials: [number, number][] = [[1, 1], [2.76, 0.45], [5.4, 0.25], [8.93, 0.12]]
+	const partials: [number, number][] = [
+		[1, 1],
+		[2.76, 0.45],
+		[5.4, 0.25],
+		[8.93, 0.12],
+	]
 	for (const [ratio, level] of partials) voice(a, start, freq * ratio, duration / ratio ** 0.4, { type: 'sine', volume: volume * level, attack: 0.003 })
 }
 
@@ -256,17 +263,25 @@ function drum(a: BaseAudioContext, start: number, freq: number, duration: number
 	voice(a, start, freq, duration, { type: 'sine', volume, attack: 0.002, slideTo: freq * 0.45, reverb: 0.5 })
 }
 
-const notes = (a: BaseAudioContext, start: number, freqs: number[], step: number, options?: VoiceOptions) =>
-	freqs.forEach((freq, i) => voice(a, start + i * step, freq, step * 1.7, options))
+const notes = (a: BaseAudioContext, start: number, freqs: number[], step: number, options?: VoiceOptions) => freqs.forEach((freq, i) => voice(a, start + i * step, freq, step * 1.7, options))
 
-const chord = (a: BaseAudioContext, start: number, freqs: number[], duration: number, options?: VoiceOptions) =>
-	freqs.forEach((freq) => voice(a, start, freq, duration, options))
+const chord = (a: BaseAudioContext, start: number, freqs: number[], duration: number, options?: VoiceOptions) => freqs.forEach((freq) => voice(a, start, freq, duration, options))
 
 const BRASS: VoiceOptions = { type: 'sawtooth', voices: 3, detune: 12, filter: 900, filterTo: 2600, attack: 0.03, volume: 0.13 }
 
 // Note frequencies, so the sounds read as music
-const C4 = 261.6, E4 = 329.6, F4 = 349.2, G4 = 392, A4 = 440, B4 = 493.9
-const C5 = 523.3, E5 = 659.3, G5 = 784, C6 = 1046.5, E6 = 1318.5, G6 = 1568
+const C4 = 261.6,
+	E4 = 329.6,
+	F4 = 349.2,
+	G4 = 392,
+	A4 = 440,
+	B4 = 493.9
+const C5 = 523.3,
+	E5 = 659.3,
+	G5 = 784,
+	C6 = 1046.5,
+	E6 = 1318.5,
+	G6 = 1568
 
 // ── The sounds ──────────────────────────────────────────────────────────────
 
@@ -275,43 +290,78 @@ type Sound = (a: BaseAudioContext, start: number) => void
 /** Every sound, with its variants. Exported only so they can be rendered offline and checked. */
 export const SOUNDS: Record<SoundKind, Sound[]> = {
 	correct: [
-		(a, t) => { notes(a, t, [C5, E5, G5, C6], 0.08, { volume: 0.2 }); chord(a, t + 0.34, [C5, E5, G5, C6], 0.9, { type: 'triangle', volume: 0.1 }); bell(a, t + 0.34, G6, 0.8, 0.08) }, // arpeggio into a chord
-		(a, t) => { bell(a, t, E6, 1.1); bell(a, t + 0.14, G6, 1.3) }, // ding-ding
-		(a, t) => { voice(a, t, B4 * 2, 0.07, { type: 'square', volume: 0.1, reverb: 0.4 }); voice(a, t + 0.07, E6, 0.5, { type: 'square', volume: 0.1, reverb: 0.6 }); chord(a, t + 0.1, [C5, E5, G5], 0.7, { type: 'sine', volume: 0.07 }) }, // coin with a pad
+		(a, t) => {
+			notes(a, t, [C5, E5, G5, C6], 0.08, { volume: 0.2 })
+			chord(a, t + 0.34, [C5, E5, G5, C6], 0.9, { type: 'triangle', volume: 0.1 })
+			bell(a, t + 0.34, G6, 0.8, 0.08)
+		}, // arpeggio into a chord
+		(a, t) => {
+			bell(a, t, E6, 1.1)
+			bell(a, t + 0.14, G6, 1.3)
+		}, // ding-ding
+		(a, t) => {
+			voice(a, t, B4 * 2, 0.07, { type: 'square', volume: 0.1, reverb: 0.4 })
+			voice(a, t + 0.07, E6, 0.5, { type: 'square', volume: 0.1, reverb: 0.6 })
+			chord(a, t + 0.1, [C5, E5, G5], 0.7, { type: 'sine', volume: 0.07 })
+		}, // coin with a pad
 	],
 	wrong: [
-		(a, t) => { chord(a, t, [110, 116.5], 0.22, { type: 'square', volume: 0.14, filter: 1100, reverb: 0.3 }); chord(a, t + 0.27, [104, 110], 0.42, { type: 'square', volume: 0.14, filter: 1100, filterTo: 500, reverb: 0.3 }) }, // buzzer
-		(a, t) => { // sad trombone: each note sags a little, the last one wobbles and fades
+		(a, t) => {
+			chord(a, t, [110, 116.5], 0.22, { type: 'square', volume: 0.14, filter: 1100, reverb: 0.3 })
+			chord(a, t + 0.27, [104, 110], 0.42, { type: 'square', volume: 0.14, filter: 1100, filterTo: 500, reverb: 0.3 })
+		}, // buzzer
+		(a, t) => {
+			// sad trombone: each note sags a little, the last one wobbles and fades
 			const tone: VoiceOptions = { type: 'sawtooth', voices: 2, detune: 8, filter: 700, filterTo: 1400, volume: 0.15, attack: 0.04 }
 			;[G4, 370, F4].forEach((f, i) => voice(a, t + i * 0.32, f, 0.36, { ...tone, slideTo: f * 0.97 }))
 			voice(a, t + 0.96, E4, 1.1, { ...tone, slideTo: E4 * 0.94, vibrato: 7, vibratoRate: 5.5, filterTo: 500 })
 		},
-		(a, t) => { voice(a, t, 330, 0.32, { type: 'sine', volume: 0.4, slideTo: 70, attack: 0.002, reverb: 0.4 }); noise(a, t, 0.05, { filter: 1500, volume: 0.25, reverb: 0 }) }, // bonk
+		(a, t) => {
+			voice(a, t, 330, 0.32, { type: 'sine', volume: 0.4, slideTo: 70, attack: 0.002, reverb: 0.4 })
+			noise(a, t, 0.05, { filter: 1500, volume: 0.25, reverb: 0 })
+		}, // bonk
 		(a, t) => voice(a, t, 1500, 0.8, { type: 'sine', volume: 0.18, slideTo: 240, vibrato: 18, vibratoRate: 9 }), // slide whistle down
 		(a, t) => [0, 0.32].forEach((d, i) => voice(a, t + d, i ? 233 : 247, 0.34, { type: 'sawtooth', voices: 2, detune: 10, volume: 0.26, filter: 350, filterTo: 1800, attack: 0.02 })), // muted «wah-wah»
 	],
 	placed: [
-		(a, t) => { noise(a, t, 0.05, { filter: 1800, q: 6, volume: 0.45, reverb: 0.3 }); voice(a, t, 880, 0.05, { type: 'sine', volume: 0.2, reverb: 0.2 }); bell(a, t + 0.07, E6, 0.7, 0.15); bell(a, t + 0.17, B4 * 4, 0.9, 0.12) }, // wood block and chime
+		(a, t) => {
+			noise(a, t, 0.05, { filter: 1800, q: 6, volume: 0.45, reverb: 0.3 })
+			voice(a, t, 880, 0.05, { type: 'sine', volume: 0.2, reverb: 0.2 })
+			bell(a, t + 0.07, E6, 0.7, 0.15)
+			bell(a, t + 0.17, B4 * 4, 0.9, 0.12)
+		}, // wood block and chime
 		(a, t) => notes(a, t, [E5, B4 * 2], 0.11, { volume: 0.18 }), // two notes up
 	],
 	misplaced: [
-		(a, t) => { drum(a, t, 120, 0.35, 0.5); noise(a, t, 0.14, { type: 'lowpass', filter: 400, volume: 0.3, reverb: 0.3 }) }, // thud
+		(a, t) => {
+			drum(a, t, 120, 0.35, 0.5)
+			noise(a, t, 0.14, { type: 'lowpass', filter: 400, volume: 0.3, reverb: 0.3 })
+		}, // thud
 		(a, t) => notes(a, t, [C5, G4], 0.18, { type: 'triangle', volume: 0.18 }), // «uh-oh»
 	],
 	steal: [
-		(a, t) => { // whoosh, hit and a minor brass stab
+		(a, t) => {
+			// whoosh, hit and a minor brass stab
 			noise(a, t, 0.32, { filter: 300, filterTo: 5000, q: 2, volume: 0.28, attack: 0.15 })
 			drum(a, t + 0.3, 85, 0.45, 0.55)
 			noise(a, t + 0.3, 0.2, { type: 'lowpass', filter: 900, volume: 0.35, reverb: 0.4 })
 			chord(a, t + 0.3, [A4 / 2, C4, E4], 0.6, { ...BRASS, filterTo: 1200 })
 		},
-		(a, t) => { drum(a, t, 70, 0.5, 0.6); noise(a, t, 0.25, { type: 'lowpass', filter: 700, volume: 0.4 }); chord(a, t + 0.02, [110, 130.8, 164.8], 0.7, { ...BRASS, volume: 0.12 }) }, // a heavy hit
+		(a, t) => {
+			drum(a, t, 70, 0.5, 0.6)
+			noise(a, t, 0.25, { type: 'lowpass', filter: 700, volume: 0.4 })
+			chord(a, t + 0.02, [110, 130.8, 164.8], 0.7, { ...BRASS, volume: 0.12 })
+		}, // a heavy hit
 	],
 	rebound: [
-		(a, t) => { voice(a, t, 160, 0.16, { type: 'sine', volume: 0.32, slideTo: 640, reverb: 0.4 }); voice(a, t + 0.16, 640, 0.42, { type: 'sine', volume: 0.26, slideTo: 300, vibrato: 30, vibratoRate: 14, reverb: 0.5 }) }, // spring
+		(a, t) => {
+			voice(a, t, 160, 0.16, { type: 'sine', volume: 0.32, slideTo: 640, reverb: 0.4 })
+			voice(a, t + 0.16, 640, 0.42, { type: 'sine', volume: 0.26, slideTo: 300, vibrato: 30, vibratoRate: 14, reverb: 0.5 })
+		}, // spring
 	],
 	end: [
-		(a, t) => { // brass fanfare over a timpani roll
+		(a, t) => {
+			// brass fanfare over a timpani roll
 			for (let i = 0; i < 10; i++) drum(a, t + i * 0.06, 65, 0.12, 0.08 + i * 0.02)
 			notes(a, t, [G4, G4, G4], 0.14, BRASS)
 			voice(a, t + 0.42, C5, 0.3, BRASS)
@@ -320,25 +370,49 @@ export const SOUNDS: Record<SoundKind, Sound[]> = {
 		},
 	],
 	know: [
-		(a, t) => { chord(a, t, [440, 660], 0.12, { type: 'square', volume: 0.12, reverb: 0.3 }); chord(a, t + 0.12, [660, 990], 0.32, { type: 'square', volume: 0.12, filter: 4000, filterTo: 1500 }); bell(a, t + 0.12, E6, 0.6, 0.08) }, // buzz-in
-		(a, t) => { bell(a, t, C6, 0.6); bell(a, t + 0.08, E6, 0.8) }, // bright ding
+		(a, t) => {
+			chord(a, t, [440, 660], 0.12, { type: 'square', volume: 0.12, reverb: 0.3 })
+			chord(a, t + 0.12, [660, 990], 0.32, { type: 'square', volume: 0.12, filter: 4000, filterTo: 1500 })
+			bell(a, t + 0.12, E6, 0.6, 0.08)
+		}, // buzz-in
+		(a, t) => {
+			bell(a, t, C6, 0.6)
+			bell(a, t + 0.08, E6, 0.8)
+		}, // bright ding
 	],
 	uncover: [
-		(a, t) => { // drum roll, cymbal and a chord
+		(a, t) => {
+			// drum roll, cymbal and a chord
 			for (let i = 0; i < 12; i++) noise(a, t + i * 0.045, 0.06, { filter: 1200, q: 0.8, volume: 0.08 + i * 0.02, reverb: 0.3 })
 			noise(a, t + 0.56, 1.3, { type: 'highpass', filter: 6000, volume: 0.22 })
 			drum(a, t + 0.56, 90, 0.4, 0.4)
 			chord(a, t + 0.56, [G4, C5, E5], 0.9, { type: 'triangle', volume: 0.1 })
 		},
 	],
-	clapper: [(a, t) => { noise(a, t, 0.05, { filter: 2500, q: 1.5, volume: 1, reverb: 0.5 }); noise(a, t + 0.018, 0.06, { filter: 1800, q: 1.5, volume: 0.8, reverb: 0.5 }) }],
+	clapper: [
+		(a, t) => {
+			noise(a, t, 0.05, { filter: 2500, q: 1.5, volume: 1, reverb: 0.5 })
+			noise(a, t + 0.018, 0.06, { filter: 1800, q: 1.5, volume: 0.8, reverb: 0.5 })
+		},
+	],
 	tick: [(a, t) => noise(a, t, 0.025, { type: 'highpass', filter: 4500, volume: 0.25, reverb: 0.2 })],
 	// On a phone that can't vibrate: «it's your turn»
-	turn: [(a, t) => { bell(a, t, G5, 0.5, 0.3); bell(a, t + 0.15, C6, 0.7, 0.3) }],
+	turn: [
+		(a, t) => {
+			bell(a, t, G5, 0.5, 0.3)
+			bell(a, t + 0.15, C6, 0.7, 0.3)
+		},
+	],
 	// Tension under a clock: a clock going «tic-tac», played alternately, faster as time runs out
 	clock: [
-		(a, t) => { noise(a, t, 0.03, { filter: 3800, q: 9, volume: 0.9, reverb: 0.25 }); voice(a, t, 2100, 0.035, { type: 'sine', volume: 0.2, attack: 0.001, reverb: 0.2 }) }, // tic
-		(a, t) => { noise(a, t, 0.035, { filter: 2300, q: 9, volume: 0.9, reverb: 0.25 }); voice(a, t, 1300, 0.04, { type: 'sine', volume: 0.2, attack: 0.001, reverb: 0.2 }) }, // tac
+		(a, t) => {
+			noise(a, t, 0.03, { filter: 3800, q: 9, volume: 0.9, reverb: 0.25 })
+			voice(a, t, 2100, 0.035, { type: 'sine', volume: 0.2, attack: 0.001, reverb: 0.2 })
+		}, // tic
+		(a, t) => {
+			noise(a, t, 0.035, { filter: 2300, q: 9, volume: 0.9, reverb: 0.25 })
+			voice(a, t, 1300, 0.04, { type: 'sine', volume: 0.2, attack: 0.001, reverb: 0.2 })
+		}, // tac
 	],
 	// The last seconds
 	alarm: [(a, t) => voice(a, t, 1760, 0.1, { type: 'square', volume: 0.16, filter: 3500, reverb: 0.2 })],

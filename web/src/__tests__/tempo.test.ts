@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALARM_MS, FASTEST_MS, REVEAL_DONE, SLOWEST_MS, beat, mosaicCells, revealShare } from '../tempo'
+import { ALARM_MS, beat, FASTEST_MS, mosaicCells, REVEAL_DONE, revealShare, SLOWEST_MS } from '../tempo'
 
 describe('tension under the clock', () => {
 	it.each([

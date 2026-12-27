@@ -76,7 +76,7 @@ describe('creating a room', () => {
 })
 
 describe('joining a room', () => {
-	it.each(['pad', 'viewer'])('gives a %s token to whoever brings the room\'s current invite', async (role) => {
+	it.each(['pad', 'viewer'])("gives a %s token to whoever brings the room's current invite", async (role) => {
 		const { status, data } = await call('POST', '/rooms/BCDFG/join', { body: { role, invite: invite() } })
 		expect(status).toBe(200)
 		expect(verifyToken(data.token, 'firma-de-prueba')).toMatchObject({ room: 'BCDFG', role })
@@ -114,7 +114,7 @@ describe('joining a room', () => {
 })
 
 describe('a fresh invite for the TV', () => {
-	it('goes to the room\'s own screen, and works for joining', async () => {
+	it("goes to the room's own screen, and works for joining", async () => {
 		const created = await call('POST', '/rooms', { body: { code: 'la casa de la moviola' } })
 		const { status, data } = await call('POST', `/rooms/${created.data.room}/invite`, { token: created.data.token })
 		expect(status).toBe(200)
@@ -136,7 +136,7 @@ describe('a fresh invite for the TV', () => {
 })
 
 describe('the TMDB proxy', () => {
-	it('sends the screen\'s request on with the server\'s credentials, never the client\'s', async () => {
+	it("sends the screen's request on with the server's credentials, never the client's", async () => {
 		const { status } = await call('GET', '/tmdb/discover/movie', { token: await hostToken(), query: 'language=es-ES&page=1' })
 		expect(status).toBe(200)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -199,7 +199,10 @@ describe('the question bank', () => {
 		expect(bankMock.questionsForFilms).not.toHaveBeenCalled()
 	})
 
-	it.each([['no list', {}], ['a list over 100 films', { films: Array.from({ length: 101 }, (_, i) => i + 1) }]])('refuses %s', async (_, body) => {
+	it.each([
+		['no list', {}],
+		['a list over 100 films', { films: Array.from({ length: 101 }, (_, i) => i + 1) }],
+	])('refuses %s', async (_, body) => {
 		expect((await call('POST', '/quiz/questions', { token: await hostToken(), body })).status).toBe(400)
 		expect(bankMock.questionsForFilms).not.toHaveBeenCalled()
 	})
@@ -209,7 +212,7 @@ describe('the votes on bank questions', () => {
 	afterEach(() => bankMock.votes.mockClear())
 	const votes = [{ id: 'q1', film: 603, shown: 1, likes: 2, dislikes: 0, wrong: 1 }]
 
-	it('takes the screen\'s counts', async () => {
+	it("takes the screen's counts", async () => {
 		const { status } = await call('POST', '/quiz/votes', { token: await hostToken(), body: { votes } })
 		expect(status).toBe(200)
 		expect(bankMock.votes).toHaveBeenCalledWith(votes)

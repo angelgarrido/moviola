@@ -21,16 +21,40 @@ describe('the extract step: facts from one page', () => {
 		expect(parseExtract({ facts: [fact, bad] }, entities)).toEqual({ facts: [fact], same: [], dropped: 1 })
 	})
 
-	it.each([['no facts list', {}], ['not an object', 'texto'], ['null', null]])('a malformed output (%s) is null', (_, output) => {
+	it.each([
+		['no facts list', {}],
+		['not an object', 'texto'],
+		['null', null],
+	])('a malformed output (%s) is null', (_, output) => {
 		expect(parseExtract(output, entities)).toBeNull()
 	})
 })
 
 describe('the write step: questions from facts', () => {
-	const written = { fact: 0, kind: QuestionKind.Choice, text: '¿Dónde se rodó «Tiburón»?', answer: 'Martha’s Vineyard', options: ['Malibú', 'Cape Cod', 'Nantucket'], truths: [], lie: '', number: 0, truth: false, difficulty: 'medium' }
+	const written = {
+		fact: 0,
+		kind: QuestionKind.Choice,
+		text: '¿Dónde se rodó «Tiburón»?',
+		answer: 'Martha’s Vineyard',
+		options: ['Malibú', 'Cape Cod', 'Nantucket'],
+		truths: [],
+		lie: '',
+		number: 0,
+		truth: false,
+		difficulty: 'medium',
+	}
 
 	it('maps the flat output to a question body per kind', () => {
-		const parsed = parseWrite({ questions: [written, { ...written, kind: QuestionKind.Number, text: '¿En qué año se rodó?', number: 1974, options: [] }, { ...written, kind: QuestionKind.TrueFalse, text: 'Se rodó en California.', truth: false, options: [] }] }, 1)!
+		const parsed = parseWrite(
+			{
+				questions: [
+					written,
+					{ ...written, kind: QuestionKind.Number, text: '¿En qué año se rodó?', number: 1974, options: [] },
+					{ ...written, kind: QuestionKind.TrueFalse, text: 'Se rodó en California.', truth: false, options: [] },
+				],
+			},
+			1,
+		)!
 		expect(parsed.questions.map((q) => q.body)).toEqual([
 			{ kind: QuestionKind.Choice, text: written.text, answer: written.answer, options: written.options },
 			{ kind: QuestionKind.Number, text: '¿En qué año se rodó?', answer: 1974 },
@@ -52,13 +76,28 @@ describe('the write step: questions from facts', () => {
 
 describe('the check step: a second opinion on each question', () => {
 	it('returns the verdict for each question it was given, and treats a missing verdict as a failure', () => {
-		expect(parseCheck({ verdicts: [{ question: 0, ok: true, reason: '' }, { question: 1, ok: false, reason: 'da la respuesta' }] }, 3)).toEqual([
-			{ ok: true, reason: '' }, { ok: false, reason: 'da la respuesta' }, { ok: false, reason: 'no verdict' },
+		expect(
+			parseCheck(
+				{
+					verdicts: [
+						{ question: 0, ok: true, reason: '' },
+						{ question: 1, ok: false, reason: 'da la respuesta' },
+					],
+				},
+				3,
+			),
+		).toEqual([
+			{ ok: true, reason: '' },
+			{ ok: false, reason: 'da la respuesta' },
+			{ ok: false, reason: 'no verdict' },
 		])
 	})
 
 	it('a malformed output fails every question', () => {
-		expect(parseCheck({ verdicts: 'sí' }, 2)).toEqual([{ ok: false, reason: 'no verdict' }, { ok: false, reason: 'no verdict' }])
+		expect(parseCheck({ verdicts: 'sí' }, 2)).toEqual([
+			{ ok: false, reason: 'no verdict' },
+			{ ok: false, reason: 'no verdict' },
+		])
 	})
 })
 
@@ -71,11 +110,13 @@ describe('the quote step: famous lines, copied exactly', () => {
 	})
 
 	it('keeps only quotes that are on the page and about a given film', () => {
-		const output = { quotes: [
-			{ about: 'film-1', quote: 'Siempre nos quedará París.', speaker: 'Rick', fame: 5 },
-			{ about: 'film-1', quote: 'Una frase inventada.', speaker: '', fame: 5 },
-			{ about: 'film-7', quote: 'Tócala otra vez, Sam.', speaker: 'Ilsa', fame: 4 },
-		] }
+		const output = {
+			quotes: [
+				{ about: 'film-1', quote: 'Siempre nos quedará París.', speaker: 'Rick', fame: 5 },
+				{ about: 'film-1', quote: 'Una frase inventada.', speaker: '', fame: 5 },
+				{ about: 'film-7', quote: 'Tócala otra vez, Sam.', speaker: 'Ilsa', fame: 4 },
+			],
+		}
 		expect(parseQuotes(output, page, entities)).toEqual({ quotes: [{ about: 'film-1', quote: 'Siempre nos quedará París.', speaker: 'Rick', fame: 5 }], dropped: 2 })
 	})
 })
@@ -84,7 +125,16 @@ describe('the extract step: facts we already hold', () => {
 	const fact = { about: 'film-1', statement: 'Se rodó en 1974.', topic: Topic.Production, interest: 3, refersTo: '1974', timeSensitive: false, citesSite: '' }
 
 	it('a fact the page repeats comes back as the number of the one we hold, not as a new fact', () => {
-		const parsed = parseExtract({ facts: [{ ...fact, sameAs: -1 }, { ...fact, statement: 'Lo mismo, dicho de otro modo.', sameAs: 1 }] }, entities, 3)!
+		const parsed = parseExtract(
+			{
+				facts: [
+					{ ...fact, sameAs: -1 },
+					{ ...fact, statement: 'Lo mismo, dicho de otro modo.', sameAs: 1 },
+				],
+			},
+			entities,
+			3,
+		)!
 		expect(parsed.facts).toEqual([fact])
 		expect(parsed.same).toEqual([1])
 	})
@@ -104,7 +154,12 @@ describe('the plan step: is each fact worth a question, and how', () => {
 
 	it.each([
 		['a figure asked only as a number becomes four options', AnswerType.Number, [QuestionKind.Number], [QuestionKind.Choice]],
-		['a figure asked as a number and as options keeps the options once', AnswerType.Number, [QuestionKind.Number, QuestionKind.Choice, QuestionKind.TrueFalse], [QuestionKind.Choice, QuestionKind.TrueFalse]],
+		[
+			'a figure asked as a number and as options keeps the options once',
+			AnswerType.Number,
+			[QuestionKind.Number, QuestionKind.Choice, QuestionKind.TrueFalse],
+			[QuestionKind.Choice, QuestionKind.TrueFalse],
+		],
 		['a year may still be asked as a number', AnswerType.Year, [QuestionKind.Number], [QuestionKind.Number]],
 	])('%s', (_, answerType, kinds, expected) => {
 		expect(parsePlan({ plans: [{ ...plan, answerType, kinds }] }, 1)[0]?.kinds).toEqual(expected)

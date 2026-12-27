@@ -24,9 +24,11 @@ export function tvLine(s: Snapshot): Narration | null {
 	if (s.phase === 'loading') return info(s.error ? s.error : 'Preparando la película…')
 	if (s.phase === 'reveal' && s.reveal) return info(`Era «${s.reveal.title}» (${s.reveal.year})`)
 	if (s.phase === 'rebound' && s.offer) {
-		return info(s.offer.kind === 'rebound'
-			? `¡Rebote! El primer equipo que lo pida se lo lleva · vale ${POINTS.rebound}`
-			: `«${s.offer.title ?? ''}» · ¡Rebote de línea! El primer equipo que lo pida la coloca en la suya`)
+		return info(
+			s.offer.kind === 'rebound'
+				? `¡Rebote! El primer equipo que lo pida se lo lleva · vale ${POINTS.rebound}`
+				: `«${s.offer.title ?? ''}» · ¡Rebote de línea! El primer equipo que lo pida la coloca en la suya`,
+		)
 	}
 	if (s.phase === 'place' && s.place) {
 		// The movie's result stays up while the card is placed: a fail shouldn't vanish with the card
@@ -57,7 +59,8 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 	if (s.phase === 'lightning' && s.lightning && !s.lightning.reveal && !s.lightning.done) {
 		return info(s.lightning.answered.includes(team) ? 'Respuesta enviada. Esperad a los demás.' : '¡Ronda relámpago! Elegid la respuesta antes de que se acabe el tiempo.')
 	}
-	if (s.phase === 'pass' && counting(s)) return info(ours ? `Os toca: empieza en ${seconds(s)} segundos. ¿No estáis listos? Pulsad «¡Esperad!».` : `Le toca a ${actor}: empieza en ${seconds(s)} segundos.`)
+	if (s.phase === 'pass' && counting(s))
+		return info(ours ? `Os toca: empieza en ${seconds(s)} segundos. ¿No estáis listos? Pulsad «¡Esperad!».` : `Le toca a ${actor}: empieza en ${seconds(s)} segundos.`)
 	if (s.phase === 'pass') return info(ours ? 'Os toca: pulsad «¡Acción!» cuando estéis listos.' : `Le toca a ${actor}.`)
 	if (s.phase === 'rebound' && s.offer) {
 		if (team === s.offer.from) return info('El rebote está en juego: a ver quién lo pide.')
@@ -69,9 +72,7 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 	if (ours) {
 		if (g.answer) return info('Un rival decide si la habéis acertado.')
 		if (g.claimed) return info('Decid la película en voz alta. Un rival la destapará.')
-		return info(s.opts.aloud
-			? 'Os toca. Si la sabéis, pulsad «¡Lo sé!» y decidla en voz alta; si no, «No lo sé».'
-			: 'Os toca: escribid el título y elegidlo de la lista.')
+		return info(s.opts.aloud ? 'Os toca. Si la sabéis, pulsad «¡Lo sé!» y decidla en voz alta; si no, «No lo sé».' : 'Os toca: escribid el título y elegidlo de la lista.')
 	}
 	if (g.answer) return info('¿La dijeron bien? Decidid: Acertó, Solo la saga o Falló.')
 	if (g.claimed) return info(`Escuchad a ${actor} y, cuando la hayan dicho, pulsad «Destapar».`)

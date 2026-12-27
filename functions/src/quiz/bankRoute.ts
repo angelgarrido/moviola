@@ -1,11 +1,11 @@
 // Wiring for the API's bank routes: the real table and queue behind questionsForFilms (bank.ts), the
 // questions cut down to what the lightning round plays (forGame.ts), and the phones' votes (votes.ts).
 
-import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs'
+import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
 import { Resource } from 'sst'
 import { questionsForFilms } from './bank.js'
 import { dynamoStore } from './dynamoStore.js'
-import { gameQuestions, type GameQuestion } from './forGame.js'
+import { type GameQuestion, gameQuestions } from './forGame.js'
 import type { BankStore } from './store.js'
 import { applyVotes, type VoteCounts } from './votes.js'
 

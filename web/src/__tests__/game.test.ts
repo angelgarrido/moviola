@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import { AUTO_PRESS_MS, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, LIGHTNING_VOTE_END_MS, LIGHTNING_VOTE_MS, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
+import {
+	AUTO_PRESS_MS,
+	type Deps,
+	defaultOptions,
+	Game,
+	LIGHTNING_ASK_MS,
+	LIGHTNING_END_MS,
+	LIGHTNING_SHOW_MS,
+	LIGHTNING_VOTE_END_MS,
+	LIGHTNING_VOTE_MS,
+	lineItems,
+	POINTS,
+	POSTER_LEAD_MS,
+	REBOUND_OFFER_MS,
+} from '../game'
 import type { BankQuestion } from '../lightning'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
@@ -500,7 +514,7 @@ describe('ending the game from a controller', () => {
 		return played
 	}
 
-	it.each([0, 1])('team %i\'s controller starts another game with the same teams and settings', async (team) => {
+	it.each([0, 1])("team %i's controller starts another game with the same teams and settings", async (team) => {
 		const { game, s } = await finishedGame()
 		const names = s.teams.map((t) => t.name)
 		s.teams[0].score = 7
@@ -508,7 +522,10 @@ describe('ending the game from a controller', () => {
 		expect(s.phase).toBe('guess')
 		expect(s.turn).toBe(0)
 		expect(s.teams.map((t) => t.name)).toEqual(names)
-		expect(s.teams.map((t) => [t.score, t.timeline.length])).toEqual([[0, 1], [0, 1]])
+		expect(s.teams.map((t) => [t.score, t.timeline.length])).toEqual([
+			[0, 1],
+			[0, 1],
+		])
 		expect(s.opts.rounds).toBe(1)
 	})
 
@@ -570,7 +587,9 @@ describe('what the answer is worth right now', () => {
 function manualClock() {
 	let now = 0
 	const waits: { at: number; resolve: () => void }[] = []
-	const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+	const flush = async () => {
+		for (let i = 0; i < 20; i++) await Promise.resolve()
+	}
 	return {
 		now: () => now,
 		sleep: (ms: number) => new Promise<void>((resolve) => waits.push({ at: now + ms, resolve })),
@@ -712,7 +731,9 @@ describe('timed hidden poster', () => {
 	it('time running out while a typed answer is being checked counts once', async () => {
 		const clock = manualClock()
 		let release = () => {}
-		const held = new Promise<void>((resolve) => { release = resolve })
+		const held = new Promise<void>((resolve) => {
+			release = resolve
+		})
 		// The saga check of a typed title takes a while: answer it only when the test says so
 		const slow: Tmdb = async (path, params) => (path === '/movie/9999' ? held.then(() => ({ belongs_to_collection: null })) : demoTmdb(path, params))
 		const { game, s } = await newGame({ clues: ['poster'], steal: false }, 2, { sleep: clock.sleep, now: clock.now, tmdb: slow })
@@ -820,10 +841,30 @@ describe('keeping the game when the screen reloads', () => {
 	})
 
 	it.each([
-		['a broken deck', (saved: any) => { saved.pool = 'oops' }],
-		['a broken turn', (saved: any) => { saved.current = 42 }],
-		['broken counters', (saved: any) => { saved.fxId = 'x' }],
-		['no seen list', (saved: any) => { delete saved.seen }],
+		[
+			'a broken deck',
+			(saved: any) => {
+				saved.pool = 'oops'
+			},
+		],
+		[
+			'a broken turn',
+			(saved: any) => {
+				saved.current = 42
+			},
+		],
+		[
+			'broken counters',
+			(saved: any) => {
+				saved.fxId = 'x'
+			},
+		],
+		[
+			'no seen list',
+			(saved: any) => {
+				delete saved.seen
+			},
+		],
 	])('refuses a save with %s, before touching the game', async (_, spoil) => {
 		const { game } = await newGame({ steal: false })
 		const saved = JSON.parse(JSON.stringify(game.save()))
@@ -914,7 +955,7 @@ describe('time to answer', () => {
 		expect([s.kind, s.actor, s.guess?.claimed, s.timer?.running]).toEqual(['rebound', 1, true, false])
 	})
 
-	it('typing: «¡Para!» can\'t freeze a plain deadline, only the hidden poster', async () => {
+	it("typing: «¡Para!» can't freeze a plain deadline, only the hidden poster", async () => {
 		const { game, s, clock } = await timedGame({ steal: false })
 		await game.command(0, { a: 'know' })
 		expect(s.timer?.running).toBe(true)
@@ -1006,8 +1047,19 @@ describe('the original title next to the title', () => {
 
 describe('the title once the guessing ends', () => {
 	it.each([
-		['nobody knew it', async (game: Game) => { await game.command(0, { a: 'giveup' }); await game.command(1, { a: 'giveup' }) }],
-		['the team in turn guessed it', async (game: Game) => { await game.command(0, rightGuess(game)) }],
+		[
+			'nobody knew it',
+			async (game: Game) => {
+				await game.command(0, { a: 'giveup' })
+				await game.command(1, { a: 'giveup' })
+			},
+		],
+		[
+			'the team in turn guessed it',
+			async (game: Game) => {
+				await game.command(0, rightGuess(game))
+			},
+		],
 	])('shows the title while placing when %s, but never the year', async (_, play) => {
 		const { game, s } = await newGame({ steal: false })
 		const { title, year } = secret(game)
@@ -1125,7 +1177,10 @@ describe('choosing a gap before placing', () => {
 
 	it('ignores an aim at a gap the line does not offer (between two cards of the same year)', async () => {
 		const { game, s } = await newGame({ steal: false })
-		s.teams[0].timeline = [{ year: 1990, title: 'A' }, { year: 1990, title: 'B' }]
+		s.teams[0].timeline = [
+			{ year: 1990, title: 'A' },
+			{ year: 1990, title: 'B' },
+		]
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'aim', i: 1 })
 		expect(s.place?.aim).toBeUndefined()
@@ -1171,8 +1226,11 @@ describe('effects for the TV', () => {
 
 describe('huecos de la línea de tiempo', () => {
 	it('no ofrece hueco entre dos cartas del mismo año', () => {
-		const labels = lineItems([{ year: 2020, title: 'A' }, { year: 2020, title: 'B' }, { year: 2021, title: 'C' }])
-			.flatMap((item) => ('slot' in item ? [item.label] : []))
+		const labels = lineItems([
+			{ year: 2020, title: 'A' },
+			{ year: 2020, title: 'B' },
+			{ year: 2021, title: 'C' },
+		]).flatMap((item) => ('slot' in item ? [item.label] : []))
 		expect(labels).toEqual(['Antes de 2020', 'Entre 2020 y 2021', 'Después de 2021'])
 	})
 })
@@ -1318,7 +1376,11 @@ function pagedTmdb(pages: number, requested: number[] = []): Tmdb {
 		const page = Number(params.page ?? 1)
 		requested.push(page)
 		const results = Array.from({ length: 20 }, (_, n) => ({
-			id: page * 100 + n, title: `P${page}-${n}`, original_title: `P${page}-${n}`, release_date: `${1950 + n}-01-01`, backdrop_path: `demo:${page * 100 + n}:0`,
+			id: page * 100 + n,
+			title: `P${page}-${n}`,
+			original_title: `P${page}-${n}`,
+			release_date: `${1950 + n}-01-01`,
+			backdrop_path: `demo:${page * 100 + n}:0`,
 		}))
 		return { total_pages: pages, total_results: pages * 20, results: page <= pages ? results : [] }
 	}
@@ -1368,7 +1430,8 @@ describe('movie variety', () => {
 
 	it('says the movies have run out when a game uses them all', async () => {
 		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, rounds: 12 }, 2, { tmdb: pagedTmdb(1) })
-		while (!s.error) { // 20 movies: two starting cards and 18 turns, then nothing left
+		while (!s.error) {
+			// 20 movies: two starting cards and 18 turns, then nothing left
 			await game.command(s.actor, { a: 'giveup' })
 			await game.command(s.actor, { a: 'slot', i: 0 })
 			await game.command(0, { a: 'next' })
@@ -1645,7 +1708,10 @@ describe('ending a game from the screen', () => {
 		let release: () => void = () => {}
 		let hold = false
 		const slowTmdb: Tmdb = async (path, params) => {
-			if (hold && path.startsWith('/movie/')) await new Promise<void>((resolve) => { release = resolve })
+			if (hold && path.startsWith('/movie/'))
+				await new Promise<void>((resolve) => {
+					release = resolve
+				})
 			return demoTmdb(path, params)
 		}
 		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false }, 2, { tmdb: slowTmdb })
@@ -1727,7 +1793,10 @@ describe('«¡Acción!» and «Siguiente turno» press themselves unless a team 
 		expect(s.autoPress).toBeUndefined()
 	})
 
-	it.each([['the team in turn', 1], ['another team', 0]])('on the clapperboard, %s can ask to wait, and then only «¡Acción!» starts the turn', async (_, waiter) => {
+	it.each([
+		['the team in turn', 1],
+		['another team', 0],
+	])('on the clapperboard, %s can ask to wait, and then only «¡Acción!» starts the turn', async (_, waiter) => {
 		const { game, s, time } = await toReveal()
 		await time.advance(AUTO_PRESS_MS)
 		await game.command(waiter, { a: 'wait' })
@@ -1773,10 +1842,11 @@ describe('«¡Acción!» and «Siguiente turno» press themselves unless a team 
 		for (const team of [0, 1]) {
 			await game.command(team, { a: 'giveup' })
 			await game.command(team, { a: 'skip' })
-			if (team === 0) for (const screen of ['reveal', 'pass']) {
-				expect(s.phase).toBe(screen)
-				await time.advance(AUTO_PRESS_MS)
-			}
+			if (team === 0)
+				for (const screen of ['reveal', 'pass']) {
+					expect(s.phase).toBe(screen)
+					await time.advance(AUTO_PRESS_MS)
+				}
 		}
 		expect(s.reveal?.last).toBe(true)
 		await time.advance(AUTO_PRESS_MS)
@@ -1841,14 +1911,18 @@ describe('the lightning round («ronda relámpago»)', () => {
 
 	it('never shows the answer before the reveal', async () => {
 		const { s, finishTurn, game } = await lightningGame()
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		expect(JSON.stringify(s.lightning)).not.toContain('"answer"')
 	})
 
 	it('a team answers once: a second pick, a pick out of range or outside the round changes nothing', async () => {
 		const { game, s, finishTurn, answerOf } = await lightningGame()
 		await game.command(0, { a: 'pick', i: 0 }) // not in a lightning round
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		const right = answerOf()
 		await game.command(0, { a: 'pick', i: 7 })
 		expect(s.lightning!.answered).toEqual([])
@@ -1858,9 +1932,11 @@ describe('the lightning round («ronda relámpago»)', () => {
 		expect(s.lightning!.reveal).toEqual({ answer: right, right: [1] })
 	})
 
-	it('when time runs out the answer is shown, and a team that didn\'t answer scores nothing', async () => {
+	it("when time runs out the answer is shown, and a team that didn't answer scores nothing", async () => {
 		const { game, s, time, finishTurn, answerOf } = await lightningGame()
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		await game.command(1, { a: 'pick', i: answerOf() })
 		await time.advance(LIGHTNING_ASK_MS - 1)
 		expect(s.lightning!.reveal).toBeUndefined()
@@ -1871,7 +1947,9 @@ describe('the lightning round («ronda relámpago»)', () => {
 
 	it('a tie on right answers gives nobody that bonus, and the fastest round gets its own', async () => {
 		const { game, s, time, finishTurn, answerOf } = await lightningGame()
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		for (let i = 0; i < 5; i++) {
 			// Both always right; team 1 always answers first
 			await time.advance(100)
@@ -1886,7 +1964,9 @@ describe('the lightning round («ronda relámpago»)', () => {
 
 	it('an unanswered question counts as the whole time for speed', async () => {
 		const { game, s, time, finishTurn, answerOf } = await lightningGame()
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		for (let i = 0; i < 5; i++) {
 			await time.advance(1000)
 			await game.command(0, { a: 'pick', i: answerOf() }) // team 1 never answers
@@ -1898,7 +1978,9 @@ describe('the lightning round («ronda relámpago»)', () => {
 
 	it('nobody right means no bonus', async () => {
 		const { game, s, time, finishTurn, answerOf } = await lightningGame()
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		for (let i = 0; i < 5; i++) {
 			await game.command(0, { a: 'pick', i: (answerOf() + 1) % 4 })
 			await game.command(1, { a: 'pick', i: (answerOf() + 2) % 4 })
@@ -1908,16 +1990,24 @@ describe('the lightning round («ronda relámpago»)', () => {
 		expect(s.teams.map((t) => t.score)).toEqual([0, 0])
 	})
 
-	it.each([['switched off', { lightning: 0 }], ['the last round, where the game ends instead', { rounds: 1 }]])('does not come when %s', async (_, options) => {
+	it.each([
+		['switched off', { lightning: 0 }],
+		['the last round, where the game ends instead', { rounds: 1 }],
+	])('does not come when %s', async (_, options) => {
 		const { game, s, finishTurn } = await lightningGame(options)
 		await finishTurn()
-		if (s.phase === 'pass') { await game.command(1, { a: 'ready' }); await finishTurn() }
+		if (s.phase === 'pass') {
+			await game.command(1, { a: 'ready' })
+			await finishTurn()
+		}
 		expect(s.phase).not.toBe('lightning')
 	})
 
 	it('a screen that reloads during the round skips the rest of it and carries on', async () => {
 		const { game, finishTurn } = await lightningGame()
-		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		const later = steppedTime()
 		const again = new Game({ tmdb: demoTmdb, ...later, random: seeded(3), played: new Set(), onChange: () => {} }, 'TEST1')
 		await again.restore(JSON.parse(JSON.stringify(game.save())))
@@ -1926,9 +2016,13 @@ describe('the lightning round («ronda relámpago»)', () => {
 	})
 })
 
-describe('bank questions in the lightning round, and the phones\' votes on them', () => {
+describe("bank questions in the lightning round, and the phones' votes on them", () => {
 	/** A bank that has, for every film it is asked about, the questions `make` gives */
-	function fakeBank(make: (film: number) => BankQuestion[] = (film) => [{ id: `c${film}`, film, text: `¿Pregunta sobre ${film}?`, weight: 1, answer: { kind: 'choice', right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] } }]) {
+	function fakeBank(
+		make: (film: number) => BankQuestion[] = (film) => [
+			{ id: `c${film}`, film, text: `¿Pregunta sobre ${film}?`, weight: 1, answer: { kind: 'choice', right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] } },
+		],
+	) {
 		const asked: number[][] = []
 		const sent: unknown[] = []
 		const recent = new Set<string>()
@@ -1943,11 +2037,18 @@ describe('bank questions in the lightning round, and the phones\' votes on them'
 			await game.command(s.actor, { a: 'skip' })
 			await game.command(s.owner, { a: 'next' })
 		}
-		const toRound = async () => { await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn() }
+		const toRound = async () => {
+			await finishTurn()
+			await game.command(1, { a: 'ready' })
+			await finishTurn()
+		}
 		const answerOf = () => (game as any).blitz.questions[s.lightning!.index].answer as number
 		const films = () => (game as any).films as { id?: number; title: string }[]
 		/** Both teams answer, so the question is revealed at once */
-		const answerBoth = async () => { await game.command(0, { a: 'pick', i: answerOf() }); await game.command(1, { a: 'pick', i: 0 }) }
+		const answerBoth = async () => {
+			await game.command(0, { a: 'pick', i: answerOf() })
+			await game.command(1, { a: 'pick', i: 0 })
+		}
 		const revealMs = () => (s.lightning!.question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS)
 		return { game, s, time, finishTurn, toRound, answerOf, films, answerBoth, revealMs }
 	}
@@ -1961,7 +2062,7 @@ describe('bank questions in the lightning round, and the phones\' votes on them'
 		expect(bank.asked[0]).toHaveLength(4) // two first cards and two turns
 	})
 
-	it('plays two bank questions among the five, with the film\'s title above, and never their answer before the reveal', async () => {
+	it("plays two bank questions among the five, with the film's title above, and never their answer before the reveal", async () => {
 		const bank = fakeBank()
 		const { s, time, toRound, films, answerBoth, revealMs } = await bankGame(bank.deps)
 		await toRound()
@@ -1987,7 +2088,8 @@ describe('bank questions in the lightning round, and the phones\' votes on them'
 		const { game, s, time, toRound, answerOf } = await bankGame(bank.deps)
 		await toRound()
 		while (!s.lightning!.question.bank) {
-			await game.command(0, { a: 'pick', i: 0 }); await game.command(1, { a: 'pick', i: 0 })
+			await game.command(0, { a: 'pick', i: 0 })
+			await game.command(1, { a: 'pick', i: 0 })
 			await time.advance(LIGHTNING_SHOW_MS)
 		}
 		expect(s.lightning!.question.options).toEqual(['Verdadero', 'Falso'])
@@ -2021,7 +2123,10 @@ describe('bank questions in the lightning round, and the phones\' votes on them'
 		}
 		await toRound()
 		await playRound()
-		await game.command(0, { a: 'ready' }); await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		await game.command(0, { a: 'ready' })
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
 		expect(s.phase).toBe('lightning')
 		await playRound()
 		expect(bank.asked).toHaveLength(2)
@@ -2059,14 +2164,16 @@ describe('bank questions in the lightning round, and the phones\' votes on them'
 		expect(bank.sent).toEqual([])
 		await time.advance(LIGHTNING_VOTE_END_MS)
 		const film = (id: string) => Number(id.slice(1))
-		expect(bank.sent).toEqual([[
-			{ id: banked[0], film: film(banked[0]), shown: 1, likes: 1, dislikes: 1, wrong: 1 },
-			{ id: banked[1], film: film(banked[1]), shown: 1, likes: 1, dislikes: 0, wrong: 1 },
-		]])
+		expect(bank.sent).toEqual([
+			[
+				{ id: banked[0], film: film(banked[0]), shown: 1, likes: 1, dislikes: 1, wrong: 1 },
+				{ id: banked[1], film: film(banked[1]), shown: 1, likes: 1, dislikes: 0, wrong: 1 },
+			],
+		])
 		expect(JSON.stringify(s)).not.toContain('pad-1')
 	})
 
-	it('a bank question\'s reveal stays up long enough to vote, and so does the summary', async () => {
+	it("a bank question's reveal stays up long enough to vote, and so does the summary", async () => {
 		const bank = fakeBank()
 		const { s, time, toRound, answerBoth } = await bankGame(bank.deps)
 		await toRound()

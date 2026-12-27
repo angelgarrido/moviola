@@ -29,7 +29,11 @@ El modo demostración usa películas inventadas y un canal entre pestañas del m
 ```bash
 npm test          # motor del juego, tokens y permisos
 npm run typecheck
+npm run format    # formatea todo con Biome
+npm run check     # comprueba formato y lint, como en CI
 ```
+
+Al hacer commit, un gancho de Husky comprueba con Biome los ficheros preparados y para el commit si no están formateados: ejecuta `npm run format` y vuelve a añadirlos.
 
 ## Desplegar
 

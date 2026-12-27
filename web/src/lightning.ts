@@ -39,14 +39,23 @@ export interface BankQuestion {
 	film: number
 	text: string
 	weight: number
-	answer: { kind: 'choice'; right: string; wrong: string[] } | { kind: 'true-false'; value: boolean } | { kind: 'year'; year: number }
-		| { kind: 'figure'; value: number } | { kind: 'lie'; lie: string; truths: string[] }
+	answer:
+		| { kind: 'choice'; right: string; wrong: string[] }
+		| { kind: 'true-false'; value: boolean }
+		| { kind: 'year'; year: number }
+		| { kind: 'figure'; value: number }
+		| { kind: 'lie'; lie: string; truths: string[] }
 }
 
 export const LIGHTNING_QUESTIONS = 5
 const KINDS: LightningKind[] = ['year', 'first', 'original', 'character']
 
-const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const plain = (text: string) =>
+	text
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, '')
 const pick = <T>(items: T[], random: () => number): T => items[Math.floor(random() * items.length)]
 
 function shuffle<T>(items: T[], random: () => number): T[] {
@@ -86,12 +95,20 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 			const withYear = films.filter((film) => film.year > 0)
 			if (!withYear.length) return null
 			const film = pick(withYear, random)
-			const built = choice(String(film.year), YEAR_OFFSETS.map((offset) => String(film.year + offset)), random)
+			const built = choice(
+				String(film.year),
+				YEAR_OFFSETS.map((offset) => String(film.year + offset)),
+				random,
+			)
 			return built && { question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 		case 'first': {
 			const byYear = new Map<number, LightningFilm>()
-			for (const film of shuffle(films.filter((f) => f.year > 0), random)) if (!byYear.has(film.year)) byYear.set(film.year, film)
+			for (const film of shuffle(
+				films.filter((f) => f.year > 0),
+				random,
+			))
+				if (!byYear.has(film.year)) byYear.set(film.year, film)
 			if (byYear.size < 4) return null
 			const four = shuffle([...byYear.values()], random).slice(0, 4)
 			const oldest = four.reduce((a, b) => (b.year < a.year ? b : a))
@@ -102,17 +119,26 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 			const candidates = films.filter(hasOriginal)
 			if (candidates.length < 4) return null
 			const film = pick(candidates, random)
-			const built = choice(film.original!, candidates.filter((other) => other !== film).map((other) => other.original!), random)
+			const built = choice(
+				film.original!,
+				candidates.filter((other) => other !== film).map((other) => other.original!),
+				random,
+			)
 			return built && { question: { kind, text: `¿Cuál es el título original de «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 		case 'character': {
-			const usable = (film: LightningFilm) => film.cast.map((person) => ({ name: person.name, character: usableCharacter(person.character, film) })).filter((p): p is { name: string; character: string } => !!p.character)
+			const usable = (film: LightningFilm) =>
+				film.cast.map((person) => ({ name: person.name, character: usableCharacter(person.character, film) })).filter((p): p is { name: string; character: string } => !!p.character)
 			const candidates = films.filter((film) => usable(film).length >= 4)
 			if (!candidates.length) return null
 			const film = pick(candidates, random)
 			const people = usable(film)
 			const person = pick(people.slice(0, 4), random) // a lead, so people may know them
-			const built = choice(person.character, people.filter((p) => p !== person).map((p) => p.character), random)
+			const built = choice(
+				person.character,
+				people.filter((p) => p !== person).map((p) => p.character),
+				random,
+			)
 			return built && { question: { kind, text: `¿A quién da vida ${person.name} en «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 	}
@@ -181,7 +207,10 @@ export function figureOptions(value: number, text: string, random: () => number)
 		values = LADDER.slice(3 - rank, 7 - rank).map((factor) => (factor === 1 ? value : roundTo(value * factor, figures)))
 	}
 	const right = formatFigure(value, text)
-	const options = shuffle(values.map((v) => formatFigure(v, text)), random)
+	const options = shuffle(
+		values.map((v) => formatFigure(v, text)),
+		random,
+	)
 	return { options, answer: options.indexOf(right) }
 }
 
@@ -198,7 +227,11 @@ export function fromBank(q: BankQuestion, film: LightningFilm, random: () => num
 			return ask(['Verdadero', 'Falso'], q.answer.value ? 0 : 1)
 		case 'year': {
 			const { year } = q.answer
-			const built = choice(String(year), YEAR_OFFSETS.map((offset) => String(year + offset)), random)
+			const built = choice(
+				String(year),
+				YEAR_OFFSETS.map((offset) => String(year + offset)),
+				random,
+			)
 			return built && ask(built.options, built.answer)
 		}
 		case 'figure': {

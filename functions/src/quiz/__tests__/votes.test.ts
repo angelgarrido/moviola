@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { CreatedBy, Difficulty, Domain, QuestionKind, QuestionStatus, Topic, type Question } from '../model'
+import { CreatedBy, Difficulty, Domain, type Question, QuestionKind, QuestionStatus, Topic } from '../model'
 import { applyVotes, parseVotes, voteUpdate } from '../votes'
 import { memoryStore } from './fakes'
 
 const question = (id: string, counts: Partial<Question> = {}): Question => ({
-	id, domain: Domain.Film, about: 'film:603', related: [], lang: 'es', topic: Topic.Trivia, difficulty: Difficulty.Medium, timeSensitive: false, status: QuestionStatus.Active, createdBy: CreatedBy.Pipeline, createdAt: '',
-	body: { kind: QuestionKind.TrueFalse, text: id, answer: true }, sources: [], shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0, ...counts,
+	id,
+	domain: Domain.Film,
+	about: 'film:603',
+	related: [],
+	lang: 'es',
+	topic: Topic.Trivia,
+	difficulty: Difficulty.Medium,
+	timeSensitive: false,
+	status: QuestionStatus.Active,
+	createdBy: CreatedBy.Pipeline,
+	createdAt: '',
+	body: { kind: QuestionKind.TrueFalse, text: id, answer: true },
+	sources: [],
+	shown: 0,
+	asked: 0,
+	correct: 0,
+	likes: 0,
+	dislikes: 0,
+	wrong: 0,
+	...counts,
 })
 
 const vote = { id: 'q1', film: 603, shown: 1, likes: 2, dislikes: 0, wrong: 1 }

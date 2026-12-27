@@ -61,7 +61,11 @@ interface Titles {
 }
 
 function genresOf(detail: any): string {
-	return (detail.genres ?? []).map((genre: any) => genre.name).filter(Boolean).slice(0, GENRES_SHOWN).join(', ')
+	return (detail.genres ?? [])
+		.map((genre: any) => genre.name)
+		.filter(Boolean)
+		.slice(0, GENRES_SHOWN)
+		.join(', ')
 }
 
 /** Extra lines that make a text clue easier: the genres first, then the lead */
