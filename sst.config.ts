@@ -26,7 +26,7 @@ export default $config({
 		// `{app}/{stage}`: aísla los temas de cada despliegue en el endpoint IoT compartido de la cuenta
 		const topicPrefix = `${$app.name}/${$app.stage}`
 
-		// Secretos: se cargan desde `.secrets` con `npm run secrets:load` (ver `.secrets.template`)
+		// Secretos: se cargan desde `.secrets` con `npm run secrets:load` (ver `secrets.template`)
 		// TMDB read access token (sent as a Bearer header). The v3 API key is not used by the app.
 		const tmdbToken = new sst.Secret('SecretTmdbToken')
 		const tokenSecret = new sst.Secret('SecretRoomTokenKey')
@@ -44,8 +44,18 @@ export default $config({
 			url: { cors: { allowOrigins: [`https://${domain}`, 'http://localhost:5173'] } },
 		})
 
+		// Only the sources the page uses. The screen keeps the host code in localStorage, so a script that
+		// got in some other way must not be able to run or send it anywhere. Inline styles stay: the UI
+		// sets colours through `style` attributes. CloudFront adds it to every response.
+		const contentSecurityPolicy = $interpolate`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://image.tmdb.org; media-src 'self'; frame-src https://www.youtube-nocookie.com; connect-src 'self' ${api.url} wss://${realtime.endpoint}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
+
 		const web = new sst.aws.StaticSite('Web', {
 			path: 'web',
+			edge: {
+				viewerResponse: {
+					injection: contentSecurityPolicy.apply((csp) => `event.response.headers['content-security-policy'] = { value: ${JSON.stringify(csp)} };`),
+				},
+			},
 			build: { command: 'npm run build', output: 'dist' },
 			dev: { command: 'npm run dev' },
 			domain,
