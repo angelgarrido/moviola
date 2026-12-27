@@ -510,20 +510,42 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="row">${actButton(actor.id, 'skip', 'No lo sé', 'ghost')}</div>`
 	}
 
+	/**
+	 * While the reveal's or the clapperboard's button is about to press itself: a bar fills the button,
+	 * and anyone playing here can stop it with «¡Esperad!». Once stopped, only the button goes on.
+	 */
+	function autoPress(s: Snapshot) {
+		const auto = s.autoPress
+		const counting = auto?.paused === false
+		// The TV asks for the team in turn; a phone for its own team
+		const team = ctx.role === 'pad' ? ctx.team : ctx.role === 'host' ? s.owner : null
+		const canWait = counting && team != null
+		return {
+			/** Goes on the button that will press itself */
+			button: counting ? `style="--auto:${auto.total}ms"` : '',
+			cls: counting ? ' auto' : '',
+			wait: canWait ? `<div class="row">${actButton(team, 'wait', '¡Esperad!', 'ghost')}</div>` : '',
+		}
+	}
+
 	function revealHtml(s: Snapshot) {
 		const r = s.reveal!
 		const owner = s.teams[s.owner]
 		const canNext = ctx.role === 'host' || mine(owner)
+		const auto = autoPress(s)
 		return `<div class="reveal">${r.poster ? `<img alt="" src="${imageUrl(r.poster, 'w185')}">` : ''}
 			<div><h2>${esc(r.title)}</h2>${akaHtml(r.original)}<p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
 			${r.log.map((line) => `<p class="${line.tone}">${esc(line.text)}</p>`).join('')}</div></div>
-			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', 'primary wide') : ''}`
+			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', `primary wide${auto.cls}`, auto.button) : ''}
+			${auto.wait}`
 	}
 
 	function passHtml(s: Snapshot) {
 		const actor = s.teams[s.actor]
+		const auto = autoPress(s)
 		return `<div class="clap"><div class="clap-top"></div><div class="clap-body"><small>Escena ${s.turn + 1} · le toca a</small><strong style="color:${actor.color}">${esc(actor.name)}</strong></div></div>
-			${mine(actor) ? actButton(actor.id, 'ready', '¡Acción!', 'primary wide') : `<p class="status">Esperando a que ${esc(actor.name)} diga acción…</p>`}`
+			${mine(actor) ? actButton(actor.id, 'ready', '¡Acción!', `primary wide${auto.cls}`, auto.button) : `<p class="status">${s.autoPress?.paused === false ? `${esc(actor.name)} empieza en un momento…` : `Esperando a que ${esc(actor.name)} diga acción…`}</p>`}
+			${auto.wait}`
 	}
 
 	function renderControls(s: Snapshot) {

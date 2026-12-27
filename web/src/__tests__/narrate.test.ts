@@ -22,6 +22,7 @@ describe('TV line', () => {
 		['the uncovered title', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), '«Tiburón» · ¿lo ha dicho bien Rojos?'],
 		['the uncovered title of a saga', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón 2', saga: 'Tiburón' } }) }), '«Tiburón 2» (saga Tiburón) · ¿lo ha dicho bien Rojos?'],
 		['the pass screen', snapshot({ phase: 'pass', guess: undefined }), 'Le toca a Rojos: que pulse «¡Acción!»'],
+		['the pass screen counting down', snapshot({ phase: 'pass', guess: undefined, autoPress: { total: 3000, paused: false } }), 'Le toca a Rojos: ¡acción en 3 segundos!'],
 		['the reveal', snapshot({ phase: 'reveal', guess: undefined, reveal: { title: 'Tiburón', year: 1975, log: [], last: false } }), 'Era «Tiburón» (1975)'],
 	])('says what is happening during %s', (_, s, text) => {
 		expect(tvLine(s)?.text).toBe(text)
@@ -65,6 +66,8 @@ describe('step on each phone', () => {
 		['the placing team', snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] } }), 0, 'Colocad la película en vuestra línea: tocad un hueco y confirmad.'],
 		['another team while placing', snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] } }), 2, 'Rojos está colocando la película.'],
 		['the team on the pass screen', snapshot({ phase: 'pass', guess: undefined }), 0, 'Os toca: pulsad «¡Acción!» cuando estéis listos.'],
+		['the team on the pass screen counting down', snapshot({ phase: 'pass', guess: undefined, autoPress: { total: 3000, paused: false } }), 0, 'Os toca: empieza en 3 segundos. ¿No estáis listos? Pulsad «¡Esperad!».'],
+		['another team on the pass screen counting down', snapshot({ phase: 'pass', guess: undefined, autoPress: { total: 3000, paused: false } }), 1, 'Le toca a Rojos: empieza en 3 segundos.'],
 		['another team on the pass screen', snapshot({ phase: 'pass', guess: undefined }), 1, 'Le toca a Rojos.'],
 	])('tells %s what to do', (_, s, team, text) => {
 		expect(padStep(s, team)?.text).toBe(text)

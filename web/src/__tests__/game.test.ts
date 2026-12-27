@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import { Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
+import { AUTO_PRESS_MS, Game, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -31,10 +31,14 @@ function steppedTime() {
 	}
 }
 
-/** Time that passes exactly as long as each sleep asks, and at once, so `sleep` and `now` agree */
+/**
+ * Time that passes exactly as long as each sleep asks, and at once, so `sleep` and `now` agree. Except
+ * the auto-press countdown, which never runs out: these tests press «Siguiente turno» and «¡Acción!»
+ * themselves, and the auto-press has its own tests with stepped time.
+ */
 function instantTime() {
 	let now = 0
-	return { sleep: async (ms: number) => { now += ms }, now: () => now }
+	return { sleep: (ms: number) => (ms === AUTO_PRESS_MS ? new Promise<void>(() => {}) : Promise.resolve(void (now += ms))), now: () => now }
 }
 
 async function newGame(options: Partial<Options> = {}, teams = 2, deps: Partial<Deps> = {}) {
@@ -1051,6 +1055,7 @@ describe('time to place', () => {
 		const { game, s, clock } = await placing()
 		await clock.advance(10000)
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		await game.command(1, { a: 'wait' }) // so the reveal stays put while time goes by
 		await clock.advance(60000)
 		expect([s.phase, s.teams[0].score, s.timer]).toEqual(['reveal', POINTS.clean + POINTS.placed, undefined])
 	})
@@ -1693,5 +1698,100 @@ describe('a command whose team id is not a team', () => {
 		await expect(game.command(team as unknown as number, { a: 'steal' })).resolves.toBeUndefined()
 		await expect(game.command(team as unknown as number, { a: 'rename', name: 'Intrusos' } as Command)).resolves.toBeUndefined()
 		expect(JSON.stringify(game.snap)).toBe(before)
+	})
+})
+
+describe('«¡Acción!» and «Siguiente turno» press themselves unless a team asks to wait', () => {
+	/** Two teams, no answer clock, time that only moves when the test says so; the turn ends on a give-up */
+	const toReveal = async () => {
+		const time = steppedTime()
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false }, 2, time)
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'skip' })
+		return { game, s, time }
+	}
+
+	it('the reveal moves on to the clapperboard by itself, then the clapperboard starts the turn', async () => {
+		const { s, time } = await toReveal()
+		expect(s.phase).toBe('reveal')
+		expect(s.autoPress).toEqual({ total: AUTO_PRESS_MS, paused: false })
+		await time.advance(AUTO_PRESS_MS - 1)
+		expect(s.phase).toBe('reveal')
+		await time.advance(1)
+		expect([s.phase, s.turn, s.actor]).toEqual(['pass', 1, 1])
+		expect(s.autoPress).toEqual({ total: AUTO_PRESS_MS, paused: false })
+		await time.advance(AUTO_PRESS_MS)
+		expect([s.phase, s.turn, s.owner, s.actor]).toEqual(['guess', 1, 1, 1])
+		expect(s.autoPress).toBeUndefined()
+	})
+
+	it.each([['the team in turn', 1], ['another team', 0]])('on the clapperboard, %s can ask to wait, and then only «¡Acción!» starts the turn', async (_, waiter) => {
+		const { game, s, time } = await toReveal()
+		await time.advance(AUTO_PRESS_MS)
+		await game.command(waiter, { a: 'wait' })
+		expect(s.autoPress).toEqual({ total: AUTO_PRESS_MS, paused: true })
+		await time.advance(AUTO_PRESS_MS * 10)
+		expect([s.phase, s.actor]).toEqual(['pass', 1])
+		await game.command(0, { a: 'ready' }) // not its turn
+		expect(s.phase).toBe('pass')
+		await game.command(1, { a: 'ready' })
+		expect([s.phase, s.actor]).toEqual(['guess', 1])
+	})
+
+	it('a paused reveal waits for «Siguiente turno», and the clapperboard after it counts down again', async () => {
+		const { game, s, time } = await toReveal()
+		await game.command(1, { a: 'wait' })
+		await time.advance(AUTO_PRESS_MS * 10)
+		expect(s.phase).toBe('reveal')
+		await game.command(0, { a: 'next' })
+		expect(s.phase).toBe('pass')
+		expect(s.autoPress).toEqual({ total: AUTO_PRESS_MS, paused: false })
+	})
+
+	it('pressing the button in time is not followed by a second press when the countdown runs out', async () => {
+		const { game, s, time } = await toReveal()
+		await time.advance(AUTO_PRESS_MS - 1)
+		await game.command(0, { a: 'next' }) // to the clapperboard, whose own countdown starts now
+		await time.advance(1) // the reveal's countdown would have run out here
+		expect([s.phase, s.turn]).toEqual(['pass', 1])
+		await time.advance(AUTO_PRESS_MS - 2) // the clapperboard's countdown is 1 ms from its end
+		expect(s.phase).toBe('pass')
+	})
+
+	it('asking to wait does nothing outside the reveal and the clapperboard', async () => {
+		const time = steppedTime()
+		const { game, s } = await newGame({ steal: false }, 2, time)
+		await game.command(1, { a: 'wait' })
+		expect([s.phase, s.actor, s.autoPress]).toEqual(['guess', 0, undefined])
+	})
+
+	it('the last reveal moves on to the final score by itself', async () => {
+		const time = steppedTime()
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, rounds: 1 }, 2, time)
+		for (const team of [0, 1]) {
+			await game.command(team, { a: 'giveup' })
+			await game.command(team, { a: 'skip' })
+			if (team === 0) for (const screen of ['reveal', 'pass']) {
+				expect(s.phase).toBe(screen)
+				await time.advance(AUTO_PRESS_MS)
+			}
+		}
+		expect(s.reveal?.last).toBe(true)
+		await time.advance(AUTO_PRESS_MS)
+		expect([s.phase, s.autoPress]).toEqual(['end', undefined])
+	})
+
+	it('a screen that reloads on the clapperboard counts down again, but stays paused if a team asked to wait', async () => {
+		for (const paused of [false, true]) {
+			const { game, time } = await toReveal()
+			await time.advance(AUTO_PRESS_MS)
+			if (paused) await game.command(0, { a: 'wait' })
+			const later = steppedTime()
+			const again = new Game({ tmdb: demoTmdb, ...later, random: seeded(3), played: new Set(), onChange: () => {} }, 'TEST1')
+			await again.restore(JSON.parse(JSON.stringify(game.save())))
+			expect(again.snap.autoPress).toEqual({ total: AUTO_PRESS_MS, paused })
+			await later.advance(AUTO_PRESS_MS)
+			expect(again.snap.phase).toBe(paused ? 'pass' : 'guess')
+		}
 	})
 })
