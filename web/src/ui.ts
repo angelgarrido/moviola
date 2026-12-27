@@ -152,7 +152,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const myTurn = ctx.role === 'pad' && inGame && ctx.team === s.actor
 		const kicker = myTurn ? '¡Os toca!' : (KICKER[`${s.phase}:${s.kind}`] ?? '')
 		const me = ctx.role === 'pad' && ctx.team != null ? s.teams[ctx.team] : null
-		const round = inGame ? `Ronda ${Math.floor(s.turn / s.teams.length) + 1} de ${s.opts.rounds} · ` : ''
+		const round = inGame ? `<span class="round">Ronda ${Math.floor(s.turn / s.teams.length) + 1} de ${s.opts.rounds}</span>` : ''
 		if (!inGame) confirmingEnd = false
 		setHtml('marquee', `
 			<img class="brand" src="/logo.svg" alt="Moviola">
@@ -160,7 +160,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			: inGame && actor ? `<div class="turn${myTurn ? ' mine' : ''}"><span class="kicker">${esc(kicker)}</span><span class="who"><span class="ava">${chr(actor, moodOf(actor, s))}</span>${esc(actor.name)}</span></div>` : '<div class="turn"></div>'}
 			<div class="meta">
 				${me ? `<span class="me" style="--c:${me.color}">${esc(me.name)}</span>` : ''}
-				<span>${round}Sala <b>${esc(s.room)}</b></span>
+				${round}<span class="room">Sala <b>${esc(s.room)}</b></span>
 				<span class="dot ${status}" title="${status === 'online' ? 'Conectado' : 'Sin conexión'}"></span>
 				${ctx.changeTeam ? `<button class="ghost small" data-ui="changeTeam">${ctx.role === 'viewer' ? 'Elegir equipo' : 'Cambiar de equipo'}</button>` : ''}
 				${ctx.role === 'host' && s.phase === 'lobby' ? '<button class="ghost small" data-ui="guide" data-guide-open>¿Cómo se juega?</button>' : ''}
@@ -503,11 +503,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			? `<div class="card"><span class="year">${item.card.year}</span><span>${esc(item.card.title)}</span></div>`
 			: `<button class="slot${item.slot === p.aim ? ' aimed' : ''}" data-act="aim" data-team="${actor.id}" data-i="${item.slot}" aria-pressed="${item.slot === p.aim}">${esc(item.label)}</button>`).join('')
 		const confirm = p.aim != null ? actButton(actor.id, 'slot', 'Colocar aquí', 'primary wide', `data-i="${p.aim}"`) : '<p class="muted">Tocad un hueco para elegirlo; la pantalla lo enseña a todos antes de colocar.</p>'
+		// «No lo sé» above the line, away from the gaps, so a tap meant for a gap never skips the card
 		return `${placeTitle}<p class="${p.tone}">${esc(p.msg)}</p>
 			<p class="muted">${esc(p.help)}</p>
+			<div class="row">${actButton(actor.id, 'skip', 'No lo sé', 'ghost')}</div>
 			<div class="strip" style="--c:${actor.color}">${line}</div>
-			${confirm}
-			<div class="row">${actButton(actor.id, 'skip', 'No lo sé', 'ghost')}</div>`
+			${confirm}`
 	}
 
 	function revealHtml(s: Snapshot) {
@@ -888,6 +889,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		root.dataset.phase = s.phase
 		// The TV (and a viewer on another screen) fits the game in one screen; see `html.tv-game` in style.css
 		document.documentElement.classList.toggle('tv-game', inGame && ctx.role !== 'pad')
+		// A team's phone is only a controller: one screen, no scrolling; see `html.pad-game` in style.css
+		document.documentElement.classList.toggle('pad-game', inGame && ctx.role === 'pad')
 		root.classList.toggle('my-turn', ctx.role === 'pad' && inGame && s.phase !== 'rebound' && ctx.team === s.actor) // on an offer it is nobody's turn yet
 		if (ctx.role === 'pad') nudge(s)
 		$('layout').hidden = !inGame
