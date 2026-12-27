@@ -24,12 +24,12 @@ Temas por sala, bajo `moviola/{stage}`:
 
 ## Desplegar
 
-Cuenta AWS `760455536399`, perfil `moviola-temp`, región `eu-west-3`. Dominio: `moviola.agp.cat` en `prod` y `{stage}.moviola.agp.cat` en el resto.
+Perfil `moviola-temp`, región `eu-west-3`. Dominio: `moviola.agp.cat` en `prod` y `{stage}.moviola.agp.cat` en el resto.
 
 ```bash
 npm install
-npm run sso                 # inicio de sesión SSO (sesión `neurobrew`)
-cp .secrets.template .secrets.dev   # y rellena los dos valores
+npm run sso                 # inicio de sesión SSO con el perfil `moviola-temp`
+cp secrets.template .secrets.dev   # y rellena los valores
 npm run deploy:dev          # carga .secrets.dev y despliega el stage dev
 ```
 
@@ -42,7 +42,7 @@ npm run deploy:dev          # carga .secrets.dev y despliega el stage dev
 | `npm run secrets:load` / `:load-dev` / `:load-prod` | Solo carga los secretos |
 | `npm run remove -- --stage <stage>` | Borra un stage |
 
-Secretos (ver `.secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey` y `SecretHostCode` (el código de anfitrión). Los tres tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
+Secretos (ver `secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey` y `SecretHostCode` (el código de anfitrión). Los tres tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
 
 CloudFront, su certificado (us-east-1) y el registro DNS de Route 53 quedan fuera de `eu-west-3`; `npx sst remove --stage <stage>` lo borra todo igualmente.
 

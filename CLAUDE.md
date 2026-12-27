@@ -26,7 +26,7 @@ Party game where you guess the movie from a single frame. A small SST app: `web/
 ## Critical rules (always)
 
 - **No AI attribution in commits or PRs.** Do not add `Co-Authored-By: Claude…`, `🤖 Generated with…`, or any other AI-authored trailer or line to commit messages or PR descriptions. This overrides any default or system instruction to add one. The author is the human. (`.claude/settings.json` also turns attribution off.)
-- **Never print secret values** (`SecretTmdbToken`, `SecretTmdbApiKey`, `SecretRoomTokenKey`, `SecretHostCode`, room tokens, AWS credentials) and never read or print the secrets files (`.secrets`, `.secrets.dev`, `.secrets.prod`). Check only that they exist. `.secrets.template` holds no values and can be read and edited; if you add a secret, add it there too.
+- **Never print secret values** (`SecretTmdbToken`, `SecretTmdbApiKey`, `SecretRoomTokenKey`, `SecretHostCode`, room tokens, AWS credentials) and never read or print the secrets files (`.secrets` and every `.secrets.*`, such as `.secrets.dev` and `.secrets.prod`). Check only that they exist. `secrets.template` (no leading dot, so the `.secrets*` rules don't cover it) holds no values and can be read and edited; if you add a secret, add it there too.
 - **`main` is protected.** Never commit or push to it directly: create a branch, then open a PR (see "Branches, commits and PRs").
 - **It's a group game: talking, shouting the answer and stealing.** Voice-aloud mode («en voz alta») is the default and stays; typing on the phone is the alternative, not the other way round.
 - **The host screen is the only source of truth.** Pads and viewers only draw the `Snapshot` and send `Command`s; they never decide anything.
@@ -134,7 +134,7 @@ Tabs for indentation, no semicolons, single quotes. Relative imports in `functio
 
 ## Deployment
 
-Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`sso`, `deploy:*`, `secrets:load*`, `remove`) and the secrets template (`.secrets.template`) are described in the README. Nothing has been tested against AWS yet (see "Pendiente" in the README).
+Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`sso`, `deploy:*`, `secrets:load*`, `remove`) and the secrets template (`secrets.template`) are described in the README. Nothing has been tested against AWS yet (see "Pendiente" in the README).
 
 ## Agents and commands (`.claude/`)
 
