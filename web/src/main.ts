@@ -2,13 +2,13 @@
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
-import { ApiError, DEMO, type Session, createRoom, fetchInvite, joinRoom, makeTmdb } from './api'
+import { ApiError, createRoom, DEMO, fetchInvite, joinRoom, makeTmdb, type Session } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies } from './game'
 import { openGuide } from './guideView'
-import { INVITE_REFRESH_MS, INVITE_RETRY_MS, formatJoinCode, parseJoinCode } from './invite'
+import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
 import { readSavedHost, readSavedPad } from './session'
@@ -54,7 +54,15 @@ document.addEventListener('keydown', (event) => {
 	if (active instanceof HTMLInputElement && (direction === 'left' || direction === 'right')) return
 	const controls = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0)
 	const from = active && controls.includes(active) ? active : null
-	const target = from ? controls[nearestInDirection(from.getBoundingClientRect(), controls.map((el) => el.getBoundingClientRect()), direction)] : controls[0]
+	const target = from
+		? controls[
+				nearestInDirection(
+					from.getBoundingClientRect(),
+					controls.map((el) => el.getBoundingClientRect()),
+					direction,
+				)
+			]
+		: controls[0]
 	if (!target) return
 	event.preventDefault()
 	target.focus()
@@ -238,8 +246,13 @@ async function host(session: Session, saved?: unknown) {
 	keepInviteFresh(session, (invite) => ui?.setJoin(withParams({ sala: session.room, inv: invite }), formatJoinCode(session.room, invite)))
 
 	// El latido repara mensajes perdidos y pone al día a los espectadores, que no pueden pedir el estado
-	setInterval(() => { countPads(); channel?.publish(clone(game.snap)) }, HEARTBEAT_MS)
-	addEventListener('beforeunload', (event) => { if (game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault() })
+	setInterval(() => {
+		countPads()
+		channel?.publish(clone(game.snap))
+	}, HEARTBEAT_MS)
+	addEventListener('beforeunload', (event) => {
+		if (game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault()
+	})
 }
 
 /**
@@ -265,7 +278,9 @@ function keepInviteFresh(session: Session, show: (invite: string) => void) {
 		}
 		timer = window.setTimeout(refresh, delay)
 	}
-	document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh() })
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) void refresh()
+	})
 	void refresh()
 }
 
@@ -313,8 +328,13 @@ function playedMovies(): PlayedMovies {
 			}
 			save()
 		},
-		clear: () => { ids.clear(); save() },
-		get size() { return ids.size },
+		clear: () => {
+			ids.clear()
+			save()
+		},
+		get size() {
+			return ids.size
+		},
 	}
 }
 
@@ -386,7 +406,10 @@ async function join(room: string, invite: string | undefined) {
 		app.innerHTML = ''
 		const team = choice ?? null
 		ui = createUi(app, {
-			role: team == null ? 'viewer' : 'pad', team, search: makeTmdb(session.token), changeTeam,
+			role: team == null ? 'viewer' : 'pad',
+			team,
+			search: makeTmdb(session.token),
+			changeTeam,
 			act: (teamId, cmd) => channel.publish({ t: 'cmd', pad: padId, team: teamId, cmd } satisfies PadMessage),
 		})
 		if (latest) ui.update(latest)
@@ -424,13 +447,20 @@ async function join(room: string, invite: string | undefined) {
 		startUi()
 	})
 
-	const channel = openChannel(session, (snapshot: Snapshot) => {
-		if (!snapshot || snapshot.room !== room) return
-		latest = snapshot
-		if (ui) return ui.update(snapshot)
-		if (choice !== undefined && (choice === null || snapshot.teams[choice])) return startUi()
-		showPicker(snapshot)
-	}, (status) => { ui?.setStatus(status); if (status === 'online') hello() })
+	const channel = openChannel(
+		session,
+		(snapshot: Snapshot) => {
+			if (!snapshot || snapshot.room !== room) return
+			latest = snapshot
+			if (ui) return ui.update(snapshot)
+			if (choice !== undefined && (choice === null || snapshot.teams[choice])) return startUi()
+			showPicker(snapshot)
+		},
+		(status) => {
+			ui?.setStatus(status)
+			if (status === 'online') hello()
+		},
+	)
 
 	setInterval(hello, PAD_HELLO_MS)
 	setTimeout(() => {

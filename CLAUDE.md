@@ -49,11 +49,13 @@ npx vitest run web/src/__tests__/game.test.ts    # one file
 npx vitest run -t "robo"                         # tests whose name contains the text
 npm run typecheck                                # tsc for web and functions
 npm run build                                    # web build
+npm run format                                   # biome: format every file in place
+npm run check                                    # biome: format and lint check (CI runs `biome ci .`)
 npm run demo                                     # Vite at http://localhost:5173/?demo, no AWS
 npm run dev                                      # sst dev (needs AWS)
 ```
 
-Before handing over, run `npm run test:coverage`, `npm run typecheck` and `npm run build`. To see UI changes, run `npm run demo` and open `/?demo` in two tabs (one as the screen, one as a pad).
+Before handing over, run `npm run test:coverage`, `npm run typecheck`, `npm run build` and `npm run check`. A Husky pre-commit hook runs `biome check` on the staged files and blocks the commit if they aren't formatted: run `npm run format` and stage again. To see UI changes, run `npm run demo` and open `/?demo` in two tabs (one as the screen, one as a pad).
 
 ## Branches, commits and PRs
 
@@ -116,7 +118,7 @@ Without an issue, leave out the number (`fix/steal-after-rebound`). Branch names
 ## CI
 
 `.github/workflows/ci.yml` runs on every PR and every push to `main`, with three jobs, all required to merge into `main`:
-- `checks`: `npm ci`, `test:coverage` (tests plus the coverage floor), typecheck and build
+- `checks`: `npm ci`, `biome ci .` (format and lint), `test:coverage` (tests plus the coverage floor), typecheck and build
 - `attribution`: fails if a new commit has an AI author or attribution line
 - `secrets`: a gitleaks scan for committed secrets
 
@@ -134,7 +136,7 @@ Logo, colours, typography, characters and tone of voice: `docs/brand/brand-book.
 
 ## Style
 
-Tabs for indentation, no semicolons, single quotes. Relative imports in `functions/` use the `.js` extension.
+Tabs for indentation, no semicolons, single quotes, enforced by Biome (`biome.json`). Relative imports in `functions/` use the `.js` extension.
 
 ## Deployment
 

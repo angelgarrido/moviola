@@ -72,7 +72,7 @@ describe('creating a room', () => {
 })
 
 describe('joining a room', () => {
-	it.each(['pad', 'viewer'])('gives a %s token to whoever brings the room\'s current invite', async (role) => {
+	it.each(['pad', 'viewer'])("gives a %s token to whoever brings the room's current invite", async (role) => {
 		const { status, data } = await call('POST', '/rooms/BCDFG/join', { body: { role, invite: invite() } })
 		expect(status).toBe(200)
 		expect(verifyToken(data.token, 'firma-de-prueba')).toMatchObject({ room: 'BCDFG', role })
@@ -110,7 +110,7 @@ describe('joining a room', () => {
 })
 
 describe('a fresh invite for the TV', () => {
-	it('goes to the room\'s own screen, and works for joining', async () => {
+	it("goes to the room's own screen, and works for joining", async () => {
 		const created = await call('POST', '/rooms', { body: { code: 'la casa de la moviola' } })
 		const { status, data } = await call('POST', `/rooms/${created.data.room}/invite`, { token: created.data.token })
 		expect(status).toBe(200)
@@ -132,7 +132,7 @@ describe('a fresh invite for the TV', () => {
 })
 
 describe('the TMDB proxy', () => {
-	it('sends the screen\'s request on with the server\'s credentials, never the client\'s', async () => {
+	it("sends the screen's request on with the server's credentials, never the client's", async () => {
 		const { status } = await call('GET', '/tmdb/discover/movie', { token: await hostToken(), query: 'language=es-ES&page=1' })
 		expect(status).toBe(200)
 		expect(fetchMock).toHaveBeenCalledTimes(1)

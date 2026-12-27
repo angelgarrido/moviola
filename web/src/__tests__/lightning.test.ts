@@ -10,7 +10,10 @@ function seeded(seed: number) {
 }
 
 const film = (i: number, extra: Partial<LightningFilm> = {}): LightningFilm => ({
-	title: `Película ${i}`, original: `Movie ${i}`, year: 1970 + i * 3, poster: `p${i}`,
+	title: `Película ${i}`,
+	original: `Movie ${i}`,
+	year: 1970 + i * 3,
+	poster: `p${i}`,
 	cast: ['A', 'B', 'C', 'D', 'E'].map((letter, order) => ({ name: `Actor ${letter}${i}`, character: `Personaje ${letter}${i}` })),
 	...extra,
 })
@@ -62,10 +65,16 @@ describe('the lightning round questions', () => {
 	})
 
 	it('a character question asks who an actor plays, with characters from the same film, leaving out voices and any that carry the title', () => {
-		const tricky = film(1, { cast: [
-			{ name: 'Ana', character: 'Lola' }, { name: 'Bea', character: 'El fantasma de Película 1' }, { name: 'Carla', character: 'Gato (voz)' },
-			{ name: 'Dani', character: 'Rita' }, { name: 'Eva', character: 'Marta' }, { name: 'Flor', character: 'Sara' },
-		] })
+		const tricky = film(1, {
+			cast: [
+				{ name: 'Ana', character: 'Lola' },
+				{ name: 'Bea', character: 'El fantasma de Película 1' },
+				{ name: 'Carla', character: 'Gato (voz)' },
+				{ name: 'Dani', character: 'Rita' },
+				{ name: 'Eva', character: 'Marta' },
+				{ name: 'Flor', character: 'Sara' },
+			],
+		})
 		const [{ question, answer }] = buildLightning([tricky], seeded(5), { kinds: ['character'] })
 		expect(question.text).toMatch(/^¿A quién da vida (Ana|Dani|Eva|Flor) en «Película 1»\?$/)
 		expect([...question.options].sort()).toEqual(['Lola', 'Marta', 'Rita', 'Sara'])

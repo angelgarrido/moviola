@@ -3,7 +3,7 @@
 // searched anyway, as the admin's «Buscar ahora» does.
 // Each film costs model calls (and counts against the day's cap): queue only what you mean to pay for.
 
-import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs'
+import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
 import { Resource } from 'sst'
 
 const ids = process.argv.slice(2).filter((arg) => /^\d+$/.test(arg))

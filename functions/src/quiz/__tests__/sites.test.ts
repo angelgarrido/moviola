@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { promptLoader, renderPrompt } from '../prompts'
-import { BLOCKED_FILM_SITES, FILM_SITES, REFUSED_BY_SEARCH, isAllowedSite, refusedDomains } from '../sites'
+import { BLOCKED_FILM_SITES, FILM_SITES, isAllowedSite, REFUSED_BY_SEARCH, refusedDomains } from '../sites'
 import { QuizTask, TASKS } from '../tasks'
 
 describe('the allowed sites', () => {
@@ -11,11 +11,17 @@ describe('the allowed sites', () => {
 		expect(FILM_SITES.filter((site) => BLOCKED_FILM_SITES.includes(site))).toEqual([])
 	})
 
-	it('none is one that Anthropic\'s web search refuses', () => {
+	it("none is one that Anthropic's web search refuses", () => {
 		expect(FILM_SITES.filter((site) => REFUSED_BY_SEARCH.includes(site))).toEqual([])
 	})
 
-		it.each([['hola.com', true], ['www.hola.com', true], ['cine.hola.com', true], ['imdb.com', false], ['nothola.com', false]])('%s is allowed: %s', (site, allowed) => {
+	it.each([
+		['hola.com', true],
+		['www.hola.com', true],
+		['cine.hola.com', true],
+		['imdb.com', false],
+		['nothola.com', false],
+	])('%s is allowed: %s', (site, allowed) => {
 		expect(isAllowedSite(site)).toBe(allowed)
 	})
 })
@@ -38,12 +44,15 @@ describe('the prompt files', () => {
 })
 
 describe('the domains a web search refuses', () => {
-	it('reads them from the API\'s message', () => {
+	it("reads them from the API's message", () => {
 		const message = "400 The following domains are not accessible to our user agent: ['antena3.com', 'clarin.com', 'rtve.es']. Read more: https://support.anthropic.com/en/articles/8896518"
 		expect(refusedDomains(message)).toEqual(['antena3.com', 'clarin.com', 'rtve.es'])
 	})
 
-	it.each([['another error', '400 Your credit balance is too low'], ['an empty list', 'not accessible to our user agent: []']])('finds none in %s', (_, message) => {
+	it.each([
+		['another error', '400 Your credit balance is too low'],
+		['an empty list', 'not accessible to our user agent: []'],
+	])('finds none in %s', (_, message) => {
 		expect(refusedDomains(message)).toEqual([])
 	})
 })

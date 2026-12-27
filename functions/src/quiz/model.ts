@@ -3,12 +3,19 @@
 
 import { sameText } from './text.js'
 
-export enum Domain { Film = 'film', Music = 'music' }
+export enum Domain {
+	Film = 'film',
+	Music = 'music',
+}
 
 /** What a question can be about */
 export enum EntityKind {
-	Film = 'film', Person = 'person', Saga = 'saga',
-	Artist = 'artist', Record = 'record', Song = 'song',
+	Film = 'film',
+	Person = 'person',
+	Saga = 'saga',
+	Artist = 'artist',
+	Record = 'record',
+	Song = 'song',
 }
 
 export enum QuestionKind {
@@ -28,27 +35,65 @@ export enum QuestionKind {
 }
 
 export enum Topic {
-	Gossip = 'gossip', Story = 'story', Career = 'career', Production = 'production',
-	BoxOffice = 'box-office', Awards = 'awards', Trivia = 'trivia', Quote = 'quote', Soundtrack = 'soundtrack',
+	Gossip = 'gossip',
+	Story = 'story',
+	Career = 'career',
+	Production = 'production',
+	BoxOffice = 'box-office',
+	Awards = 'awards',
+	Trivia = 'trivia',
+	Quote = 'quote',
+	Soundtrack = 'soundtrack',
 }
 
-export enum Difficulty { Easy = 'easy', Medium = 'medium', Hard = 'hard' }
+export enum Difficulty {
+	Easy = 'easy',
+	Medium = 'medium',
+	Hard = 'hard',
+}
 
 /** What a question is for: the film is known and the question is about it, or the film is the answer */
-export enum QuestionPurpose { AboutFilm = 'about-film', GuessFilm = 'guess-film' }
+export enum QuestionPurpose {
+	AboutFilm = 'about-film',
+	GuessFilm = 'guess-film',
+}
 
 /** What kind of thing answers it, so wrong options can later come from real data (nearby years, the rest of the cast) */
 export enum AnswerType {
-	Year = 'year', Number = 'number', Person = 'person', Film = 'film', Place = 'place',
-	Organisation = 'organisation', Character = 'character', Other = 'other', Statement = 'statement',
+	Year = 'year',
+	Number = 'number',
+	Person = 'person',
+	Film = 'film',
+	Place = 'place',
+	Organisation = 'organisation',
+	Character = 'character',
+	Other = 'other',
+	Statement = 'statement',
 }
-export enum QuestionStatus { Active = 'active', Hidden = 'hidden', Deleted = 'deleted' }
-export enum CreatedBy { Pipeline = 'pipeline', Admin = 'admin', Import = 'import' }
+export enum QuestionStatus {
+	Active = 'active',
+	Hidden = 'hidden',
+	Deleted = 'deleted',
+}
+export enum CreatedBy {
+	Pipeline = 'pipeline',
+	Admin = 'admin',
+	Import = 'import',
+}
 
 /** Where a music clip comes from; the game plays its preview through that provider */
-export enum AudioProvider { ITunes = 'itunes', Deezer = 'deezer', Spotify = 'spotify' }
+export enum AudioProvider {
+	ITunes = 'itunes',
+	Deezer = 'deezer',
+	Spotify = 'spotify',
+}
 
-export interface AudioTrack { provider: AudioProvider; id: string; title: string; artist: string }
+export interface AudioTrack {
+	provider: AudioProvider
+	id: string
+	title: string
+	artist: string
+}
 
 /** What a question shows and what answers it, by kind */
 export type QuestionBody =
@@ -60,7 +105,10 @@ export type QuestionBody =
 	| { kind: QuestionKind.Quote; quote: string; speaker?: string; answer: string; options: string[] }
 	| { kind: QuestionKind.Audio; track: AudioTrack; answer: string; options: string[] }
 
-export interface Source { url: string; site: string }
+export interface Source {
+	url: string
+	site: string
+}
 
 /** A stored question: its body plus what it is about, where it came from and how it has played */
 export interface Question {
@@ -115,14 +163,22 @@ export function validateBody(body: unknown): string[] {
 	const problems: string[] = []
 	if (!body || typeof body !== 'object') return ['kind: not a question']
 	const b = body as Record<string, unknown>
-	const needText = () => { if (!isText(b.text, LIMITS.text)) problems.push(`text: required, up to ${LIMITS.text} characters`) }
-	const needAnswer = () => { if (!isText(b.answer, LIMITS.answer)) problems.push(`answer: required, up to ${LIMITS.answer} characters`) }
+	const needText = () => {
+		if (!isText(b.text, LIMITS.text)) problems.push(`text: required, up to ${LIMITS.text} characters`)
+	}
+	const needAnswer = () => {
+		if (!isText(b.answer, LIMITS.answer)) problems.push(`answer: required, up to ${LIMITS.answer} characters`)
+	}
 	switch (b.kind) {
 		case QuestionKind.Open:
-			needText(); needAnswer(); checkOptions(b.answer, b.options, [0, 3], problems)
+			needText()
+			needAnswer()
+			checkOptions(b.answer, b.options, [0, 3], problems)
 			break
 		case QuestionKind.Choice:
-			needText(); needAnswer(); checkOptions(b.answer, b.options, [3], problems)
+			needText()
+			needAnswer()
+			checkOptions(b.answer, b.options, [3], problems)
 			break
 		case QuestionKind.Number:
 			needText()
@@ -144,13 +200,16 @@ export function validateBody(body: unknown): string[] {
 			if (!isText(b.quote, LIMITS.quote)) problems.push(`quote: required, up to ${LIMITS.quote} characters`)
 			if (b.speaker !== undefined && !isText(b.speaker, LIMITS.option)) problems.push('speaker: up to 80 characters')
 			// No stored options is fine: the game can take three other films from its own pool
-			needAnswer(); checkOptions(b.answer, b.options, [0, 3], problems)
+			needAnswer()
+			checkOptions(b.answer, b.options, [0, 3], problems)
 			break
 		case QuestionKind.Audio: {
 			const track = b.track as Record<string, unknown> | undefined
 			const providers: unknown[] = Object.values(AudioProvider)
-			if (!track || !providers.includes(track.provider) || !isText(track.id, 100) || !isText(track.title, LIMITS.answer) || !isText(track.artist, LIMITS.answer)) problems.push('track: provider, id, title and artist')
-			needAnswer(); checkOptions(b.answer, b.options, [0, 3], problems)
+			if (!track || !providers.includes(track.provider) || !isText(track.id, 100) || !isText(track.title, LIMITS.answer) || !isText(track.artist, LIMITS.answer))
+				problems.push('track: provider, id, title and artist')
+			needAnswer()
+			checkOptions(b.answer, b.options, [0, 3], problems)
 			break
 		}
 		default:

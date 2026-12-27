@@ -12,9 +12,13 @@ export function confetti(amount: number, tint?: string) {
 	const height = (canvas.height = innerHeight)
 	const colors = tint ? [tint, tint, ...COLORS] : COLORS
 	const parts = Array.from({ length: amount }, () => ({
-		x: width / 2 + (Math.random() - 0.5) * width * 0.4, y: height * 0.4,
-		vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 14 - 4,
-		size: 5 + Math.random() * 8, angle: Math.random() * 6, spin: (Math.random() - 0.5) * 0.5,
+		x: width / 2 + (Math.random() - 0.5) * width * 0.4,
+		y: height * 0.4,
+		vx: (Math.random() - 0.5) * 16,
+		vy: -Math.random() * 14 - 4,
+		size: 5 + Math.random() * 8,
+		angle: Math.random() * 6,
+		spin: (Math.random() - 0.5) * 0.5,
 		color: colors[Math.floor(Math.random() * colors.length)],
 	}))
 	const started = performance.now()
@@ -25,9 +29,16 @@ export function confetti(amount: number, tint?: string) {
 		if (age > DURATION) return
 		ctx.globalAlpha = Math.max(0, 1 - age / DURATION)
 		for (const p of parts) {
-			p.vy += 0.42; p.x += p.vx; p.y += p.vy; p.angle += p.spin
-			ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle); ctx.fillStyle = p.color
-			ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66); ctx.restore()
+			p.vy += 0.42
+			p.x += p.vx
+			p.y += p.vy
+			p.angle += p.spin
+			ctx.save()
+			ctx.translate(p.x, p.y)
+			ctx.rotate(p.angle)
+			ctx.fillStyle = p.color
+			ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66)
+			ctx.restore()
 		}
 		requestAnimationFrame(tick)
 	}

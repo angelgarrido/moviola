@@ -3,9 +3,9 @@
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, pickWeighted } from './clues'
-import { AVATARS, TEAM_COLORS, freshAvatar, funnyName } from './names'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, pickWeighted } from './clues'
 import { buildLightning, type LightningFilm, type LightningQuestion } from './lightning'
+import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
@@ -64,8 +64,14 @@ interface Movie extends Card {
 function filmFor(movie: Movie, detail: any): LightningFilm {
 	const cast = Array.isArray(detail?.credits?.cast) ? detail.credits.cast : []
 	return {
-		title: movie.title, original: movie.original, year: movie.year, poster: movie.poster,
-		cast: cast.filter((p: any) => typeof p?.name === 'string' && typeof p?.character === 'string').slice(0, 8).map((p: any) => ({ name: p.name, character: p.character })),
+		title: movie.title,
+		original: movie.original,
+		year: movie.year,
+		poster: movie.poster,
+		cast: cast
+			.filter((p: any) => typeof p?.name === 'string' && typeof p?.character === 'string')
+			.slice(0, 8)
+			.map((p: any) => ({ name: p.name, character: p.character })),
 	}
 }
 
@@ -121,14 +127,29 @@ interface CategoryDeck {
 }
 
 export const norm = (text: string | undefined) =>
-	(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+	(text ?? '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, '')
 
 export const defaultOptions = (): Options => ({
 	// En voz alta por defecto: es un juego de grupo, no de teclear cada uno en su móvil
 	// The zoomed-in crop is the default difficulty; the whole frame is the easier choice
-	cats: [0], clues: CLUE_KINDS.map((kind) => kind.id), rounds: 8, zoom: true, aloud: true, trailer: false,
-	rebound: true, lineRebound: true, steal: true, stealsPerTeam: 2, depth: 50, answerTime: 30,
-	noShorts: true, lightning: 2,
+	cats: [0],
+	clues: CLUE_KINDS.map((kind) => kind.id),
+	rounds: 8,
+	zoom: true,
+	aloud: true,
+	trailer: false,
+	rebound: true,
+	lineRebound: true,
+	steal: true,
+	stealsPerTeam: 2,
+	depth: 50,
+	answerTime: 30,
+	noShorts: true,
+	lightning: 2,
 })
 
 /** 2: clocks carry their length; saves from before the time limits are refused, not half-read */
@@ -190,10 +211,21 @@ export class Game {
 	 */
 	private films: LightningFilm[] = []
 	/** The lightning round in course: its questions with their answers, and each team's picks and score */
-	private blitz: { id: number; questions: { question: LightningQuestion; answer: number }[]; index: number; askedAt: number; picks: Map<number, { i: number; ms: number }>; right: number[]; ms: number[] } | null = null
+	private blitz: {
+		id: number
+		questions: { question: LightningQuestion; answer: number }[]
+		index: number
+		askedAt: number
+		picks: Map<number, { i: number; ms: number }>
+		right: number[]
+		ms: number[]
+	} | null = null
 	private blitzId = 0
 
-	constructor(private readonly deps: Deps, room: string) {
+	constructor(
+		private readonly deps: Deps,
+		room: string,
+	) {
 		this.snap = { v: 0, room, phase: 'lobby', opts: defaultOptions(), teams: [], turn: 0, owner: 0, actor: 0, kind: 'turn' }
 		this.addTeam()
 		this.addTeam()
@@ -206,10 +238,19 @@ export class Game {
 		if (this.snap.phase !== 'lobby' || teams.length >= MAX_TEAMS) return
 		teams.push({
 			id: teams.length,
-			name: funnyName(teams.map((t) => t.name), this.deps.random),
+			name: funnyName(
+				teams.map((t) => t.name),
+				this.deps.random,
+			),
 			color: TEAM_COLORS[teams.length % TEAM_COLORS.length],
-			avatar: freshAvatar(teams.map((t) => t.avatar), this.deps.random),
-			score: 0, steals: this.snap.opts.stealsPerTeam, timeline: [], pads: 0,
+			avatar: freshAvatar(
+				teams.map((t) => t.avatar),
+				this.deps.random,
+			),
+			score: 0,
+			steals: this.snap.opts.stealsPerTeam,
+			timeline: [],
+			pads: 0,
 		})
 		this.emit()
 	}
@@ -252,7 +293,10 @@ export class Game {
 		let changed = false
 		for (const team of this.snap.teams) {
 			const pads = counts[team.id] ?? 0
-			if (team.pads !== pads) { team.pads = pads; changed = true }
+			if (team.pads !== pads) {
+				team.pads = pads
+				changed = true
+			}
 		}
 		if (changed) this.emit()
 	}
@@ -275,8 +319,19 @@ export class Game {
 		if (current?.guest && guest) current.guest = { ...current.guest, base: this.elapsed(guest), since: null }
 		if (current?.placeClock && placeClock) current.placeClock = { ...current.placeClock, base: this.elapsed(placeClock), since: null }
 		return clone({
-			version: SAVE_VERSION, snap: { ...this.snap, fx: undefined }, current, clockRunning: clock?.since != null, guestRunning: guest?.since != null, placeRunning: placeClock?.since != null,
-			pool: this.pool, replays: this.replays, seen: [...this.seen], decks: this.decks, fxId: this.fxId, frameId: this.frameId, films: this.films,
+			version: SAVE_VERSION,
+			snap: { ...this.snap, fx: undefined },
+			current,
+			clockRunning: clock?.since != null,
+			guestRunning: guest?.since != null,
+			placeRunning: placeClock?.since != null,
+			pool: this.pool,
+			replays: this.replays,
+			seen: [...this.seen],
+			decks: this.decks,
+			fxId: this.fxId,
+			frameId: this.frameId,
+			films: this.films,
 		})
 	}
 
@@ -380,7 +435,21 @@ export class Game {
 		this.current = null
 		this.blitz = null
 		this.gameId++
-		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, offer: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined, autoPress: undefined, lightning: undefined })
+		Object.assign(this.snap, {
+			phase: 'lobby',
+			frame: undefined,
+			clue: undefined,
+			timer: undefined,
+			unveil: undefined,
+			guess: undefined,
+			offer: undefined,
+			place: undefined,
+			reveal: undefined,
+			trailer: undefined,
+			error: undefined,
+			autoPress: undefined,
+			lightning: undefined,
+		})
 		this.emit()
 	}
 
@@ -446,7 +515,21 @@ export class Game {
 	private async startTurn() {
 		const s = this.snap
 		this.current = null
-		Object.assign(s, { phase: 'loading', owner: s.turn % s.teams.length, kind: 'turn', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined, autoPress: undefined })
+		Object.assign(s, {
+			phase: 'loading',
+			owner: s.turn % s.teams.length,
+			kind: 'turn',
+			frame: undefined,
+			clue: undefined,
+			timer: undefined,
+			unveil: undefined,
+			guess: undefined,
+			place: undefined,
+			reveal: undefined,
+			trailer: undefined,
+			error: undefined,
+			autoPress: undefined,
+		})
 		s.actor = s.owner
 		this.emit()
 		const game = this.gameId
@@ -463,7 +546,23 @@ export class Game {
 			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
 			if (this.gameId !== game) return
 			this.films.push(filmFor(movie, detail))
-			this.current = { movie, clue, main, extra, pos: `${15 + r() * 70}% ${15 + r() * 70}%`, tries: 0, hintUsed: false, opened: false, sagaHit: false, clock, guest: null, placeClock: null, ownerPoints: 0, busy: false, log: [] }
+			this.current = {
+				movie,
+				clue,
+				main,
+				extra,
+				pos: `${15 + r() * 70}% ${15 + r() * 70}%`,
+				tries: 0,
+				hintUsed: false,
+				opened: false,
+				sagaHit: false,
+				clock,
+				guest: null,
+				placeClock: null,
+				ownerPoints: 0,
+				busy: false,
+				log: [],
+			}
 		} catch (error) {
 			if (this.gameId !== game) return
 			return this.fail(messageOf(error))
@@ -546,12 +645,7 @@ export class Game {
 		if (this.current !== turn) return
 		const outOfTries = !guess || revealed || turn.tries >= TRIES_PER_TURN
 		if (outOfTries) return this.ownerMisses(guess?.title, revealed, answered)
-		this.setGuess(
-			turn.sagaHit
-				? `Casi: «${guess.title}» es de la misma saga. Punto de saga asegurado; queda un intento.`
-				: `No es «${guess.title}». Queda un intento.`,
-			TRIES_PER_TURN - turn.tries,
-		)
+		this.setGuess(turn.sagaHit ? `Casi: «${guess.title}» es de la misma saga. Punto de saga asegurado; queda un intento.` : `No es «${guess.title}». Queda un intento.`, TRIES_PER_TURN - turn.tries)
 		this.emit()
 	}
 
@@ -924,9 +1018,11 @@ export class Game {
 		const { log } = this.current!
 		const last = log[log.length - 1]
 		const help =
-			kind === 'stealLine' ? `Colocadla en vuestra línea: +${POINTS.placed} si encaja, ${POINTS.stealPenalty} si no. «No lo sé» no resta.`
-			: kind === 'lineRebound' ? `Rebote de línea: si encaja en la vuestra, os la quedáis y +${POINTS.placed}. Fallar no resta.`
-			: `Colocadla en vuestra línea de tiempo por año de estreno: +${POINTS.placed} si encaja, ${POINTS.misplaced} si no. «No lo sé» no resta.`
+			kind === 'stealLine'
+				? `Colocadla en vuestra línea: +${POINTS.placed} si encaja, ${POINTS.stealPenalty} si no. «No lo sé» no resta.`
+				: kind === 'lineRebound'
+					? `Rebote de línea: si encaja en la vuestra, os la quedáis y +${POINTS.placed}. Fallar no resta.`
+					: `Colocadla en vuestra línea de tiempo por año de estreno: +${POINTS.placed} si encaja, ${POINTS.misplaced} si no. «No lo sé» no resta.`
 		// The guessing is over, so the title can be said; the year is what the timeline is about
 		s.place = { msg: last?.text ?? '', tone: last?.tone ?? 'info', help, line: lineItems(s.teams[teamId].timeline), title: turn.movie.title }
 		this.startPlaceClock(turn, kind)
@@ -1165,17 +1261,29 @@ export class Game {
 	/** Añade al mazo una página de películas conocidas de cada categoría elegida */
 	private async refill() {
 		const { tmdb, random } = this.deps
-		for (const deck of shuffle(this.decks.filter((d) => !d.empty), random)) {
+		for (const deck of shuffle(
+			this.decks.filter((d) => !d.empty),
+			random,
+		)) {
 			const base = {
-				language: 'es-ES', include_adult: false, sort_by: 'vote_count.desc', 'vote_count.gte': deck.minVotes,
+				language: 'es-ES',
+				include_adult: false,
+				sort_by: 'vote_count.desc',
+				'vote_count.gte': deck.minVotes,
 				// Missing counts as on: a game saved before the option existed should leave shorts out too
 				...(this.snap.opts.noShorts !== false ? { 'with_runtime.gte': 30 } : {}),
 				...deck.params,
 			}
 			if (!deck.pagesLeft) {
 				const first = await tmdb('/discover/movie', { ...base, page: 1 })
-				if (!first.total_results) { deck.empty = true; continue }
-				deck.pagesLeft = shuffle(Array.from({ length: Math.min(first.total_pages || 1, this.snap.opts.depth) }, (_, i) => i + 1), random)
+				if (!first.total_results) {
+					deck.empty = true
+					continue
+				}
+				deck.pagesLeft = shuffle(
+					Array.from({ length: Math.min(first.total_pages || 1, this.snap.opts.depth) }, (_, i) => i + 1),
+					random,
+				)
 			}
 			const pages = this.decks.length > 1 ? 1 : 2
 			for (let n = 0; n < pages && deck.pagesLeft.length; n++) {

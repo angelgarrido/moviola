@@ -6,10 +6,30 @@ export const TEAM_COLORS = ['#ff5d5d', '#4da3ff', '#3ecf8e', '#c77dff', '#ffb347
 export const AVATARS: string[] = [...CHARACTERS]
 
 const FUNNY_NAMES = [
-	'Palomiteros Anónimos', 'Los Spoilers', 'Butaca Rota', 'Los del Fondo', 'Corten y Peguen', 'Sin Subtítulos',
-	'Los Extras', 'Tomas Falsas', 'Final Alternativo', 'Los Cameos', 'Versión Extendida', 'Doblaje Dudoso',
-	'Los Créditos Finales', 'Plano Secuencia', 'Fundido a Negro', 'Los Figurantes', 'Fila Cero', 'Sesión Golfa',
-	'Efectos Especiales', 'Los Tráilers Engañosos', 'Guion Perdido', 'Los Sin Entrada', 'Nachos con Queso', 'Los Rebobinados',
+	'Palomiteros Anónimos',
+	'Los Spoilers',
+	'Butaca Rota',
+	'Los del Fondo',
+	'Corten y Peguen',
+	'Sin Subtítulos',
+	'Los Extras',
+	'Tomas Falsas',
+	'Final Alternativo',
+	'Los Cameos',
+	'Versión Extendida',
+	'Doblaje Dudoso',
+	'Los Créditos Finales',
+	'Plano Secuencia',
+	'Fundido a Negro',
+	'Los Figurantes',
+	'Fila Cero',
+	'Sesión Golfa',
+	'Efectos Especiales',
+	'Los Tráilers Engañosos',
+	'Guion Perdido',
+	'Los Sin Entrada',
+	'Nachos con Queso',
+	'Los Rebobinados',
 ]
 
 export function pickUnused<T>(all: T[], used: T[], random: () => number): T {

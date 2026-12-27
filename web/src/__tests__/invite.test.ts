@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { INVITE_REFRESH_MS, INVITE_RETRY_MS, INVITE_SHORTEST_LIFE_MS, demoInvite, formatJoinCode, parseJoinCode } from '../invite'
+import { demoInvite, formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, INVITE_SHORTEST_LIFE_MS, parseJoinCode } from '../invite'
 
 describe('the join code typed on a phone', () => {
 	it('is shown on the TV as the room, a dash and the invite', () => {
@@ -35,7 +35,14 @@ describe('the invite in demo mode', () => {
 		let i = 0
 		const invite = demoInvite(() => i++ % 28)
 		expect(invite).toBe('BCDFGH')
-		expect(parseJoinCode(formatJoinCode('BCDFG', demoInvite((max) => max - 1)))).toEqual({ room: 'BCDFG', invite: '999999' })
+		expect(
+			parseJoinCode(
+				formatJoinCode(
+					'BCDFG',
+					demoInvite((max) => max - 1),
+				),
+			),
+		).toEqual({ room: 'BCDFG', invite: '999999' })
 	})
 })
 
