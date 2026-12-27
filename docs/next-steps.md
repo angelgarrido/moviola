@@ -13,7 +13,7 @@ Last reviewed: 2026-12-26.
   - bigger actor photos in «Reparto» (#33);
   - the frame and the hidden poster coming up more often (#35);
   - the game surviving a reload of the TV (#17).
-- The old single-file version in the root `index.html` is still what GitHub Pages serves.
+- The old single-file version is retired (#19): GitHub Pages now redirects to `dev.moviola.agp.cat`. `prod` (`moviola.agp.cat`) is not deployed yet.
 
 ## 1. Play the new version on `dev`
 
@@ -31,7 +31,7 @@ No issue. A person deploys (`npm run sso`, then `npm run deploy:dev`, from an up
 
 - ~~**Keep the game when the screen reloads**~~ ([#17](https://github.com/angelgarrido/moviola/issues/17)): done. The screen saves the game in its tab and a reload goes back into the same room. Closing the tab still loses it, on purpose: the room token stays out of long-lived storage.
 - **Limit `POST /rooms`** ([#18](https://github.com/angelgarrido/moviola/issues/18)). Creating a room now needs the host code, and each role's token only reaches its own TMDB routes, so the proxy is no longer open. There is still no limit on attempts or requests: rate-limit it before the address spreads, and cap the cost (reserved concurrency on the API function once the account's quota is checked, and an AWS budget alert).
-- **Retire the old `index.html`** ([#19](https://github.com/angelgarrido/moviola/issues/19)) and GitHub Pages once the new domain works, so there is one Moviola.
+- ~~**Retire the old `index.html`**~~ ([#19](https://github.com/angelgarrido/moviola/issues/19)): done. The root `index.html` redirects to `dev.moviola.agp.cat`; once `prod` is deployed, point it at `moviola.agp.cat`.
 
 ## 3. More kinds of rounds
 

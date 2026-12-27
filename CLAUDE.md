@@ -134,7 +134,7 @@ Tabs for indentation, no semicolons, single quotes. Relative imports in `functio
 
 ## Deployment
 
-Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`sso`, `deploy:*`, `secrets:load*`, `remove`) and the secrets template (`.secrets.template`) are described in the README. Nothing has been tested against AWS yet (see "Pendiente" in the README). The root `index.html` is the old single-file version still published on GitHub Pages; it is not part of the new app.
+Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`sso`, `deploy:*`, `secrets:load*`, `remove`) and the secrets template (`.secrets.template`) are described in the README. Nothing has been tested against AWS yet (see "Pendiente" in the README). The root `index.html` is only a redirect: GitHub Pages serves it so links to the old single-file version reach the app (issue #19). It is not part of the new app.
 
 ## Agents and commands (`.claude/`)
 
