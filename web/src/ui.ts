@@ -34,6 +34,8 @@ export interface UiContext {
 
 const esc = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** The smallest an announcement's headline gets while it shrinks to fit the TV */
+const MIN_HEADLINE_PX = 28
 
 const SKELETON = `
 <header class="marquee" id="marquee"></header>
@@ -764,6 +766,25 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	let cardTimer = 0
 
 	/** One big card for what just happened, so the whole room can follow from across the room */
+	/**
+	 * A long title must get smaller, never run off the TV: the headline shrinks until the card fits
+	 * the screen's height and no word is wider than the card. Words only break as a last resort.
+	 */
+	function fitHeadline(card: HTMLElement) {
+		const headline = card.querySelector<HTMLElement>('strong')
+		if (!headline) return
+		headline.style.fontSize = ''
+		headline.style.overflowWrap = 'normal'
+		const limit = window.innerHeight * 0.9
+		const fits = () => card.scrollHeight <= limit && headline.scrollWidth <= headline.clientWidth + 1
+		let size = parseFloat(getComputedStyle(headline).fontSize)
+		while (!fits() && size > MIN_HEADLINE_PX) {
+			size = Math.max(MIN_HEADLINE_PX, size * 0.9)
+			headline.style.fontSize = `${size}px`
+		}
+		if (!fits()) headline.style.overflowWrap = ''
+	}
+
 	function showAnnouncement(s: Snapshot, card: Announcement) {
 		const face = card.team != null ? s.teams[card.team] : undefined
 		const moodSet = card.tone === 'good' ? 'correct' : card.tone === 'bad' ? 'wrong' : card.kind === 'steal' ? 'stealing' : 'eager'
@@ -775,6 +796,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			${card.detail ? `<span>${esc(card.detail)}</span>` : ''}
 		</div>`
 		box.hidden = false
+		fitHeadline(box.firstElementChild as HTMLElement)
 		replay(box.firstElementChild, 'pop')
 		clearTimeout(cardTimer)
 		// A timer rather than animationend: with reduced motion there is no animation to end
