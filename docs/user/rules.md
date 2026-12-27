@@ -12,6 +12,7 @@
 ### Sala de espera y partida
 
 - La sala de espera va en dos pasos: primero los ajustes de la partida y después los equipos, con el QR para unirse.
+- Para unirse, se escanea el QR o se escribe en el móvil el código completo que enseña la tele (por ejemplo, «BCDFG-K7MPQX»). El código cambia cada pocos minutos, y el código de sala solo ya no basta. Un móvil que ya está dentro sigue en la partida aunque recargue la página. El QR y el código solo salen en la sala de espera.
 - Desde el móvil se elige equipo o mirar, y se puede añadir un equipo más. Cada mando puede cambiar el nombre de su equipo antes de empezar. Si alguien se equivoca de equipo, en la sala de espera basta con tocar el equipo correcto en su móvil; durante la partida está «Cambiar de equipo» arriba.
 - Durante la partida, la pantalla tiene «Terminar partida» junto a «Silenciar» y «Pantalla completa»: pide confirmación y vuelve a la sala de espera con los mismos equipos y mandos. Se pierden los puntos de esa partida.
 - Al acabar la partida, cualquier mando puede pulsar «Jugar otra» (mismos equipos y ajustes) o «Cambiar equipos o ajustes», igual que desde la pantalla.
