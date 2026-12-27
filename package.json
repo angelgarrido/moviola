@@ -7,7 +7,7 @@
 		"functions"
 	],
 	"scripts": {
-		"sso": "aws sso login --sso-session=neurobrew",
+		"sso": "aws sso login --profile moviola-temp",
 		"dev": "SST_TELEMETRY_DISABLED=1 npx sst dev",
 		"demo": "npm run dev -w web",
 		"build": "npm run build -w web",

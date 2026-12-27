@@ -1,118 +1,36 @@
-# Moviola
+# ![Moviola](assets/brand/logo-horizontal.svg)
 
-Juego de fiesta por equipos para adivinar películas a partir de un fotograma.
+**Un fotograma. 6 minijuegos. Risas por doquier.**
 
-Cada equipo empieza con una película en su línea de tiempo. En su turno ve un fotograma y tiene dos intentos para decir de qué película es; si se atasca, puede abrir el plano o ver la moviola a cambio de menos puntos. Después coloca la película en su línea de tiempo, antes o después de las que ya tiene según el año de estreno: si acierta el hueco, suma puntos y se la queda. Si falla, el siguiente equipo puede rebotar, y en cualquier momento otro equipo puede intentar un robo. Gana quien más puntos tenga al acabar las rondas.
+![Los personajes de Moviola](docs/images/personajes.png)
 
-La tele (o cualquier pantalla) ejecuta la partida y los móviles se unen con un QR como mandos de equipo o espectadores.
+Moviola es el juego de cine para jugar con tus amigos y tu familia delante de la tele. Abrid la web en la tele, usad los móviles como mandos y a jugar.
 
-## Cómo está montado
+**[Jugar](https://dev.moviola.agp.cat)**
 
-| Parte | Dónde | Qué hace |
-| --- | --- | --- |
-| Web | `web/` (Vite + TypeScript, sin framework) | Pantalla, mando y espectador. El motor del juego (`src/game.ts`) solo corre en la pantalla |
-| API | `functions/src/api.ts` (Lambda con Function URL) | Crear sala, unirse y proxy de TMDB con la clave en el servidor |
-| Tiempo real | `sst.aws.Realtime` (IoT Core, MQTT por WebSocket) | La pantalla publica el estado; los mandos publican órdenes |
-| Autorizador | `functions/src/authorizer.ts` | Valida el token de sala y concede los temas según el papel |
+![La sala de espera, con el QR para entrar](docs/images/tele-sala.png)
 
-No hay base de datos: el backend firma tokens de sala (`sala + papel + caducidad`) y la partida vive en el navegador de la pantalla.
+## Los minijuegos
 
-Temas por sala, bajo `moviola/{stage}`:
+- **Fotograma.** Sale un trozo de una escena. ¿De qué película es?
+- **Póster oculto.** El cartel se destapa poco a poco. Cuanto antes lo digáis, más puntos.
+- **Reparto.** Primero salen los secundarios y al final el protagonista.
+- **Personajes.** Lo mismo, pero solo con los nombres de los personajes.
+- **Sinopsis.** El argumento, con el título tachado.
+- **Línea del tiempo.** ¿La habéis acertado? Colocadla por año entre las que ya tenéis.
 
-- `{sala}/state`: lo publica solo la pantalla, lo leen todos.
-- `{sala}/cmd`: lo publican los mandos, lo lee solo la pantalla.
+Y si otro equipo se atasca, se la podéis robar.
 
-## Desplegar
+![Una ronda de reparto en la tele](docs/images/tele-reparto.png)
+![El móvil, con el botón de robo](docs/images/movil-robo.png)
 
-Cuenta AWS `760455536399`, perfil `moviola-temp`, región `eu-west-3`. Dominio: `moviola.agp.cat` en `prod` y `{stage}.moviola.agp.cat` en el resto.
+## Más
 
-```bash
-npm install
-npm run sso                 # inicio de sesión SSO (sesión `neurobrew`)
-cp .secrets.template .secrets.dev   # y rellena los dos valores
-npm run deploy:dev          # carga .secrets.dev y despliega el stage dev
-```
+- [Reglas y cómo empezar rápido](docs/user/rules.md)
+- [Empezar a desarrollar](docs/dev/quickstart.md)
+- [Documentación técnica](docs/dev/README.md)
+- [Marca](docs/brand/brand-book.md) y [sonidos](docs/brand/sounds.md)
 
-| Script | Qué hace |
-| --- | --- |
-| `npm run sso` | Inicia sesión en AWS por SSO |
-| `npm run dev` | `sst dev` en tu stage personal |
-| `npm run deploy` | Carga `.secrets` y despliega tu stage personal |
-| `npm run deploy:dev` / `deploy:prod` | Carga `.secrets.dev` / `.secrets.prod` y despliega ese stage |
-| `npm run secrets:load` / `:load-dev` / `:load-prod` | Solo carga los secretos |
-| `npm run remove -- --stage <stage>` | Borra un stage |
+## Datos de las películas
 
-Secretos (ver `.secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey` y `SecretHostCode` (el código de anfitrión). Los tres tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
-
-CloudFront, su certificado (us-east-1) y el registro DNS de Route 53 quedan fuera de `eu-west-3`; `npx sst remove --stage <stage>` lo borra todo igualmente.
-
-## Probar en local sin AWS
-
-```bash
-npm run demo   # http://localhost:5173/?demo
-```
-
-El modo demostración usa películas inventadas y un canal entre pestañas del mismo navegador: crea la partida en una pestaña y abre el enlace de unirse en otra.
-
-```bash
-npm test          # motor del juego, tokens y permisos
-npm run typecheck
-```
-
-## Marca
-
-Logo, colores, tipografía, personajes y tono de voz: [`docs/brand/brand-book.md`](docs/brand/brand-book.md). Originales en `assets/brand/`.
-
-## Reglas
-
-- La sala de espera va en dos pasos: primero los ajustes de la partida y después los equipos, con el QR para unirse.
-- Desde el móvil se elige equipo o mirar, y se puede añadir un equipo más. Cada mando puede cambiar el nombre de su equipo antes de empezar. Si alguien se equivoca de equipo, en la sala de espera basta con tocar el equipo correcto en su móvil; durante la partida está «Cambiar de equipo» arriba.
-- Durante la partida, la pantalla tiene «Terminar partida» junto a «Silenciar» y «Pantalla completa»: pide confirmación y vuelve a la sala de espera con los mismos equipos y mandos. Se pierden los puntos de esa partida.
-- Al acabar la partida, cualquier mando puede pulsar «Jugar otra» (mismos equipos y ajustes) o «Cambiar equipos o ajustes», igual que desde la pantalla.
-- La respuesta se dice en voz alta por defecto; escribir el título es la alternativa. En voz alta, el equipo que lo sabe pulsa «¡Lo sé!» y lo dice; después un rival pulsa «Destapar», el título sale en la pantalla y ese rival decide si acertó. Nadie juzga su propia respuesta. Si ningún rival tiene mando, los botones salen en la pantalla.
-- Tiempo para responder (en la sala de espera: 20, 30 o 45 segundos, o sin límite; 30 por defecto): si el equipo no responde a tiempo, cuenta como «No lo sé» y pasa el rebote. El equipo del rebote y el que roba tienen la mitad; si se les acaba, el rebote es «Paso» y el robo cuenta como fallido. «¡Lo sé!» para el reloj, y la moviola lo detiene mientras se ve. El póster oculto tiene sus propios 15 segundos. Colocar en la línea de tiempo también tiene ese tiempo (la mitad en un rebote de línea); si se acaba, cuenta como «No lo sé» al colocar.
-- «No lo sé» nunca resta. Fallar sí: −1 al fallar la película (escribiendo, solo si fallan los dos intentos), −1 al colocar en un hueco equivocado y −3 en un robo fallido.
-- Dificultad del fotograma (en la sala de espera): «Recorte ampliado», por defecto, enseña primero un trozo ampliado del fotograma, y «Abrir plano» lo enseña entero; «Fotograma completo» lo enseña entero desde el principio.
-- Dos intentos para decir la película: 3 puntos a la primera vista, 2 con el plano abierto, 1 tras la moviola. Otra película de la misma saga asegura 1 punto. También para el equipo del rebote y para el que roba: si dicen (o escriben) otra de la saga se llevan ese punto y no la penalización.
-- Pruebas: además del fotograma, el turno puede ser de póster oculto, reparto, personajes o sinopsis. En la sala de espera se elige cuáles entran y en cada turno sale una al azar, con más peso para unas que para otras: fotograma 4, póster oculto 3, sinopsis 2, reparto 1 y personajes 1 (con todas elegidas, más o menos un 36 %, un 27 %, un 18 % y un 9 % cada una de las dos últimas). Valen lo mismo: 3 puntos sin ayuda, 2 con «Más pista» y 1 con «Última pista». Si la película no tiene material para una prueba, sale otra o el fotograma.
-  - Póster oculto, contra reloj: el cartel sin texto se va descubriendo solo durante 15 segundos (desenfoque, píxeles, casillas que se levantan o un foco que se mueve; cambia cada turno). El descubrimiento va al ritmo del reloj: se nota desde el primer segundo y el cartel queda entero un poco antes de que se acabe el tiempo. Vale 3 los primeros 5 segundos, después 2 y después 1; no tiene «Más pista» ni «Última pista». «¡Lo sé! ¡Para!» (o «¡Para!» si se escribe) y el robo paran el reloj y fijan lo que vale. Después de pararlo, ya no se puede robar. Si se acaba el tiempo, cuenta como «No lo sé». El reloj espera a que se abra el telón.
-  - Reparto: primero tres secundarios, después dos más y al final el protagonista. Si solo ponen la voz (películas de animación o papeles de voz), la foto lleva la marca «Voz».
-  - Personajes: primero dos personajes secundarios; después los géneros y quién la dirige (nunca la década, que daría pistas para la línea de tiempo), y al final el personaje protagonista. Se saltan los vacíos y los que hacen de sí mismos.
-  - Sinopsis: la primera frase; después entera, y al final los géneros y el protagonista. El título se tapa en los textos.
-- En cuanto se acaba la adivinanza (se acierte o no), la pantalla muestra el título para que todos sepan qué película era; el año sigue oculto hasta el final, porque es lo que se coloca.
-- Título original: cuando TMDB lo da y es distinto del título en español, sale en pequeño debajo del título al destapar la respuesta y al final del turno, y también en la lista al escribir el título.
-- Línea de tiempo: +2 si la colocas en el hueco correcto por año, y te la quedas; −1 si el hueco es otro; «No lo sé» no suma ni resta. En el móvil se toca un hueco para elegirlo, la pantalla lo enseña a todos para que se pueda discutir y «Colocar aquí» lo confirma.
-- Rebote de película: si el equipo dice «No lo sé» o falla escribiendo, el siguiente tiene un intento por 2 puntos; fallarlo resta 1. Con el título ya destapado no hay rebote.
-- Rebote de línea: si la coloca mal o dice «No lo sé», el siguiente puede colocarla en la suya (+2 y se la queda; fallar no resta).
-- Un rebote, de película o de línea, va a un solo equipo y una sola vez. Con dos equipos pasa solo al otro. Con tres o más hay que pedirlo: sale el botón «¡Rebote!» y se lo lleva el primero que lo pulse; si nadie lo pulsa en 10 segundos, no hay rebote.
-- Robo: mientras otro equipo adivina, cualquiera puede pulsar ¡Robo! (2 por equipo y partida). Si acierta se lleva los puntos de la película y la coloca en su línea; cada fallo, de película o de línea, le resta 3. Durante un robo siguen valiendo los rebotes.
-- «Destapar», «Acertó» y «Falló» tardan un segundo y medio en aceptar el toque desde que aparecen, para que nadie destape sin querer al ir a pulsar «¡Robo!» justo cuando roba otro equipo.
-- Películas: cada categoría saca las suyas de las más votadas en TMDB, a elegir entre «Muy conocidas» (unas 300), «Conocidas» (unas 1.000, por defecto) y «Para cinéfilos» (unas 3.000). Con «Sin cortos», activado por defecto, se dejan fuera las películas de menos de 30 minutos.
-- Sin repeticiones: la pantalla recuerda las películas ya jugadas y no las repite mientras queden otras en las categorías elegidas. «Olvidar películas jugadas», en la sala de espera, empieza de cero. Las listas de películas de TMDB también se guardan en la pantalla durante 30 días, así que repetir categorías apenas hace peticiones.
-
-## Quién puede usar el servidor
-
-No hay cuentas ni base de datos. El servidor se protege con dos cosas:
-
-- **Código de anfitrión.** Para crear una partida hay que escribirlo en la portada. Se pide una vez por dispositivo y se guarda en él; si el código cambia, lo vuelve a pedir. Unirse a una partida con el código de sala no lo necesita.
-- **Cada papel llega solo a lo suyo en TMDB.** La pantalla puede pedir películas, fichas, tráileres y buscar títulos. Un mando solo puede buscar títulos. Un espectador, nada. Además, el proxy rechaza cualquier parámetro que el juego no use.
-
-## Si la tele enseña una versión antigua
-
-Tras un despliegue, la portada tiene el botón «Recargar la última versión»: vacía lo que el navegador tenga guardado y vuelve a pedir la página y sus archivos. El botón sale en todos los stages menos en `prod`. Al lado sale la fecha de la versión cargada, para comparar dos dispositivos de un vistazo.
-
-## Navegadores de tele
-
-La pantalla tiene que funcionar en el navegador de una tele, que suele llevar un Chrome antiguo: en las LG, webOS 5 a 23 va con Chrome 79 a 94. El mínimo es Chrome 87, el destino por defecto de Vite. Por eso el código no usa `structuredClone` (Chrome 98) ni `Array.prototype.at` (Chrome 92): copia el estado con `clone()` (`web/src/clone.ts`), y `web/src/legacy.ts` añade `at` cuando falta porque mqtt.js lo usa al suscribirse. Los `color-mix()` de los estilos necesitan Chrome 111: en una tele más antigua faltan algunos brillos y tintes, pero el juego funciona.
-
-## Pendiente
-
-El orden de trabajo y los motivos están en [`docs/next-steps.md`](docs/next-steps.md). Lo que falta, en corto:
-
-- Ya está desplegado en `dev` y se ha jugado una partida con móviles, pero con la versión anterior del modo en voz alta. Falta jugar la versión actual.
-- Las pruebas de póster, reparto, personajes y sinopsis solo se han probado con las películas inventadas del modo demostración. Falta ver con TMDB real cuántas películas tienen póster sin texto y nombres de personaje en español.
-- Si la pantalla se recarga, la partida sigue (misma sala, marcador y turno), pero si se cierra la pestaña o el navegador se pierde.
-- Crear partida pide el código de anfitrión, pero no hay límite de intentos ni de peticiones (issue 18): que el código sea largo. Falta también poner un tope al gasto: un límite de ejecuciones simultáneas en la función de la API (antes hay que comprobar la cuota de la cuenta con `aws lambda get-account-settings`) y una alerta de presupuesto en AWS.
-- Desplegar `prod` (`moviola.agp.cat`). Mientras tanto, el `index.html` de la raíz, que publica GitHub Pages, solo redirige a `dev.moviola.agp.cat`: cuando `prod` funcione, hay que apuntarlo allí.
-
-Este producto usa la API de TMDB, pero no está avalado ni certificado por TMDB.
+Los títulos, las imágenes y los repartos vienen de [TMDB](https://www.themoviedb.org/). Este producto usa la API de TMDB, pero no está avalado ni certificado por TMDB.

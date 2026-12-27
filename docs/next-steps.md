@@ -2,7 +2,7 @@
 
 Where Moviola goes from here, in the order it makes sense to do it. Work is tracked in GitHub issues (see `docs/inventory.md`); this document gives the order and the reasons, and lists what has no issue yet. When a step is done or the order changes, update it in the same change.
 
-Last reviewed: 2026-12-26.
+Last reviewed: 2026-12-27.
 
 ## Where we are
 
@@ -13,7 +13,7 @@ Last reviewed: 2026-12-26.
   - bigger actor photos in «Reparto» (#33);
   - the frame and the hidden poster coming up more often (#35);
   - the game surviving a reload of the TV (#17).
-- The old single-file version is retired (#19): GitHub Pages now redirects to `dev.moviola.agp.cat`. `prod` (`moviola.agp.cat`) is not deployed yet.
+- The old single-file version is retired (#19): deleted, and GitHub Pages is off. `prod` (`moviola.agp.cat`) is not deployed yet.
 
 ## 1. Play the new version on `dev`
 
@@ -30,8 +30,10 @@ No issue. A person deploys (`npm run sso`, then `npm run deploy:dev`, from an up
 ## 2. Robustness before showing it to anyone outside
 
 - ~~**Keep the game when the screen reloads**~~ ([#17](https://github.com/angelgarrido/moviola/issues/17)): done. The screen saves the game in its tab and a reload goes back into the same room. Closing the tab still loses it, on purpose: the room token stays out of long-lived storage.
-- **Limit `POST /rooms`** ([#18](https://github.com/angelgarrido/moviola/issues/18)). Creating a room now needs the host code, and each role's token only reaches its own TMDB routes, so the proxy is no longer open. There is still no limit on attempts or requests: rate-limit it before the address spreads, and cap the cost (reserved concurrency on the API function once the account's quota is checked, and an AWS budget alert).
-- ~~**Retire the old `index.html`**~~ ([#19](https://github.com/angelgarrido/moviola/issues/19)): done. The root `index.html` redirects to `dev.moviola.agp.cat`; once `prod` is deployed, point it at `moviola.agp.cat`.
+- **Close the open TMDB search** ([#70](https://github.com/angelgarrido/moviola/issues/70)). A controller token could be had for any room code and used to search TMDB on our key. Joining now needs a short-lived invite from the screen's QR.
+- **Check the hardening on `dev`** ([#71](https://github.com/angelgarrido/moviola/issues/71), [#72](https://github.com/angelgarrido/moviola/issues/72)): the authorizer refusing bad tokens, and the Content-Security-Policy, during a full game with a phone and a trailer.
+- **Rate limits and a cost cap** ([#18](https://github.com/angelgarrido/moviola/issues/18)): parked, to decide later. Until then nothing limits requests or AWS spend; an AWS budget alert is the cheapest safety net.
+- ~~**Retire the old `index.html`**~~ ([#19](https://github.com/angelgarrido/moviola/issues/19)): done. The old page is deleted and GitHub Pages is off.
 
 ## 3. More kinds of rounds
 

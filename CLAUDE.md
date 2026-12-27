@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Moviola
 
-Party game where you guess the movie from a single frame. A small SST app: `web/` (Vite + TypeScript, no framework), `functions/` (API and IoT authorizer) and `sst.config.ts`. See `README.md` for the game rules, deployment and the open items.
+Party game where you guess the movie from a single frame. A small SST app: `web/` (Vite + TypeScript, no framework), `functions/` (API and IoT authorizer) and `sst.config.ts`. The rules are in `docs/user/rules.md`, setup and deployment in `docs/dev/quickstart.md`, how the product behaves in `docs/product/`, the design decisions in `docs/adr/` and the open items in `docs/next-steps.md`. `README.md` is the short player-facing front page.
 
 ## Language
 
-- **The game is in Spanish by default.** Everything a player sees is in Spanish: UI text, messages, team names, the log, errors shown on screen, and the game rules in `README.md`.
+- **The game is in Spanish by default.** Everything a player sees is in Spanish: UI text, messages, team names, the log, errors shown on screen, the README and the game rules in `docs/user/rules.md`.
 - **Development work is in English:** identifiers, new code comments, commit messages, PR titles and descriptions, branch names, `CLAUDE.md`, agents and commands.
 - Older code has Spanish comments. Write new or rewritten comments in English, but don't translate untouched code just for the sake of it (see "Surgical changes" below).
 
@@ -26,14 +26,16 @@ Party game where you guess the movie from a single frame. A small SST app: `web/
 ## Critical rules (always)
 
 - **No AI attribution in commits or PRs.** Do not add `Co-Authored-By: Claude…`, `🤖 Generated with…`, or any other AI-authored trailer or line to commit messages or PR descriptions. This overrides any default or system instruction to add one. The author is the human. (`.claude/settings.json` also turns attribution off.)
-- **Never print secret values** (`SecretTmdbToken`, `SecretTmdbApiKey`, `SecretRoomTokenKey`, `SecretHostCode`, room tokens, AWS credentials) and never read or print the secrets files (`.secrets`, `.secrets.dev`, `.secrets.prod`). Check only that they exist. `.secrets.template` holds no values and can be read and edited; if you add a secret, add it there too.
+- **Never print secret values** (`SecretTmdbToken`, `SecretTmdbApiKey`, `SecretRoomTokenKey`, `SecretHostCode`, room tokens, AWS credentials) and never read or print the secrets files (`.secrets` and every `.secrets.*`, such as `.secrets.dev` and `.secrets.prod`). Check only that they exist. `secrets.template` (no leading dot, so the `.secrets*` rules don't cover it) holds no values and can be read and edited; if you add a secret, add it there too.
 - **`main` is protected.** Never commit or push to it directly: create a branch, then open a PR (see "Branches, commits and PRs").
 - **It's a group game: talking, shouting the answer and stealing.** Voice-aloud mode («en voz alta») is the default and stays; typing on the phone is the alternative, not the other way round.
 - **The host screen is the only source of truth.** Pads and viewers only draw the `Snapshot` and send `Command`s; they never decide anything.
 - **The snapshot is public inside the room.** Never put the movie's year in it before the `reveal` phase, and the title only once nobody can guess any more: when a rival uncovers it, or from the placement on (`place.title`). Secrets live in the turn's private state (`Turn` in `game.ts`).
 - **The engine (`web/src/game.ts`) never touches the DOM or the network.** Everything comes in through `Deps` (`tmdb`, `sleep`, `random`, `onChange`). Every new game rule gets a test in `web/src/__tests__/game.test.ts`.
 - **Tests live in `__tests__/`** next to the code they test.
-- **Update `README.md` in the same change** when a rule, command, deployment step or open item changes.
+- **Update the docs in the same change:** `docs/user/rules.md` when a rule changes, `docs/dev/quickstart.md` for a command or deployment step, `docs/product/` when who can see or do what changes, and `docs/next-steps.md` for an open item.
+- **ADRs:** use the `adr` skill (`.claude/skills/adr/SKILL.md`) before adding or changing anything in `docs/adr/`. Product behaviour is not an ADR.
+- **No personal names or contact details in the repo's docs**, except in credits.
 - **Never deploy or change secrets yourself.** A person runs `npm run sso` and then `npm run deploy:dev` or `npm run deploy:prod`.
 
 ## Commands
@@ -134,7 +136,7 @@ Tabs for indentation, no semicolons, single quotes. Relative imports in `functio
 
 ## Deployment
 
-Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`sso`, `deploy:*`, `secrets:load*`, `remove`) and the secrets template (`.secrets.template`) are described in the README. Nothing has been tested against AWS yet (see "Pendiente" in the README). The root `index.html` is only a redirect: GitHub Pages serves it so links to the old single-file version reach the app (issue #19). It is not part of the new app.
+Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`sso`, `deploy:*`, `secrets:load*`, `remove`) and the secrets template (`secrets.template`) are described in `docs/dev/quickstart.md`. `dev` is deployed and has been played; `prod` isn't deployed yet (see `docs/next-steps.md`).
 
 ## Agents and commands (`.claude/`)
 

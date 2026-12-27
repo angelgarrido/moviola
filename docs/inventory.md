@@ -11,10 +11,10 @@ Last reviewed: 2026-12-26.
 | Ticket system | GitHub Issues: <https://github.com/angelgarrido/moviola/issues> | One issue per piece of work; branches and PRs reference it (see `CLAUDE.md` → "Branches, commits and PRs"). |
 | Board | GitHub Projects: <https://github.com/users/angelgarrido/projects/2> | "Moviola" board, linked to the repo. Items without a status are unprioritized backlog. Managing it from `gh` needs the `project` scope; the stored login has it, but the `GITHUB_TOKEN` env var overrides it, so run `env -u GITHUB_TOKEN gh project …`. |
 | Roadmap | `docs/next-steps.md` | The order of the next steps and why, including work that has no issue yet. |
+| Docs map | `README.md` (players), `docs/user/`, `docs/dev/`, `docs/product/`, `docs/adr/`, `docs/brand/` | Rules, setup, product behaviour, design decisions, brand and sounds. |
 | Backlog: deploy from Actions | [#3](https://github.com/angelgarrido/moviola/issues/3) | Not prioritized. Manual deploy button through AWS OIDC. |
-| Claude project | <https://claude.ai/code/project/chan_01Nutymn5RzbDbX2yEUj37az> | Claude Code project on claude.ai where the earlier sessions ran (PRs #1 and #2). |
 | Claude Code config | `CLAUDE.md`, `.claude/` | Rules, reviewer agents (`pr-`, `security-`, `adversarial-reviewer`), `/commit-push-pr` and settings (attribution off, secrets and deploys blocked). Personal overrides go in `.claude/settings.local.json`, which git ignores. |
-| Claude Code memory | `~/.claude/projects/-Users-angel-code-Moviola/memory/` | Local to this machine, and tied to the folder path: renaming the folder starts a new, empty memory. |
+| Claude Code memory | `~/.claude/projects/<repo path with dashes>/memory/` | Local to this machine, and tied to the folder path: renaming the folder starts a new, empty memory. |
 | Reference repo | `today`: <https://github.com/angelgarrido/today> (local `~/code/today`) | Source of the working principles, agents, branch, PR and testing conventions, secrets scripts and the coverage-floor approach. |
 
 ## Code and delivery
@@ -25,16 +25,16 @@ Last reviewed: 2026-12-26.
 | Pull requests | <https://github.com/angelgarrido/moviola/pulls> | #1 (SST real-time app), #2 (brand and characters) and #4 (Claude Code setup, CI) merged. |
 | CI | GitHub Actions, `.github/workflows/ci.yml` | Jobs `checks`, `attribution`, `secrets` (gitleaks). No deploy job. |
 | Branch protection | GitHub → Settings → Branches → `main` | On since 2026-12-26, for admins too. Requires a PR (no approval needed, since there's a single developer), the `checks`, `attribution` and `secrets` jobs passing on the PR, and resolved conversations. The PR doesn't have to be up to date with `main` (turned off 2026-12-26: GitHub still blocks conflicts, and CI runs again on `main` after each merge). No force pushes or deletion. |
-| Legacy site | GitHub Pages: <https://angelgarrido.github.io/moviola/> | Retired as a game (#19). Built from `main`: the root `index.html` is now only a redirect to `https://dev.moviola.agp.cat`, so old links still work. Point it at `https://moviola.agp.cat` once `prod` is deployed. The old single-file version stays in git history. |
+| Legacy site | Retired (#19) | The old single-file version is deleted from `main` (it stays in git history) and GitHub Pages is off, so nothing is published at `angelgarrido.github.io/moviola`. |
 
 ## AWS
 
-Nothing has been deployed yet: the resources below are what `sst.config.ts` will create.
+`dev` is deployed; `prod` is not yet. The resources below are what `sst.config.ts` creates for each stage.
 
 | What | Value |
 | --- | --- |
-| Account | `760455536399` |
-| Login | `npm run sso` → `aws sso login --sso-session=neurobrew` |
+| Account | The one behind the `moviola-temp` profile (`aws sts get-caller-identity --profile moviola-temp`) |
+| Login | `npm run sso` → `aws sso login --profile moviola-temp` |
 | CLI profile | `moviola-temp` (dropped in CI, when `CI` is set) |
 | Region | `eu-west-3` (Paris) |
 | Stages | `dev`, `prod`, and personal stages for `npm run dev` / `npm run deploy` |
@@ -59,8 +59,8 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | What | Value (checked 2026-12-26) |
 | --- | --- |
 | Registrar | Dinahosting s.l. (<https://dinahosting.com>). Registered 2013-06-06, **expires 2028-06-06**. |
-| DNS | Route 53 public hosted zone `agp.cat` (`Z0075449MVSMRASH3PD3`) in account `760455536399`. Its name servers match the ones the registry delegates to. |
-| Records | None for `moviola` yet; SST creates them on the first deploy. |
+| DNS | Route 53 public hosted zone `agp.cat`, in the same account. Its name servers match the ones the registry delegates to. |
+| Records | `dev.moviola.agp.cat`, created by SST. None for `moviola.agp.cat` until `prod` is deployed. |
 
 ## Secrets
 
@@ -71,18 +71,18 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | `SecretRoomTokenKey` | `Api`, `Realtime` authorizer (signs and checks room tokens) | SST secret per stage, loaded from `.secrets.<stage>` |
 | `SecretHostCode` | `Api` (asked for when creating a room; without it there is no host token and no TMDB access) | SST secret per stage, loaded from `.secrets.<stage>`. Each screen also keeps the code it was given in its browser's `localStorage` (`moviolaHostCode`). |
 
-- **Local files:** `.secrets` (personal stage), `.secrets.dev` and `.secrets.prod`. Git ignores them; `.secrets.template` lists the keys.
+- **Local files:** `.secrets` (personal stage), `.secrets.dev` and `.secrets.prod`. Git ignores every `.secrets*` file; `secrets.template` lists the keys.
 - **Loading:** `npm run secrets:load*`, or automatically by `npm run deploy*`.
 - **CI:** no secrets yet. Issue #3 would add them as GitHub environment secrets.
-- **Source of the TMDB key:** the TMDB account `angel@angelgarrido.es`, under Settings → API on <https://www.themoviedb.org/settings/api>. Renew or rotate it there, then update `.secrets.<stage>` and run `npm run secrets:load-<stage>`.
+- **Source of the TMDB key:** the maintainer's TMDB account, under Settings → API on <https://www.themoviedb.org/settings/api>. Renew or rotate it there, then update `.secrets.<stage>` and run `npm run secrets:load-<stage>`.
 
 ## Third-party services
 
 | Service | Used for | Where in the code | Notes |
 | --- | --- | --- | --- |
-| TMDB API | Movie data and search | `functions/src/api.ts` (proxy), `web/src/api.ts` | `https://api.themoviedb.org/3`. The proxy only allows `TMDB_ALLOWED` paths. TMDB's terms require the notice that ends the README. |
+| TMDB API | Movie data and search | `functions/src/api.ts` (proxy), `web/src/api.ts` | `https://api.themoviedb.org/3`. The proxy only allows the routes in `TMDB_ROUTES` (`functions/src/access.ts`). TMDB's terms require the notice at the end of the README. |
 | TMDB images | Frames and posters | `web/src/api.ts` → `imageUrl` | `https://image.tmdb.org/t/p/` |
-| Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/sounds.md`](sounds.md). None added yet. |
+| Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/brand/sounds.md`](brand/sounds.md). None added yet. |
 | YouTube (no-cookie) | Trailers | `web/src/ui.ts` | `https://www.youtube-nocookie.com/embed/` |
 | Google Fonts | Bebas Neue, DM Sans | `web/index.html` | |
 
@@ -96,7 +96,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | `vitest.config.ts` | Test run and the coverage floor |
 | `web/tsconfig.json`, `functions/tsconfig.json` | TypeScript per workspace |
 | `.nvmrc` | Node version (CI reads it too) |
-| `.secrets.template` | Names of the secrets each stage needs |
+| `secrets.template` | Names of the secrets each stage needs |
 | `.github/workflows/ci.yml` | CI jobs |
 | `.claude/settings.json` | Claude Code: attribution off, denied commands and files |
 | `.gitignore` | Build output, coverage, `.sst/`, secrets, local Claude settings |

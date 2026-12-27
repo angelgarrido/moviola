@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Checkout
         run: eval "$CHECKOUT"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -79,6 +79,6 @@ jobs:
     steps:
       - name: Checkout
         run: eval "$CHECKOUT"
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
