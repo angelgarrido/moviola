@@ -58,7 +58,7 @@ export const TASKS = {
 		effort: 'high',
 		maxOutputTokens: 16000,
 		timeoutMs: 180_000,
-		prompt: 'write.v3.md',
+		prompt: 'write.v4.md',
 		schema: WRITE_SCHEMA,
 		parse: (json, factCount: number) => parseWrite(json, factCount),
 	}),

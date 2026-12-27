@@ -153,6 +153,19 @@ describe('the plan step: is each fact worth a question, and how', () => {
 	})
 
 	it.each([
+		['a figure asked only as a number becomes four options', AnswerType.Number, [QuestionKind.Number], [QuestionKind.Choice]],
+		[
+			'a figure asked as a number and as options keeps the options once',
+			AnswerType.Number,
+			[QuestionKind.Number, QuestionKind.Choice, QuestionKind.TrueFalse],
+			[QuestionKind.Choice, QuestionKind.TrueFalse],
+		],
+		['a year may still be asked as a number', AnswerType.Year, [QuestionKind.Number], [QuestionKind.Number]],
+	])('%s', (_, answerType, kinds, expected) => {
+		expect(parsePlan({ plans: [{ ...plan, answerType, kinds }] }, 1)[0]?.kinds).toEqual(expected)
+	})
+
+	it.each([
 		['a worth outside 1–5', { worth: 6 }],
 		['an unknown purpose', { purpose: 'quiz' }],
 		['a kind the write step cannot write', { kinds: [QuestionKind.Audio] }],

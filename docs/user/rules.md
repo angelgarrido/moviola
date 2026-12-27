@@ -24,6 +24,8 @@
 - Abajo, en todas las pantallas, sale la versión del juego: la etiqueta en `prod` (por ejemplo «v1.0.0 · 27 dic, 14:52») y el commit en `dev`. Si la tele y un móvil enseñan versiones distintas, uno de los dos tiene una copia antigua.
 
 - Ronda relámpago (en la sala de espera: cada 2 rondas, cada 3 o ninguna): 5 preguntas rápidas de opción A, B, C o D sobre las películas que ya han salido en la partida (año, cuál se estrenó antes, título original, a quién da vida un actor). Los dos equipos responden a la vez en el móvil, con 15 segundos por pregunta; cada acierto vale 1 punto; el equipo con más aciertos gana 1 punto más, y el equipo más rápido de la ronda (entre los que aciertan alguna; una pregunta sin responder cuenta como el tiempo entero) gana otro. Si hay empate, ese punto no es para nadie.
+  - Algunas preguntas de la ronda (hasta 2 de las 5) salen del banco de preguntas: curiosidades sobre una película que ya ha salido, con su título y su cartel encima. Pueden ser de A, B, C o D, de «Verdadero» o «Falso», o de «¿Cuál es la mentira?» (A, B o C: dos verdades y una mentira). Cuando la respuesta es un año o una cifra (dinero, cuántos, cuánto dura), salen cuatro opciones cercanas y la buena puede ser la más baja, la más alta o una de en medio. Nunca hay que escribir la respuesta. Se puntúan igual que las demás.
+  - Después de cada pregunta del banco, cada móvil puede votar «¿Qué tal la pregunta?»: 👍 Bien, ⚠️ Incorrecta o 👎 Floja. Un voto por móvil y pregunta (se puede cambiar hasta que salga la siguiente), y al final de la ronda se pueden volver a votar todas. Los votos son anónimos y deciden qué preguntas vuelven a salir; una que varios marcan como incorrecta deja de salir.
 
 ### Adivinar la película
 

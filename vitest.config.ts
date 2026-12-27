@@ -58,6 +58,8 @@ export default defineConfig({
 				'functions/src/quiz/store.ts',
 				'functions/src/quiz/select.ts',
 				'functions/src/quiz/usage.ts',
+				'functions/src/quiz/forGame.ts',
+				'functions/src/quiz/votes.ts',
 			],
 			reporter: ['text', 'lcov'],
 			thresholds: {

@@ -4,9 +4,9 @@
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, pickWeighted, soundtrackClue } from './clues'
-import { buildLightning, type LightningFilm, type LightningQuestion } from './lightning'
+import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, pickBank } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
+import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1, lightningFastest: 1 }
@@ -25,6 +25,14 @@ export const AUTO_PRESS_MS = 3000
 export const LIGHTNING_ASK_MS = 15000
 export const LIGHTNING_SHOW_MS = 3000
 export const LIGHTNING_END_MS = 5000
+/** A bank question's answer, and a summary with bank questions, stay up longer: the phones vote on them */
+export const LIGHTNING_VOTE_MS = 5000
+export const LIGHTNING_VOTE_END_MS = 10000
+/** Bank questions in a round of five; the generated ones fill the rest */
+const BANK_PER_ROUND = 2
+const BANK_VOTES: BankVote[] = ['like', 'wrong', 'dislike']
+/** More than a room can have phones: the API refuses counts above it */
+const MAX_VOTERS = 30
 /** Fewer questions than this and the round is skipped: early in a game there may be too few films */
 const LIGHTNING_MIN = 3
 const POSTER_STEP_MS = POSTER_MS / 3
@@ -45,6 +53,26 @@ export interface Deps {
 	onChange: (snapshot: Snapshot) => void
 	/** A clip from the film's soundtrack, or null. Without it no turn is a soundtrack turn. */
 	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
+	/** The question bank, for the lightning round; without it the round is all generated questions */
+	bank?: QuestionBank
+}
+
+export interface QuestionBank {
+	/** The stored questions about these films, answers included (they only ever reach the screen) */
+	questions(tmdbIds: number[]): Promise<BankQuestion[]>
+	/** A round's anonymous counts, once its summary is over */
+	votes(counts: BankVoteCounts[]): void
+	/** Bank questions this screen showed lately, so the next games skip them */
+	recent: { has(id: string): boolean; add(id: string): void }
+}
+
+export interface BankVoteCounts {
+	id: string
+	film: number
+	shown: number
+	likes: number
+	dislikes: number
+	wrong: number
 }
 
 export interface PlayedMovies {
@@ -66,6 +94,7 @@ interface Movie extends Card {
 function filmFor(movie: Movie, detail: any): LightningFilm {
 	const cast = Array.isArray(detail?.credits?.cast) ? detail.credits.cast : []
 	return {
+		id: movie.id,
 		title: movie.title,
 		original: movie.original,
 		year: movie.year,
@@ -215,14 +244,22 @@ export class Game {
 	/** The lightning round in course: its questions with their answers, and each team's picks and score */
 	private blitz: {
 		id: number
-		questions: { question: LightningQuestion; answer: number }[]
+		questions: Built[]
 		index: number
 		askedAt: number
 		picks: Map<number, { i: number; ms: number }>
 		right: number[]
 		ms: number[]
+		/** The round's bank questions shown so far, and each phone's vote on them */
+		bank: Map<string, { film: number; votes: Map<string, BankVote> }>
 	} | null = null
 	private blitzId = 0
+	/** Bank questions fetched for this game's films, the films already asked about, and the questions already played */
+	private bankPool: BankQuestion[] = []
+	private bankAsked = new Set<number>()
+	private bankUsed = new Set<string>()
+	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
+	private bankGame = 0
 
 	constructor(
 		private readonly deps: Deps,
@@ -416,12 +453,16 @@ export class Game {
 		s.error = undefined
 		this.emit()
 		const game = this.gameId
+		this.bankPool = []
+		this.bankAsked.clear()
+		this.bankUsed.clear()
+		this.bankGame++
 		try {
 			this.films = []
 			for (const team of s.teams) {
 				const first = await this.draw()
 				team.timeline.push(toCard(first)) // each team starts with one card on its timeline
-				this.films.push({ title: first.title, original: first.original, year: first.year, poster: first.poster, cast: [] })
+				this.films.push({ id: first.id, title: first.title, original: first.original, year: first.year, poster: first.poster, cast: [] })
 			}
 		} catch (error) {
 			if (this.gameId !== game) return
@@ -550,6 +591,7 @@ export class Game {
 			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
 			if (this.gameId !== game) return
 			this.films.push(filmFor(movie, detail))
+			if (this.lightningAfter(s.turn)) this.fetchBank()
 			this.current = {
 				movie,
 				clue,
@@ -1148,12 +1190,56 @@ export class Game {
 
 	// ── Ronda relámpago ─────────────────────────────────────────────────────────
 
+	/** Whether a lightning round comes right after turn `turn` (the same rule as `next`) */
+	private lightningAfter(turn: number) {
+		const s = this.snap
+		const every = s.opts.lightning ?? 0
+		const next = turn + 1
+		return every > 0 && next < s.opts.rounds * s.teams.length && next % (every * s.teams.length) === 0
+	}
+
+	/**
+	 * Asks the bank about the films seen so far and not asked about yet, during the turn before a round,
+	 * so the answer is in by the time the round starts. Never waited for: a slow or failed bank only
+	 * means a round of generated questions.
+	 */
+	private fetchBank() {
+		const bank = this.deps.bank
+		const ids = [...new Set(this.films.flatMap((film) => (film.id && !this.bankAsked.has(film.id) ? [film.id] : [])))]
+		if (!bank || !ids.length) return
+		for (const id of ids) this.bankAsked.add(id)
+		const game = this.bankGame
+		bank.questions(ids).then(
+			(questions) => {
+				if (this.bankGame !== game || !Array.isArray(questions)) return
+				this.bankPool.push(...questions.filter((q) => ids.includes(q?.film)))
+			},
+			() => {},
+		)
+	}
+
+	/** Up to two bank questions about films seen in this game, by weight; none played in this game or lately on this screen */
+	private bankRound(): Built[] {
+		const recent = this.deps.bank?.recent
+		const candidates = pickBank(this.bankPool, this.bankPool.length, (id) => this.bankUsed.has(id) || !!recent?.has(id), this.deps.random)
+		const out: Built[] = []
+		for (const q of candidates) {
+			const film = this.films.find((f) => f.id === q.film)
+			const built = film && fromBank(q, film, this.deps.random)
+			if (built) out.push(built)
+			if (out.length >= BANK_PER_ROUND) break
+		}
+		return out
+	}
+
 	private startLightning() {
-		const questions = buildLightning(this.films, this.deps.random)
+		const bank = this.bankRound()
+		const generated = buildLightning(this.films, this.deps.random, { count: LIGHTNING_QUESTIONS - bank.length })
+		const questions = shuffle([...bank, ...generated], this.deps.random)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length
 		this.current = null
-		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0) }
+		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0), bank: new Map() }
 		Object.assign(this.snap, { frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 		this.askLightning()
 	}
@@ -1163,6 +1249,13 @@ export class Game {
 		const { id, index } = blitz
 		blitz.picks = new Map()
 		blitz.askedAt = this.deps.now()
+		const banked = blitz.questions[index].question.bank
+		if (banked) {
+			const film = this.bankPool.find((q) => q.id === banked)!.film
+			blitz.bank.set(banked, { film, votes: new Map() })
+			this.bankUsed.add(banked)
+			this.deps.bank?.recent.add(banked)
+		}
 		Object.assign(this.snap, { phase: 'lightning', timer: { total: LIGHTNING_ASK_MS, elapsed: 0, running: true } })
 		this.snap.lightning = { index, total: blitz.questions.length, question: blitz.questions[index].question, answered: [] }
 		this.emit()
@@ -1198,7 +1291,7 @@ export class Game {
 		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b) }
 		this.snap.timer = undefined
 		this.emit()
-		void this.deps.sleep(LIGHTNING_SHOW_MS).then(() => {
+		void this.deps.sleep(blitz.questions[index].question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS).then(() => {
 			if (this.blitz?.id !== id || this.blitz.index !== index) return
 			if (index + 1 < this.blitz.questions.length) {
 				this.blitz.index++
@@ -1225,14 +1318,38 @@ export class Game {
 		const fastest = Number.isFinite(quickest) ? only(scorers, quickest) : null
 		if (bonus !== null) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
 		if (fastest !== null) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
-		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest }
+		const bank = blitz.questions.flatMap(({ question }) => (question.bank ? [{ id: question.bank, text: question.text, ...(question.film ? { film: question.film } : {}) }] : []))
+		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
 		this.emit()
-		void this.deps.sleep(LIGHTNING_END_MS).then(() => {
+		void this.deps.sleep(bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS).then(() => {
 			if (this.blitz?.id !== id) return
+			this.sendVotes(this.blitz)
 			this.blitz = null
 			this.snap.lightning = undefined
 			this.toNextTurn()
 		})
+	}
+
+	/**
+	 * A phone's vote on a bank question: on the question in course once it is revealed, or on any of the
+	 * round's in the summary. One per phone and question; a later one replaces it.
+	 */
+	vote(pad: string, questionId: string, vote: BankVote) {
+		const l = this.snap.lightning
+		const entry = this.blitz?.bank.get(questionId)
+		if (!l || !entry || typeof pad !== 'string' || !BANK_VOTES.includes(vote)) return
+		if (!l.done && !(l.question.bank === questionId && l.reveal)) return
+		if (!entry.votes.has(pad) && entry.votes.size >= MAX_VOTERS) return
+		entry.votes.set(pad, vote)
+	}
+
+	/** Only counts leave the screen: which phone voted what stays here */
+	private sendVotes(blitz: NonNullable<Game['blitz']>) {
+		const counts = [...blitz.bank].map(([id, { film, votes }]) => {
+			const count = (vote: BankVote) => [...votes.values()].filter((v) => v === vote).length
+			return { id, film, shown: 1, likes: count('like'), dislikes: count('dislike'), wrong: count('wrong') }
+		})
+		if (counts.length) this.deps.bank?.votes(counts)
 	}
 
 	/**

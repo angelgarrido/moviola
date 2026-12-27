@@ -4,8 +4,9 @@
 
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
-import { type Question, readQuestion } from './model.js'
+import { type Question, QuestionStatus, readQuestion } from './model.js'
 import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem } from './store.js'
+import { voteUpdate } from './votes.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
 const SCHEMA = 1
@@ -68,6 +69,28 @@ export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(
 		putFact: (fact) => put(`entity#${fact.entity}`, `fact#${fact.id}`, fact),
 		questions: async (entity) => (await under<Question>(`entity#${entity}`, 'q#')).map((item) => readQuestion(strip(item))),
 		putQuestion: (question) => put(`entity#${question.about}`, `q#${question.id}`, question),
+		async addVotes(about, votes) {
+			try {
+				const result = await client.send(new UpdateCommand(voteUpdate(table, about, votes)))
+				return (result.Attributes as Question | undefined) ?? null
+			} catch (error) {
+				if (error instanceof ConditionalCheckFailedException) return null
+				throw error
+			}
+		},
+		hideQuestion: (about, id) =>
+			client
+				.send(
+					new UpdateCommand({
+						TableName: table,
+						Key: { pk: `entity#${about}`, sk: `q#${id}` },
+						UpdateExpression: 'SET #status = :hidden',
+						ConditionExpression: 'attribute_exists(pk)',
+						ExpressionAttributeNames: { '#status': 'status' },
+						ExpressionAttributeValues: { ':hidden': QuestionStatus.Hidden },
+					}),
+				)
+				.then(() => undefined),
 		source: async (key) => {
 			const item = await get<SourceItem>(`source#${key}`, 'meta')
 			return item && strip(item)

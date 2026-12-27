@@ -4,6 +4,7 @@
 import { EntityKind, type Question, type Source } from './model.js'
 import type { Fact, FactPlan } from './outputs.js'
 import type { Usage } from './usage.js'
+import type { VoteCounts } from './votes.js'
 
 /** Something questions can be about; its id is `<kind>:<canonical id>` (a TMDB id for films) */
 export interface EntityItem {
@@ -103,6 +104,9 @@ export interface BankStore {
 	putFact(fact: FactItem): Promise<void>
 	questions(entity: string): Promise<Question[]>
 	putQuestion(question: Question): Promise<void>
+	/** Adds a round's counts to a stored question, atomically; its counts after, or null when there is no such question */
+	addVotes(about: string, votes: VoteCounts): Promise<Pick<Question, 'shown' | 'likes' | 'dislikes' | 'wrong'> | null>
+	hideQuestion(about: string, id: string): Promise<void>
 	source(key: string): Promise<SourceItem | null>
 	putSource(source: SourceItem): Promise<void>
 	waitingRuns(limit: number): Promise<RunItem[]>

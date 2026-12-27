@@ -19,6 +19,10 @@ There are no accounts and no database. Two things keep the backend from being an
 
 The proxy refuses any route or parameter the game doesn't use, so a new category or TMDB call has to be added to `TMDB_ROUTES` in `functions/src/access.ts`. TMDB gets the read access token in a header, never in a URL.
 
+## The question bank
+
+Only the screen's token reaches the bank's two routes: `POST /quiz/questions` (up to 100 TMDB ids; the questions come with their answers, so a phone must never get them) and `POST /quiz/votes` (the counts of a lightning round). Phones vote through the screen, over the room's channel, never through the API: the screen counts one vote per phone and question and sends only the totals, so votes are anonymous and a phone can't stuff them.
+
 ## Real time
 
 The screen is the only one that can publish the game state; controllers only send commands; viewers only listen. Each token reaches its own room's topics and nothing else.

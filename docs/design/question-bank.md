@@ -117,6 +117,16 @@ No LLM. An audio provider port ([0016](../adr/0016-audio-provider-port.md)) find
 - **What the snapshot carries.** The question when it is asked; the answer, the source line and its link at the reveal. A quote's film is the answer, so the title never goes into the snapshot while anyone can still guess ([the rule for hidden answers](../product/hidden-answers.md)).
 - **Votes.** After the reveal each phone shows «Me gusta», «No me gusta» and «Incorrecta» for a few seconds; the screen sends the counts at the end of the round.
 
+### Built: the lightning round
+
+The first place bank questions play is the lightning round («ronda relámpago», `web/src/lightning.ts`):
+
+- **Fetch.** During the turn before each round, the screen sends `POST /quiz/questions` with the TMDB ids of the films seen in the game and not asked about yet (`fetchBank` in `game.ts`, through the `bank` dependency). It never waits: a slow or failed answer means a round of generated questions.
+- **What it gets** (`forGame.ts`). Only questions about a film (`film:<id>`, so the screen can name it) and only kinds that fit options on a phone, never a free-text answer: `choice` (A–D); `open` only with exactly 3 stored wrong options (then A–D); `true-false` (two options, «Verdadero» first); `truths` as «¿Cuál es la mentira?» (the three statements as A–C, the lie is the answer); and every `number` (a negative one is skipped). A `number` is a **year** when it is a whole number in 1880–2100 and either the text asks for a date («cuándo», «año», «fecha», accents and case ignored; «años» of age doesn't count) or the plan of the fact it was written from says `answerType: year`. The server decides this (`gameQuestions` reads the facts' plans, once per entity and only for number questions) and sends just `year` or `figure`, so the response stays small and the plan never leaves the API. The screen turns a year into four years within ±5, and a figure into four nearby figures (`figureOptions`): up to 20, whole numbers in even steps (8, 11, 14, 17 around 11), never negative; above, proportional steps (×0.5, ×0.65, ×0.8, ×1.25, ×1.5, ×2) rounded to the answer's significant figures (2 or 3), written in Spanish («150 millones de dólares», «1,2 millones», «4.500», «136 minutos»). Where the right one falls among them is drawn at random. `quote` and `audio` wait.
+- **Writing figures.** Since `write.v4.md`, figures (money, counts, durations, rankings) are written as `choice` with three written wrong options, and only years as `number`. `parsePlan` holds it in code too: a plan with `answerType: number` that asks for `number` gets `choice` instead. Older `number` figures in the table still play, through `figureOptions`. Each comes with its weight (`voteFactor`, as there is no stored interest score yet).
+- **Draw.** Up to 2 of the 5 questions, drawn by weight; never one already played in the game, nor one of the last 300 this screen showed (`localStorage`, `moviolaBankSeen`). Each shows its film's title and poster above it. The answer stays on the screen until the reveal.
+- **Votes.** A bank question's reveal lasts 5 s instead of 3 and the summary 10 s instead of 5, with 👍 Bien · ⚠️ Incorrecta · 👎 Floja on each phone (a `vote` pad message, one per phone and question, changeable until the next question; the summary lists the round's bank questions again). At the end the screen sends `POST /quiz/votes` with `shown`, `likes`, `dislikes` and `wrong` per question; the API adds them with one atomic `UpdateItem ADD` each and hides the question when `shouldRetire` says so (`votes.ts`).
+
 ## Admin screen
 
 A hidden page behind an admin secret (`SecretAdminKey`), as in La Gira: search, create, edit, hide, reclassify and delete questions; entities and their exhausted mark; sources and suggested sites; the pipeline's queues, the kill switch, the daily cap; and the import.
@@ -141,6 +151,8 @@ In `functions/src/quiz/`. The steps are pure and tested with in-memory fakes; th
 | `usage.ts` | Tokens, searches and estimated cost per run |
 | `write.ts` | Plan unused facts (Haiku), write the worthwhile ones following their plans, enforce the plan in code, check, store; mark facts used |
 | `bank.ts` | What a game gets: active questions about its films and the people and sagas behind them, and up to five films queued |
+| `forGame.ts`, `bankRoute.ts` | What the lightning round gets of each question; the API's wiring to the table and the queue |
+| `votes.ts` | The phones' vote counts: checking them, the atomic update, hiding a question that should retire |
 | `workers.ts` | The SQS workers (`collect`, `write`, partial batch failures) and the nightly job |
 
 In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write queues with their dead-letter queues and alarms, the two workers (one message at a time, at most two at once) and the nightly job at 04:00 Madrid. `npm run quiz:enqueue -- <tmdb ids>` queues films on `dev` by hand.
@@ -150,7 +162,7 @@ In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write 
 1. **Measure Haiku against Opus** on the plan step, over the 994 facts of the first run (`npm run quiz:compare-plan -- <tmdb ids>`, read-only). It costs a few dollars, mostly Opus; run it only when asked.
 2. **A second run** on 10 new films, to confirm the plan step, corroboration and the limits, and get the real cost per film from the logs.
 3. **Wrong options from real data:** the plan's `answerType` says what the answer is; nearby years, the rest of the cast or other films of the same years can replace invented options.
-4. **The game's route and the rounds:** `POST /quiz/questions` for the screen, then trivia and quotes in the game, with the source at the reveal.
-5. **Votes and the admin screen**, with new questions starting as drafts while the bank is young.
+4. **The rounds:** the route and the lightning round are in (above); next, trivia and quotes as their own rounds, with the source at the reveal.
+5. **The admin screen**, with new questions starting as drafts while the bank is young (the votes are in).
 6. **The soundtrack**, with the iTunes provider.
 7. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.

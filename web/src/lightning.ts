@@ -1,11 +1,14 @@
 // The lightning round («ronda relámpago»): quick A–D questions that both teams answer at once on their
 // phones. These are built from what the game already knows about the films it has loaded (titles, years,
-// original titles, casts), so they need no network and no model; the question bank adds its own later.
+// original titles, casts), so they need no network and no model. The question bank adds its own
+// (`fromBank`), which the screen fetches for the films seen so far.
 
 export type LightningKind = 'year' | 'first' | 'original' | 'character'
 
 /** A film as the round needs it: what a game already has after loading it */
 export interface LightningFilm {
+	/** The TMDB id, which the question bank files its questions under; missing in older saves */
+	id?: number
 	title: string
 	/** In the film's own language; only used when it differs from the title */
 	original?: string
@@ -16,11 +19,32 @@ export interface LightningFilm {
 
 /** What everyone sees: never the answer, which stays with the screen until the reveal */
 export interface LightningQuestion {
-	kind: LightningKind
+	kind: LightningKind | 'bank'
 	text: string
 	/** Shown above the question, so it is clear which film it is about; absent when several films are */
 	film?: { title: string; poster?: string }
+	/** Two (a true-or-false) or four options */
 	options: string[]
+	/** The bank question's id, so the phones can vote on it; only on questions from the bank */
+	bank?: string
+}
+
+/**
+ * A question from the bank as the API gives it to the screen, answer included: it never goes into the
+ * snapshot as is. The same shape as `GameQuestion` in functions/src/quiz/forGame.ts (no shared code).
+ */
+export interface BankQuestion {
+	id: string
+	/** The TMDB id of the film it is about */
+	film: number
+	text: string
+	weight: number
+	answer:
+		| { kind: 'choice'; right: string; wrong: string[] }
+		| { kind: 'true-false'; value: boolean }
+		| { kind: 'year'; year: number }
+		| { kind: 'figure'; value: number }
+		| { kind: 'lie'; lie: string; truths: string[] }
 }
 
 export const LIGHTNING_QUESTIONS = 5
@@ -60,19 +84,20 @@ function usableCharacter(character: string, film: LightningFilm): string | null 
 	return clean
 }
 
-type Built = { question: LightningQuestion; answer: number }
+export type Built = { question: LightningQuestion; answer: number }
+
+const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
+const YEAR_OFFSETS = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]
 
 function build(kind: LightningKind, films: LightningFilm[], random: () => number): Built | null {
-	const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
 	switch (kind) {
 		case 'year': {
 			const withYear = films.filter((film) => film.year > 0)
 			if (!withYear.length) return null
 			const film = pick(withYear, random)
-			const offsets = shuffle([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5], random)
 			const built = choice(
 				String(film.year),
-				offsets.map((offset) => String(film.year + offset)),
+				YEAR_OFFSETS.map((offset) => String(film.year + offset)),
 				random,
 			)
 			return built && { question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
@@ -132,6 +157,110 @@ export function buildLightning(films: LightningFilm[], random: () => number, opt
 		if (!built || asked.has(built.question.text)) continue
 		asked.add(built.question.text)
 		out.push(built)
+	}
+	return out
+}
+
+/** Up to 20, a figure is a count and its wrong options are nearby whole numbers */
+const SMALL_COUNT = 20
+/** Larger figures go up and down in proportional steps; the right one is the 1 */
+const LADDER = [0.5, 0.65, 0.8, 1, 1.25, 1.5, 2]
+
+/** Spanish digits: dots between thousands, a comma before the decimals (at most one) */
+function digits(value: number): string {
+	const [whole, decimals] = (Math.round(value * 10) / 10).toFixed(1).split('.')
+	const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+	return decimals === '0' ? grouped : `${grouped},${decimals}`
+}
+
+/** «150 millones», «1,2 millones», «2,5 mil millones», «4.500»; with the unit the question asks in */
+function formatFigure(value: number, text: string): string {
+	const scaled = (unit: number) => digits(value / unit >= 10 ? Math.round(value / unit) : value / unit)
+	const number = value >= 1e9 ? `${scaled(1e9)} mil millones` : value >= 1e6 ? `${scaled(1e6)} millones` : digits(value)
+	const asks = plain(text)
+	if (/dolares/.test(asks) || text.includes('$')) return `${number}${value >= 1e6 ? ' de' : ''} dólares`
+	if (/minutos/.test(asks)) return `${number} minutos`
+	return number
+}
+
+/** As many significant figures as the right answer has (2 or 3), so no option looks rounder than it */
+function significant(value: number): number {
+	const figures = String(value).replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length
+	return Math.min(3, Math.max(2, figures))
+}
+const roundTo = (value: number, figures: number) => Number(value.toPrecision(figures))
+
+/**
+ * Four options for a figure that isn't a year: the right one and three believable neighbours. Where the
+ * right one sits among them (lowest, highest or in between) is drawn at random, so its place gives
+ * nothing away, except that no option is ever negative: 0 is always the lowest.
+ */
+export function figureOptions(value: number, text: string, random: () => number): { options: string[]; answer: number } {
+	let values: number[]
+	if (Number.isInteger(value) && value <= SMALL_COUNT) {
+		const step = Math.max(1, Math.round(value / 4))
+		const rank = Math.floor(random() * (Math.min(3, Math.floor(value / step)) + 1))
+		values = [0, 1, 2, 3].map((i) => value + (i - rank) * step)
+	} else {
+		const rank = Math.floor(random() * 4)
+		const figures = significant(value)
+		values = LADDER.slice(3 - rank, 7 - rank).map((factor) => (factor === 1 ? value : roundTo(value * factor, figures)))
+	}
+	const right = formatFigure(value, text)
+	const options = shuffle(
+		values.map((v) => formatFigure(v, text)),
+		random,
+	)
+	return { options, answer: options.indexOf(right) }
+}
+
+/** A bank question as the round plays it, under its film's title and poster; null when it can't be played */
+export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number): Built | null {
+	const ask = (options: string[], answer: number): Built => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
+	switch (q.answer?.kind) {
+		case 'choice': {
+			const built = choice(q.answer.right, q.answer.wrong, random)
+			return built && ask(built.options, built.answer)
+		}
+		case 'true-false':
+			// Always in this order, so «la A» is always «Verdadero»
+			return ask(['Verdadero', 'Falso'], q.answer.value ? 0 : 1)
+		case 'year': {
+			const { year } = q.answer
+			const built = choice(
+				String(year),
+				YEAR_OFFSETS.map((offset) => String(year + offset)),
+				random,
+			)
+			return built && ask(built.options, built.answer)
+		}
+		case 'figure': {
+			const built = figureOptions(q.answer.value, q.text, random)
+			return ask(built.options, built.answer)
+		}
+		case 'lie': {
+			// Three options, A–C: the lie is the answer
+			const options = shuffle([q.answer.lie, ...q.answer.truths], random)
+			return ask(options, options.indexOf(q.answer.lie))
+		}
+		default:
+			return null
+	}
+}
+
+/**
+ * Up to `count` bank questions, drawn at random by weight and without repeats, skipping any `used`. The
+ * same draw as `pickWeighted` in functions/src/quiz/ranking.ts, which the web can't import.
+ */
+export function pickBank(questions: BankQuestion[], count: number, used: (id: string) => boolean, random: () => number): BankQuestion[] {
+	let left = questions.filter((q) => !used(q.id) && q.weight > 0)
+	const out: BankQuestion[] = []
+	while (out.length < count && left.length) {
+		const total = left.reduce((sum, q) => sum + q.weight, 0)
+		let target = random() * total
+		const picked = left.find((q) => (target -= q.weight) < 0) ?? left[left.length - 1]
+		out.push(picked)
+		left = left.filter((q) => q.id !== picked.id)
 	}
 	return out
 }

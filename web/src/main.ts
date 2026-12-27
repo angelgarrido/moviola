@@ -2,11 +2,11 @@
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
-import { ApiError, createRoom, DEMO, fetchInvite, joinRoom, makeSoundtrack, makeTmdb, type Session } from './api'
+import { ApiError, createRoom, DEMO, fetchBankQuestions, fetchInvite, joinRoom, makeSoundtrack, makeTmdb, type Session, sendBankVotes } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
 import { deviceName, joinMessage } from './device'
-import { Game, MAX_TEAMS, type PlayedMovies } from './game'
+import { Game, MAX_TEAMS, type PlayedMovies, type QuestionBank } from './game'
 import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
@@ -28,6 +28,9 @@ const PAD_SESSION_KEY = 'moviolaPadSession'
 const PLAYED_KEY = 'moviolaPlayed'
 /** Enough for many evenings; past it the oldest are forgotten first */
 const PLAYED_LIMIT = 3000
+/** Bank questions this screen showed lately, so the next games ask others */
+const BANK_SEEN_KEY = 'moviolaBankSeen'
+const BANK_SEEN_LIMIT = 300
 const HEARTBEAT_MS = 4000
 const PAD_HELLO_MS = 15000
 const PAD_TIMEOUT_MS = 40000
@@ -216,6 +219,7 @@ async function host(session: Session, saved?: unknown) {
 			played: playedMovies(),
 			onChange: publish,
 			soundtrack: makeSoundtrack(session.token),
+			bank: questionBank(session),
 		},
 		session.room,
 	)
@@ -252,6 +256,8 @@ async function host(session: Session, saved?: unknown) {
 			pads.set(message.pad, { team: message.team, seen: Date.now(), device: message.device })
 			countPads()
 			channel?.publish(clone(game.snap)) // quien acaba de llegar necesita el estado ya
+		} else if (message.t === 'vote') {
+			game.vote(message.pad, message.q, message.v) // the engine checks the question is open to votes
 		} else if (message.t === 'addTeam') {
 			game.addTeam() // the engine ignores it outside the lobby or with the room full
 		} else if (message.t === 'cmd') {
@@ -319,6 +325,37 @@ function browserStorage(): Storage | null {
 		return localStorage
 	} catch {
 		return null
+	}
+}
+
+/** The question bank through the API, with what this screen showed lately kept in the browser */
+function questionBank(session: Session): QuestionBank {
+	const ids = new Set<string>()
+	try {
+		const stored = JSON.parse(localStorage.getItem(BANK_SEEN_KEY) ?? '[]')
+		if (Array.isArray(stored)) for (const id of stored) if (typeof id === 'string') ids.add(id)
+	} catch {
+		// nothing remembered: every question is new
+	}
+	return {
+		questions: (films) => fetchBankQuestions(session, films),
+		votes: (counts) => void sendBankVotes(session, counts).catch(() => {}), // lost votes only cost a little ranking
+		recent: {
+			has: (id) => ids.has(id),
+			add: (id) => {
+				ids.delete(id)
+				ids.add(id) // a Set keeps insertion order: the oldest are forgotten first
+				for (const oldest of ids) {
+					if (ids.size <= BANK_SEEN_LIMIT) break
+					ids.delete(oldest)
+				}
+				try {
+					localStorage.setItem(BANK_SEEN_KEY, JSON.stringify([...ids]))
+				} catch {
+					// without storage they are only remembered until the page closes
+				}
+			},
+		},
 	}
 }
 
@@ -433,6 +470,7 @@ async function join(room: string, invite: string | undefined) {
 			search: makeTmdb(session.token),
 			changeTeam,
 			act: (teamId, cmd) => channel.publish({ t: 'cmd', pad: padId, team: teamId, cmd } satisfies PadMessage),
+			vote: (q, v) => channel.publish({ t: 'vote', pad: padId, q, v } satisfies PadMessage),
 		})
 		if (latest) ui.update(latest)
 		hello()

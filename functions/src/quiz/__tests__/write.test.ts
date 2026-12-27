@@ -95,7 +95,7 @@ describe('writing and checking questions for a film', () => {
 				sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }],
 				refersTo: '1975',
 				model: 'claude-opus-5-5',
-				prompt: 'write.v3.md',
+				prompt: 'write.v4.md',
 				facts: ['f1'],
 				purpose: QuestionPurpose.AboutFilm,
 				shown: 0,
