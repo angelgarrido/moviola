@@ -22,7 +22,13 @@ function roundRobin<T extends { topic: string }>(facts: T[], score: (fact: T) =>
  */
 export function selectFacts<T extends { topic: string; interest: number }>(facts: T[], n: number, score: (fact: T) => number = (fact) => fact.interest): T[] {
 	if (n <= 0) return []
-	const good = roundRobin(facts.filter((fact) => score(fact) >= GOOD_INTEREST), score)
-	const weak = roundRobin(facts.filter((fact) => score(fact) < GOOD_INTEREST), score)
+	const good = roundRobin(
+		facts.filter((fact) => score(fact) >= GOOD_INTEREST),
+		score,
+	)
+	const weak = roundRobin(
+		facts.filter((fact) => score(fact) < GOOD_INTEREST),
+		score,
+	)
 	return [...good, ...weak].slice(0, n)
 }

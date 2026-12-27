@@ -2,7 +2,23 @@
 
 const DROP = /<(head|script|style|noscript|svg|nav|footer|header|form|iframe|template)\b[\s\S]*?<\/\1\s*>/gi
 const BLOCK = /<\/?(p|div|h[1-6]|li|ul|ol|br|tr|td|th|table|section|article|blockquote|dd|dt|dl|figcaption|main|aside)\b[^>]*>/gi
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', laquo: '«', raquo: '»', hellip: '…', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' }
+const NAMED: Record<string, string> = {
+	amp: '&',
+	lt: '<',
+	gt: '>',
+	quot: '"',
+	apos: "'",
+	nbsp: ' ',
+	laquo: '«',
+	raquo: '»',
+	hellip: '…',
+	mdash: '—',
+	ndash: '–',
+	rsquo: '’',
+	lsquo: '‘',
+	ldquo: '“',
+	rdquo: '”',
+}
 
 function decode(text: string): string {
 	return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
@@ -15,7 +31,16 @@ function decode(text: string): string {
 }
 
 export function htmlToText(html: string, maxChars = 60_000): string {
-	const text = decode(html.replace(/<!--[\s\S]*?-->/g, '').replace(DROP, ' ').replace(BLOCK, '\n').replace(/<[^>]+>/g, ''))
-	const lines = text.split('\n').map((line) => line.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean)
+	const text = decode(
+		html
+			.replace(/<!--[\s\S]*?-->/g, '')
+			.replace(DROP, ' ')
+			.replace(BLOCK, '\n')
+			.replace(/<[^>]+>/g, ''),
+	)
+	const lines = text
+		.split('\n')
+		.map((line) => line.replace(/[ \t ]+/g, ' ').trim())
+		.filter(Boolean)
 	return lines.join('\n').slice(0, maxChars)
 }

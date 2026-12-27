@@ -78,7 +78,7 @@ describe('creating a room', () => {
 })
 
 describe('joining a room', () => {
-	it.each(['pad', 'viewer'])('gives a %s token to whoever brings the room\'s current invite', async (role) => {
+	it.each(['pad', 'viewer'])("gives a %s token to whoever brings the room's current invite", async (role) => {
 		const { status, data } = await call('POST', '/rooms/BCDFG/join', { body: { role, invite: invite() } })
 		expect(status).toBe(200)
 		expect(verifyToken(data.token, 'firma-de-prueba')).toMatchObject({ room: 'BCDFG', role })
@@ -116,7 +116,7 @@ describe('joining a room', () => {
 })
 
 describe('a fresh invite for the TV', () => {
-	it('goes to the room\'s own screen, and works for joining', async () => {
+	it("goes to the room's own screen, and works for joining", async () => {
 		const created = await call('POST', '/rooms', { body: { code: 'la casa de la moviola' } })
 		const { status, data } = await call('POST', `/rooms/${created.data.room}/invite`, { token: created.data.token })
 		expect(status).toBe(200)
@@ -138,7 +138,7 @@ describe('a fresh invite for the TV', () => {
 })
 
 describe('the TMDB proxy', () => {
-	it('sends the screen\'s request on with the server\'s credentials, never the client\'s', async () => {
+	it("sends the screen's request on with the server's credentials, never the client's", async () => {
 		const { status } = await call('GET', '/tmdb/discover/movie', { token: await hostToken(), query: 'language=es-ES&page=1' })
 		expect(status).toBe(200)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -182,10 +182,19 @@ describe('the TMDB proxy', () => {
 })
 
 describe('the soundtrack lookup', () => {
-	const ALIEN = [{
-		wrapperType: 'track', kind: 'song', trackId: 42, trackName: 'Main Title', collectionName: 'Alien (Original Motion Picture Soundtrack)',
-		artistName: 'Jerry Goldsmith', previewUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/a.m4a', trackViewUrl: 'https://music.apple.com/es/album/x/1?i=42', releaseDate: '1979-05-25T07:00:00Z',
-	}]
+	const ALIEN = [
+		{
+			wrapperType: 'track',
+			kind: 'song',
+			trackId: 42,
+			trackName: 'Main Title',
+			collectionName: 'Alien (Original Motion Picture Soundtrack)',
+			artistName: 'Jerry Goldsmith',
+			previewUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/a.m4a',
+			trackViewUrl: 'https://music.apple.com/es/album/x/1?i=42',
+			releaseDate: '1979-05-25T07:00:00Z',
+		},
+	]
 
 	it('gives the screen a track from iTunes, searched by the film, not by a term the client chose', async () => {
 		fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ results: ALIEN }), { status: 200 }))
@@ -204,7 +213,9 @@ describe('the soundtrack lookup', () => {
 	})
 
 	it('answers no track when iTunes fails', async () => {
-		fetchMock.mockImplementationOnce(async () => { throw new Error('offline') })
+		fetchMock.mockImplementationOnce(async () => {
+			throw new Error('offline')
+		})
 		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'id=1&title=Otra&year=1979' })
 		expect({ status, track: data.track }).toEqual({ status: 200, track: null })
 	})

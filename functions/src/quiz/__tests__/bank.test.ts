@@ -1,12 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import { questionsForFilms } from '../bank'
-import { CreatedBy, Difficulty, Domain, EntityKind, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic, type Question } from '../model'
+import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import { clock, memoryStore } from './fakes'
 
 const question = (id: string, about: string, status = QuestionStatus.Active): Question => ({
-	id, domain: Domain.Film, about, related: [], lang: 'es', category: QuestionCategory.Cinema, type: QuestionType.Trivia, topic: Topic.Trivia, difficulty: Difficulty.Medium, timeSensitive: false, status, createdBy: CreatedBy.Pipeline, createdAt: '',
-	body: { kind: QuestionKind.TrueFalse, text: `Pregunta ${id}`, answer: true }, sources: [{ url: 'https://hola.com/x', site: 'hola.com' }],
-	shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0,
+	id,
+	domain: Domain.Film,
+	about,
+	related: [],
+	lang: 'es',
+	category: QuestionCategory.Cinema,
+	type: QuestionType.Trivia,
+	topic: Topic.Trivia,
+	difficulty: Difficulty.Medium,
+	timeSensitive: false,
+	status,
+	createdBy: CreatedBy.Pipeline,
+	createdAt: '',
+	body: { kind: QuestionKind.TrueFalse, text: `Pregunta ${id}`, answer: true },
+	sources: [{ url: 'https://hola.com/x', site: 'hola.com' }],
+	shown: 0,
+	asked: 0,
+	correct: 0,
+	likes: 0,
+	dislikes: 0,
+	wrong: 0,
 })
 
 describe('the questions a game gets, and the films it queues', () => {

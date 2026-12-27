@@ -62,7 +62,11 @@ interface Titles {
 }
 
 function genresOf(detail: any): string {
-	return (detail.genres ?? []).map((genre: any) => genre.name).filter(Boolean).slice(0, GENRES_SHOWN).join(', ')
+	return (detail.genres ?? [])
+		.map((genre: any) => genre.name)
+		.filter(Boolean)
+		.slice(0, GENRES_SHOWN)
+		.join(', ')
 }
 
 /** Extra lines that make a text clue easier: the genres first, then the lead */
@@ -155,7 +159,15 @@ export function soundtrackClue(clip: SoundtrackClip, detail: any, movie: Titles)
 	const composer = clip.composer?.trim() ? maskTitle(clip.composer.trim(), titles) : ''
 	const genres = detail ? genresOf(detail) : ''
 	const second = composer && composer !== MASK ? [`Música de ${composer}`] : genres ? [genres] : []
-	const leads = detail ? billedCast(detail).slice(0, 2).map((person) => person.name) : []
+	const leads = detail
+		? billedCast(detail)
+				.slice(0, 2)
+				.map((person) => person.name)
+		: []
 	const third = leads.length ? [...second, `Con ${leads.join(' y ')}`] : second
-	return [{ kind: 'soundtrack', audio, extra: [] }, { kind: 'soundtrack', audio, extra: second }, { kind: 'soundtrack', audio, extra: third }]
+	return [
+		{ kind: 'soundtrack', audio, extra: [] },
+		{ kind: 'soundtrack', audio, extra: second },
+		{ kind: 'soundtrack', audio, extra: third },
+	]
 }

@@ -1,16 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, firstSentence, maskTitle, pickWeighted, soundtrackClue } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, firstSentence, maskTitle, pickWeighted, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
-const cast = ['Ana Uno', 'Luis Dos', 'Eva Tres', 'Iker Cuatro', 'Noa Cinco', 'Pau Seis', 'Mar Siete'].map((name, order) => ({ name, order, character: characters[order], profile_path: `/p${order}.jpg` }))
-const crew = [{ name: 'Rita Guion', job: 'Screenplay' }, { name: 'Lola Mar', job: 'Director' }]
+const cast = ['Ana Uno', 'Luis Dos', 'Eva Tres', 'Iker Cuatro', 'Noa Cinco', 'Pau Seis', 'Mar Siete'].map((name, order) => ({
+	name,
+	order,
+	character: characters[order],
+	profile_path: `/p${order}.jpg`,
+}))
+const crew = [
+	{ name: 'Rita Guion', job: 'Screenplay' },
+	{ name: 'Lola Mar', job: 'Director' },
+]
 const detail = {
 	release_date: '1987-03-12',
-	overview: 'Un farero llega a El Faro Rojo en pleno invierno. Allí descubre que la luz esconde un secreto que nadie del pueblo quiere contar, y que The Red Lighthouse fue su nombre en los mapas antiguos.',
+	overview:
+		'Un farero llega a El Faro Rojo en pleno invierno. Allí descubre que la luz esconde un secreto que nadie del pueblo quiere contar, y que The Red Lighthouse fue su nombre en los mapas antiguos.',
 	genres: [{ id: 9648, name: 'Misterio' }, { name: 'Drama' }, { name: 'Terror' }],
 	credits: { cast, crew },
-	images: { posters: [{ file_path: '/con-titulo.jpg', iso_639_1: 'es' }, { file_path: '/limpio.jpg', iso_639_1: null }] },
+	images: {
+		posters: [
+			{ file_path: '/con-titulo.jpg', iso_639_1: 'es' },
+			{ file_path: '/limpio.jpg', iso_639_1: null },
+		],
+	},
 }
 
 describe('maskTitle', () => {
@@ -192,7 +206,7 @@ describe('soundtrackClue', () => {
 		}
 	})
 
-	it('hides the title in the composer\'s name, and never carries the year', () => {
+	it("hides the title in the composer's name, and never carries the year", () => {
 		const text = JSON.stringify(soundtrackClue({ ...clip, composer: 'The Red Lighthouse Orchestra' }, detail, movie))
 		expect(text).toContain('Música de ███ Orchestra')
 		expect(text).not.toContain('Red Lighthouse')
@@ -213,11 +227,16 @@ describe('how often each kind comes up', () => {
 	})
 
 	it.each([
-		[0, 'frame'], [0.36, 'frame'], // 4 of 11
-		[0.37, 'poster'], [0.63, 'poster'], // 3 of 11
-		[0.64, 'cast'], [0.72, 'cast'], // 1 of 11
-		[0.73, 'characters'], [0.81, 'characters'], // 1 of 11
-		[0.82, 'synopsis'], [0.999, 'synopsis'], // 2 of 11
+		[0, 'frame'],
+		[0.36, 'frame'], // 4 of 11
+		[0.37, 'poster'],
+		[0.63, 'poster'], // 3 of 11
+		[0.64, 'cast'],
+		[0.72, 'cast'], // 1 of 11
+		[0.73, 'characters'],
+		[0.81, 'characters'], // 1 of 11
+		[0.82, 'synopsis'],
+		[0.999, 'synopsis'], // 2 of 11
 	])('with every kind on, a draw of %f picks %s', (r, kind) => {
 		expect(pickWeighted([...all], (k) => CLUE_WEIGHTS[k], r)).toBe(kind)
 	})

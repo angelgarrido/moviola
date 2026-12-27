@@ -2,7 +2,7 @@
 // again: the schema shapes the answer, but only these checks decide what is kept. A malformed answer is
 // null; a bad item inside a good answer is dropped and counted, so a bad prompt shows in the numbers.
 
-import { AnswerType, Difficulty, LIMITS, QuestionKind, QuestionPurpose, Topic, validateBody, type QuestionBody } from './model.js'
+import { AnswerType, Difficulty, LIMITS, type QuestionBody, QuestionKind, QuestionPurpose, Topic, validateBody } from './model.js'
 
 const str = { type: 'string' }
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -35,7 +35,18 @@ export interface Fact {
 
 /** `sameAs`: the number of a fact we already hold that the page repeats, or -1 for a new one */
 export const EXTRACT_SCHEMA = obj({
-	facts: list(obj({ about: str, statement: str, topic: { type: 'string', enum: Object.values(Topic) }, interest: { type: 'integer' }, refersTo: str, timeSensitive: { type: 'boolean' }, citesSite: str, sameAs: { type: 'integer' } })),
+	facts: list(
+		obj({
+			about: str,
+			statement: str,
+			topic: { type: 'string', enum: Object.values(Topic) },
+			interest: { type: 'integer' },
+			refersTo: str,
+			timeSensitive: { type: 'boolean' },
+			citesSite: str,
+			sameAs: { type: 'integer' },
+		}),
+	),
 })
 
 /**
@@ -48,12 +59,17 @@ export function parseExtract(output: unknown, entities: string[], knownCount = 0
 	const facts: Fact[] = []
 	const same: number[] = []
 	for (const f of output.facts) {
-		const valid = isRecord(f)
-			&& entities.includes(f.about as string)
-			&& isText(f.statement, LIMITS.statement)
-			&& topics.includes(f.topic)
-			&& Number.isInteger(f.interest) && (f.interest as number) >= 1 && (f.interest as number) <= 5
-			&& typeof f.refersTo === 'string' && typeof f.timeSensitive === 'boolean' && typeof f.citesSite === 'string'
+		const valid =
+			isRecord(f) &&
+			entities.includes(f.about as string) &&
+			isText(f.statement, LIMITS.statement) &&
+			topics.includes(f.topic) &&
+			Number.isInteger(f.interest) &&
+			(f.interest as number) >= 1 &&
+			(f.interest as number) <= 5 &&
+			typeof f.refersTo === 'string' &&
+			typeof f.timeSensitive === 'boolean' &&
+			typeof f.citesSite === 'string'
 		const sameAs = isRecord(f) ? (f.sameAs ?? -1) : -1 // an answer without it predates the field: a new fact
 		if (!valid || !Number.isInteger(sameAs) || (sameAs as number) < -1 || (sameAs as number) >= knownCount) continue
 		if ((sameAs as number) >= 0) same.push(sameAs as number)
@@ -81,10 +97,16 @@ export interface FactPlan {
 export const WORTH_WRITING = 3
 
 export const PLAN_SCHEMA = obj({
-	plans: list(obj({
-		fact: { type: 'integer' }, worth: { type: 'integer' }, purpose: { type: 'string', enum: Object.values(QuestionPurpose) },
-		kinds: list({ type: 'string', enum: WRITABLE_KINDS() }), answerType: { type: 'string', enum: Object.values(AnswerType) }, reason: str,
-	})),
+	plans: list(
+		obj({
+			fact: { type: 'integer' },
+			worth: { type: 'integer' },
+			purpose: { type: 'string', enum: Object.values(QuestionPurpose) },
+			kinds: list({ type: 'string', enum: WRITABLE_KINDS() }),
+			answerType: { type: 'string', enum: Object.values(AnswerType) },
+			reason: str,
+		}),
+	),
 })
 
 /** One plan per fact, by its number; a fact without a valid plan is null (unplanned, tried again later) */
@@ -111,24 +133,43 @@ export function parsePlan(output: unknown, factCount: number): (FactPlan | null)
 /** The kinds the write step may produce; quotes and music clips come from their own steps */
 const WRITTEN_KINDS = WRITABLE_KINDS()
 
-export interface WrittenQuestion { fact: number; body: QuestionBody; difficulty: Difficulty }
+export interface WrittenQuestion {
+	fact: number
+	body: QuestionBody
+	difficulty: Difficulty
+}
 
 /** Flat on purpose: one shape for every kind keeps the schema simple; code builds the body per kind */
 export const WRITE_SCHEMA = obj({
-	questions: list(obj({
-		fact: { type: 'integer' }, kind: { type: 'string', enum: WRITTEN_KINDS }, text: str, answer: str, options: list(str),
-		number: { type: 'number' }, truth: { type: 'boolean' }, truths: list(str), lie: str,
-		difficulty: { type: 'string', enum: Object.values(Difficulty) },
-	})),
+	questions: list(
+		obj({
+			fact: { type: 'integer' },
+			kind: { type: 'string', enum: WRITTEN_KINDS },
+			text: str,
+			answer: str,
+			options: list(str),
+			number: { type: 'number' },
+			truth: { type: 'boolean' },
+			truths: list(str),
+			lie: str,
+			difficulty: { type: 'string', enum: Object.values(Difficulty) },
+		}),
+	),
 })
 
 function bodyOf(q: Record<string, unknown>): QuestionBody | null {
 	switch (q.kind) {
-		case QuestionKind.Open: case QuestionKind.Choice: return { kind: q.kind, text: q.text as string, answer: q.answer as string, options: q.options as string[] }
-		case QuestionKind.Number: return { kind: q.kind, text: q.text as string, answer: q.number as number }
-		case QuestionKind.TrueFalse: return { kind: q.kind, text: q.text as string, answer: q.truth as boolean }
-		case QuestionKind.Truths: return { kind: q.kind, text: q.text as string, truths: q.truths as string[], lie: q.lie as string }
-		default: return null
+		case QuestionKind.Open:
+		case QuestionKind.Choice:
+			return { kind: q.kind, text: q.text as string, answer: q.answer as string, options: q.options as string[] }
+		case QuestionKind.Number:
+			return { kind: q.kind, text: q.text as string, answer: q.number as number }
+		case QuestionKind.TrueFalse:
+			return { kind: q.kind, text: q.text as string, answer: q.truth as boolean }
+		case QuestionKind.Truths:
+			return { kind: q.kind, text: q.text as string, truths: q.truths as string[], lie: q.lie as string }
+		default:
+			return null
 	}
 }
 
@@ -159,23 +200,40 @@ export function parseCheck(output: unknown, questionCount: number): { ok: boolea
 
 // ── Quote: famous lines from one page ───────────────────────────────────────
 
-export interface FoundQuote { about: string; quote: string; speaker: string; fame: number }
+export interface FoundQuote {
+	about: string
+	quote: string
+	speaker: string
+	fame: number
+}
 
 export const QUOTE_SCHEMA = obj({ quotes: list(obj({ about: str, quote: str, speaker: str, fame: { type: 'integer' } })) })
 
 /** Quote marks and spacing aside, the line must be on the page exactly: the model chooses, never rewrites */
 export function quoteIsOnPage(quote: string, page: string): boolean {
-	const plain = (text: string) => text.replace(/[«»“”„"]/g, '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim()
+	const plain = (text: string) =>
+		text
+			.replace(/[«»“”„"]/g, '')
+			.replace(/[‘’]/g, "'")
+			.replace(/\s+/g, ' ')
+			.trim()
 	const line = plain(quote)
 	return line.length > 0 && plain(page).includes(line)
 }
 
 export function parseQuotes(output: unknown, page: string, entities: string[]): { quotes: FoundQuote[]; dropped: number } | null {
 	if (!isRecord(output) || !Array.isArray(output.quotes)) return null
-	const quotes = output.quotes.filter((q): q is FoundQuote => isRecord(q)
-		&& entities.includes(q.about as string)
-		&& isText(q.quote, LIMITS.quote) && quoteIsOnPage(q.quote as string, page)
-		&& typeof q.speaker === 'string' && q.speaker.length <= LIMITS.option
-		&& Number.isInteger(q.fame) && (q.fame as number) >= 1 && (q.fame as number) <= 5)
+	const quotes = output.quotes.filter(
+		(q): q is FoundQuote =>
+			isRecord(q) &&
+			entities.includes(q.about as string) &&
+			isText(q.quote, LIMITS.quote) &&
+			quoteIsOnPage(q.quote as string, page) &&
+			typeof q.speaker === 'string' &&
+			q.speaker.length <= LIMITS.option &&
+			Number.isInteger(q.fame) &&
+			(q.fame as number) >= 1 &&
+			(q.fame as number) <= 5,
+	)
 	return { quotes, dropped: output.quotes.length - quotes.length }
 }

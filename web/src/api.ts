@@ -1,7 +1,7 @@
 // Llamadas al backend: crear sala, unirse y TMDB a través del proxy (la clave vive en el servidor).
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
-import { ROOM_ALPHABET, ROOM_CODE_LENGTH, demoInvite } from './invite'
+import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
 import { DEMO_CLIP } from './sound'
 import type { Role, SoundtrackClip, Tmdb } from './types'
 
@@ -19,7 +19,10 @@ const demoRoomCode = () => Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_A
 
 /** The server answered, and said no. `status` lets the caller tell a wrong host code from the rest. */
 export class ApiError extends Error {
-	constructor(message: string, readonly status: number) {
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
 		super(message)
 	}
 }
@@ -39,8 +42,7 @@ async function post<T>(path: string, body?: unknown, token?: string): Promise<T>
 }
 
 /** `hostCode`: what the server asks for before it lets a device be the screen. Demo mode has no server to ask. */
-export const createRoom = (hostCode: string): Promise<Session> =>
-	DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms', { code: hostCode })
+export const createRoom = (hostCode: string): Promise<Session> => (DEMO ? Promise.resolve({ room: demoRoomCode(), role: 'host', token: 'demo' }) : post<Session>('rooms', { code: hostCode }))
 
 /** `invite`: from the TV's QR or typed code; the server only takes it for a few minutes. Demo mode takes anything. */
 export const joinRoom = (room: string, invite: string): Promise<Session> =>

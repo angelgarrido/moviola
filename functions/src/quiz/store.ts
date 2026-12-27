@@ -1,9 +1,9 @@
 // What the question bank keeps, and the port to keep it. One DynamoDB table (ADR 0006) behind it in
 // production (dynamoStore.ts); an in-memory one in the tests.
 
+import { EntityKind, type Question, type Source } from './model.js'
 import type { Fact, FactPlan } from './outputs.js'
 import type { Usage } from './usage.js'
-import { EntityKind, type Question, type Source } from './model.js'
 
 /** Something questions can be about; its id is `<kind>:<canonical id>` (a TMDB id for films) */
 export interface EntityItem {
@@ -17,7 +17,12 @@ export interface EntityItem {
 	related: string[]
 }
 
-export enum RunStatus { Queued = 'queued', Waiting = 'waiting', Done = 'done', Failed = 'failed' }
+export enum RunStatus {
+	Queued = 'queued',
+	Waiting = 'waiting',
+	Done = 'done',
+	Failed = 'failed',
+}
 
 /** The pipeline's record for one entity: what happened last, and whether to search it again */
 export interface RunItem {
@@ -50,7 +55,12 @@ export interface FactItem extends Fact {
 	used?: boolean
 }
 
-export enum SourceStatus { Used = 'used', NoFacts = 'no-facts', Blocked = 'blocked', Error = 'error' }
+export enum SourceStatus {
+	Used = 'used',
+	NoFacts = 'no-facts',
+	Blocked = 'blocked',
+	Error = 'error',
+}
 
 /** A page the pipeline looked at; its text is never kept, only that it was read and what came of it */
 export interface SourceItem {

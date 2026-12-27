@@ -1,7 +1,7 @@
 // The «¿Cómo se juega?» guide on the TV: its pages and how a remote moves through them.
 // Pure logic only; the popup itself is drawn by guideView.ts. It never opens on its own.
 import type { Character, Mood } from './characters'
-import { POINTS, defaultOptions } from './game'
+import { defaultOptions, POINTS } from './game'
 
 export interface GuidePage {
 	title: string
@@ -19,9 +19,27 @@ const signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`)
 export const GUIDE_PAGES: readonly GuidePage[] = [
 	{ title: 'Adivina la peli', text: 'Un fotograma, un póster o un reparto. Vuestro equipo tiene que decir qué película es.', character: 'robot', mood: 'thinking', color: '#4da3ff' },
 	{ title: 'Vuestro móvil es el mando', text: 'Escanead el QR de la tele, elegid equipo y ya está. No hay que instalar nada.', character: 'alien', mood: 'happy', color: '#3ecf8e' },
-	{ title: '¡Lo sé!', text: `Pulsadlo y decidlo en voz alta. Un rival destapa el título y dice si acertasteis. ${POINTS.clean} puntos sin ayuda, ${POINTS.opened} con el plano abierto, ${POINTS.hinted} con la moviola.`, character: 'mago', mood: 'idea', color: '#c77dff' },
-	{ title: 'A vuestra línea del tiempo', text: `Colocad la peli antes o después de las vuestras según su año. Hueco correcto: ${signed(POINTS.placed)} y os la quedáis; hueco equivocado: ${signed(POINTS.misplaced)}.`, character: 'dino', mood: 'proud', color: '#ffb347' },
-	{ title: 'Rebotes y robos', text: `Si falláis, otro equipo puede rebotar. Y mientras otro equipo adivina, podéis pulsar ¡Robo! (${defaultOptions().stealsPerTeam} por partida): si acertáis, os la lleváis; si falláis, ${signed(POINTS.stealPenalty)}.`, character: 'ninja', mood: 'sneaky', color: '#ff5d5d' },
+	{
+		title: '¡Lo sé!',
+		text: `Pulsadlo y decidlo en voz alta. Un rival destapa el título y dice si acertasteis. ${POINTS.clean} puntos sin ayuda, ${POINTS.opened} con el plano abierto, ${POINTS.hinted} con la moviola.`,
+		character: 'mago',
+		mood: 'idea',
+		color: '#c77dff',
+	},
+	{
+		title: 'A vuestra línea del tiempo',
+		text: `Colocad la peli antes o después de las vuestras según su año. Hueco correcto: ${signed(POINTS.placed)} y os la quedáis; hueco equivocado: ${signed(POINTS.misplaced)}.`,
+		character: 'dino',
+		mood: 'proud',
+		color: '#ffb347',
+	},
+	{
+		title: 'Rebotes y robos',
+		text: `Si falláis, otro equipo puede rebotar. Y mientras otro equipo adivina, podéis pulsar ¡Robo! (${defaultOptions().stealsPerTeam} por partida): si acertáis, os la lleváis; si falláis, ${signed(POINTS.stealPenalty)}.`,
+		character: 'ninja',
+		mood: 'sneaky',
+		color: '#ff5d5d',
+	},
 	{ title: 'Más puntos, gana', text: '«No lo sé» nunca resta. Gana el equipo con más puntos al acabar las rondas.', character: 'vaquero', mood: 'party', color: '#ff7ac6' },
 ]
 

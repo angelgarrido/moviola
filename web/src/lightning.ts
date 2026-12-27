@@ -26,7 +26,12 @@ export interface LightningQuestion {
 export const LIGHTNING_QUESTIONS = 5
 const KINDS: LightningKind[] = ['year', 'first', 'original', 'character']
 
-const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const plain = (text: string) =>
+	text
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, '')
 const pick = <T>(items: T[], random: () => number): T => items[Math.floor(random() * items.length)]
 
 function shuffle<T>(items: T[], random: () => number): T[] {
@@ -65,12 +70,20 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 			if (!withYear.length) return null
 			const film = pick(withYear, random)
 			const offsets = shuffle([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5], random)
-			const built = choice(String(film.year), offsets.map((offset) => String(film.year + offset)), random)
+			const built = choice(
+				String(film.year),
+				offsets.map((offset) => String(film.year + offset)),
+				random,
+			)
 			return built && { question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 		case 'first': {
 			const byYear = new Map<number, LightningFilm>()
-			for (const film of shuffle(films.filter((f) => f.year > 0), random)) if (!byYear.has(film.year)) byYear.set(film.year, film)
+			for (const film of shuffle(
+				films.filter((f) => f.year > 0),
+				random,
+			))
+				if (!byYear.has(film.year)) byYear.set(film.year, film)
 			if (byYear.size < 4) return null
 			const four = shuffle([...byYear.values()], random).slice(0, 4)
 			const oldest = four.reduce((a, b) => (b.year < a.year ? b : a))
@@ -81,17 +94,26 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 			const candidates = films.filter(hasOriginal)
 			if (candidates.length < 4) return null
 			const film = pick(candidates, random)
-			const built = choice(film.original!, candidates.filter((other) => other !== film).map((other) => other.original!), random)
+			const built = choice(
+				film.original!,
+				candidates.filter((other) => other !== film).map((other) => other.original!),
+				random,
+			)
 			return built && { question: { kind, text: `¿Cuál es el título original de «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 		case 'character': {
-			const usable = (film: LightningFilm) => film.cast.map((person) => ({ name: person.name, character: usableCharacter(person.character, film) })).filter((p): p is { name: string; character: string } => !!p.character)
+			const usable = (film: LightningFilm) =>
+				film.cast.map((person) => ({ name: person.name, character: usableCharacter(person.character, film) })).filter((p): p is { name: string; character: string } => !!p.character)
 			const candidates = films.filter((film) => usable(film).length >= 4)
 			if (!candidates.length) return null
 			const film = pick(candidates, random)
 			const people = usable(film)
 			const person = pick(people.slice(0, 4), random) // a lead, so people may know them
-			const built = choice(person.character, people.filter((p) => p !== person).map((p) => p.character), random)
+			const built = choice(
+				person.character,
+				people.filter((p) => p !== person).map((p) => p.character),
+				random,
+			)
 			return built && { question: { kind, text: `¿A quién da vida ${person.name} en «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 	}

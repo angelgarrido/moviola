@@ -4,10 +4,22 @@
 export type Direction = 'up' | 'down' | 'left' | 'right'
 
 /** A control's place on the screen, as `getBoundingClientRect` gives it */
-export interface Box { left: number; top: number; right: number; bottom: number }
+export interface Box {
+	left: number
+	top: number
+	right: number
+	bottom: number
+}
 
 const BY_KEY: Record<string, Direction> = {
-	ArrowUp: 'up', Up: 'up', ArrowDown: 'down', Down: 'down', ArrowLeft: 'left', Left: 'left', ArrowRight: 'right', Right: 'right',
+	ArrowUp: 'up',
+	Up: 'up',
+	ArrowDown: 'down',
+	Down: 'down',
+	ArrowLeft: 'left',
+	Left: 'left',
+	ArrowRight: 'right',
+	Right: 'right',
 }
 const BY_CODE: Record<number, Direction> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }
 
@@ -32,10 +44,14 @@ export function nearestInDirection(from: Box, boxes: Box[], direction: Direction
 	let bestOffset = Infinity
 	boxes.forEach((b, i) => {
 		if (b === from) return
-		const ahead = direction === 'down' ? b.top + b.bottom > from.top + from.bottom && b.bottom > from.bottom
-			: direction === 'up' ? b.top + b.bottom < from.top + from.bottom && b.top < from.top
-			: direction === 'right' ? b.left + b.right > from.left + from.right && b.right > from.right
-			: b.left + b.right < from.left + from.right && b.left < from.left
+		const ahead =
+			direction === 'down'
+				? b.top + b.bottom > from.top + from.bottom && b.bottom > from.bottom
+				: direction === 'up'
+					? b.top + b.bottom < from.top + from.bottom && b.top < from.top
+					: direction === 'right'
+						? b.left + b.right > from.left + from.right && b.right > from.right
+						: b.left + b.right < from.left + from.right && b.left < from.left
 		if (!ahead) return
 		const along = vertical ? gap(from.top, from.bottom, b.top, b.bottom) : gap(from.left, from.right, b.left, b.right)
 		const aside = vertical ? gap(from.left, from.right, b.left, b.right) : gap(from.top, from.bottom, b.top, b.bottom)

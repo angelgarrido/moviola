@@ -1,9 +1,9 @@
 // What a game gets from the bank: the stored questions about its films (and the people and sagas
 // behind them), and the films that need more queued for the pipeline. The game never waits for it.
 
-import { EntityKind, QuestionStatus, type Question } from './model.js'
 import type { CollectJob } from './collect.js'
-import { RunStatus, type BankStore } from './store.js'
+import { EntityKind, type Question, QuestionStatus } from './model.js'
+import { type BankStore, RunStatus } from './store.js'
 
 /** A queued film isn't queued again for this long, in case its message is still on its way */
 const REQUEUE_AFTER_MS = 24 * 60 * 60 * 1000

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectEntity, type CollectDeps } from '../collect'
+import { type CollectDeps, collectEntity } from '../collect'
 import type { LlmRequest } from '../llm/provider'
 import { EntityKind, QuestionKind, Topic } from '../model'
 import { sourceKey } from '../text'
@@ -29,14 +29,32 @@ function setup(options: { search?: string[]; facts?: unknown[]; settings?: Recor
 			if (request.user.includes('Films:')) return { quotes: [{ about: 'film:578', quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', fame: 5 }] }
 			return undefined
 		},
-		search: () => options.searchFails ? null : (options.search ?? ['https://www.hola.com/cine/tiburon?utm_source=x', 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', 'https://www.hola.com/privado/x', 'https://bekia.es/cine/jaws', 'https://www.imdb.com/title/tt0073195/']).map((url) => ({ url, title: '' })),
+		search: () =>
+			options.searchFails
+				? null
+				: (
+						options.search ?? [
+							'https://www.hola.com/cine/tiburon?utm_source=x',
+							'https://es.wikiquote.org/wiki/Tibur%C3%B3n',
+							'https://www.hola.com/privado/x',
+							'https://bekia.es/cine/jaws',
+							'https://www.imdb.com/title/tt0073195/',
+						]
+					).map((url) => ({ url, title: '' })),
 	})
 	const fetched: string[] = []
 	const writes: unknown[] = []
 	const deps: CollectDeps = {
 		store,
-		router: { providers: { anthropic: provider }, loadPrompt: (file) => (file.startsWith('extract') ? 'x\n<!-- user -->\nFacts we already hold: {{known}} {{entities}} {{site}} {{page}}' : 'x\n<!-- user -->\nFilms: {{entities}} {{page}}'), aiEnabled: async () => (store.settings().then((s) => s.aiEnabled)) },
-		fetchText: async (url) => { fetched.push(url); return PAGES[url] ?? { status: 404, body: '' } },
+		router: {
+			providers: { anthropic: provider },
+			loadPrompt: (file) => (file.startsWith('extract') ? 'x\n<!-- user -->\nFacts we already hold: {{known}} {{entities}} {{site}} {{page}}' : 'x\n<!-- user -->\nFilms: {{entities}} {{page}}'),
+			aiEnabled: async () => store.settings().then((s) => s.aiEnabled),
+		},
+		fetchText: async (url) => {
+			fetched.push(url)
+			return PAGES[url] ?? { status: 404, body: '' }
+		},
 		resolveFilm: async (tmdbId) => (tmdbId === 578 ? { film: JAWS, related: [SPIELBERG] } : null),
 		queueWrite: async (job) => void writes.push(job),
 		now: clock(),
@@ -62,12 +80,21 @@ describe('collecting facts and quotes for a film', () => {
 		expect(fetched).not.toContain('https://bekia.es/cine/jaws')
 		expect(fetched.some((url) => url.includes('imdb'))).toBe(false)
 
-		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v3.md' })])
-		expect(store.data.questions).toEqual([expect.objectContaining({
-			about: 'film:578', category: 'cinema', type: 'quote', topic: Topic.Quote, lang: 'es', status: 'active',
-			body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', answer: 'Tiburón', options: [] },
-			sources: [{ url: 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', site: 'es.wikiquote.org' }],
-		})])
+		expect(store.data.facts).toEqual([
+			expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v3.md' }),
+		])
+		expect(store.data.questions).toEqual([
+			expect.objectContaining({
+				about: 'film:578',
+				category: 'cinema',
+				type: 'quote',
+				topic: Topic.Quote,
+				lang: 'es',
+				status: 'active',
+				body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', answer: 'Tiburón', options: [] },
+				sources: [{ url: 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', site: 'es.wikiquote.org' }],
+			}),
+		])
 		expect(writes).toEqual([{ entity: 'film:578', facts: [store.data.facts[0].id] }])
 		// Every page looked at is in the inventory, so it is never read twice
 		expect(store.data.sources.get(sourceKey('https://www.hola.com/cine/tiburon'))).toMatchObject({ status: 'used', facts: 1 })
@@ -99,9 +126,17 @@ describe('collecting facts and quotes for a film', () => {
 		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, again.deps)).toMatchObject({ outcome: 'done', facts: 1 })
 	})
 
-		it('a page already in the inventory is not read again', async () => {
+	it('a page already in the inventory is not read again', async () => {
 		const { store, deps, fetched } = setup()
-		await store.putSource({ key: sourceKey('https://www.hola.com/cine/tiburon'), url: 'https://www.hola.com/cine/tiburon', site: 'hola.com', entities: ['film:578'], status: 'used' as never, fetchedAt: '', facts: 1 })
+		await store.putSource({
+			key: sourceKey('https://www.hola.com/cine/tiburon'),
+			url: 'https://www.hola.com/cine/tiburon',
+			site: 'hola.com',
+			entities: ['film:578'],
+			status: 'used' as never,
+			fetchedAt: '',
+			facts: 1,
+		})
 		await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
 		expect(fetched).not.toContain('https://www.hola.com/cine/tiburon')
 	})
@@ -118,7 +153,7 @@ describe('collecting facts and quotes for a film', () => {
 
 	it.each([
 		['AI is switched off', { settings: { aiEnabled: false } }, 'disabled'],
-		['the day\'s cap is used up', { settings: { dailyCap: 0 } }, 'waiting'],
+		["the day's cap is used up", { settings: { dailyCap: 0 } }, 'waiting'],
 	])('does nothing when %s', async (_, options, outcome) => {
 		const { store, provider, deps, fetched } = setup(options)
 		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome })
@@ -134,7 +169,11 @@ describe('collecting facts and quotes for a film', () => {
 		expect(store.data.days.size).toBe(0) // and spends nothing of the day's cap
 	})
 
-	it.each([['an unknown film', 'film:9999'], ['a kind not collected yet', 'person:488'], ['a malformed id', 'film:abc']])('skips %s', async (_, entity) => {
+	it.each([
+		['an unknown film', 'film:9999'],
+		['a kind not collected yet', 'person:488'],
+		['a malformed id', 'film:abc'],
+	])('skips %s', async (_, entity) => {
 		const { deps } = setup()
 		expect(await collectEntity({ entity, trigger: 'game' }, deps)).toEqual({ outcome: 'unknown' })
 	})
@@ -171,7 +210,22 @@ describe('how a run spends its pages and its budget', () => {
 			search: () => urls.map((url) => ({ url, title: '' })),
 		})
 		const { deps } = setup()
-		const counted: CollectDeps = { ...deps, store, router: { ...deps.router, providers: { anthropic: { ...provider, complete: async (request) => { page++; return provider.complete(request) } } } } }
+		const counted: CollectDeps = {
+			...deps,
+			store,
+			router: {
+				...deps.router,
+				providers: {
+					anthropic: {
+						...provider,
+						complete: async (request) => {
+							page++
+							return provider.complete(request)
+						},
+					},
+				},
+			},
+		}
 		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, counted)
 		expect(summary).toMatchObject({ pages: 4, facts: 32 })
 		// The eight kept from a page are its most interesting: none of its three rated 1
@@ -200,7 +254,17 @@ describe('facts we already hold, and facts waiting to be used', () => {
 	it('a film with ten good unused facts is written from them, without reading anything new', async () => {
 		const { store, provider, deps, fetched, writes } = setup()
 		for (let i = 0; i < 10; i++) await store.putFact({ ...FACT, id: `u${i}`, statement: `Dato ${i}.`, entity: 'film:578', sources: [], model: 'm', prompt: 'p', createdAt: '' })
-		await store.putFact({ ...FACT, id: 'weak', statement: 'Dato flojo.', entity: 'film:578', sources: [], model: 'm', prompt: 'p', createdAt: '', plan: { worth: 1, purpose: 'about-film' as never, kinds: [], answerType: 'other' as never, reason: '', model: 'm', prompt: 'p' } })
+		await store.putFact({
+			...FACT,
+			id: 'weak',
+			statement: 'Dato flojo.',
+			entity: 'film:578',
+			sources: [],
+			model: 'm',
+			prompt: 'p',
+			createdAt: '',
+			plan: { worth: 1, purpose: 'about-film' as never, kinds: [], answerType: 'other' as never, reason: '', model: 'm', prompt: 'p' },
+		})
 		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'stock', facts: 10 })
 		expect(provider.searches).toHaveLength(0)
 		expect(fetched).toHaveLength(0)

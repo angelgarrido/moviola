@@ -4,8 +4,14 @@
 /** The agents Anthropic uses; a site that blocks any of them is not read, since its text goes to Claude */
 export const AI_AGENTS = ['ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'anthropic-ai'] as const
 
-interface Rule { allow: boolean; pattern: string }
-interface Group { agents: string[]; rules: Rule[] }
+interface Rule {
+	allow: boolean
+	pattern: string
+}
+interface Group {
+	agents: string[]
+	rules: Rule[]
+}
 
 function parse(text: string): Group[] {
 	const groups: Group[] = []
@@ -36,7 +42,10 @@ function parse(text: string): Group[] {
 /** `*` matches anything, a final `$` anchors the end; otherwise a rule is a prefix */
 function matches(pattern: string, path: string): boolean {
 	const anchored = pattern.endsWith('$')
-	const body = (anchored ? pattern.slice(0, -1) : pattern).split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+	const body = (anchored ? pattern.slice(0, -1) : pattern)
+		.split('*')
+		.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+		.join('.*')
 	return new RegExp(`^${body}${anchored ? '$' : ''}`).test(path)
 }
 

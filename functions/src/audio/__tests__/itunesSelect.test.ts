@@ -3,8 +3,16 @@ import { type ItunesSong, itunesSearchUrl, itunesTerms, pickSoundtrackTrack } fr
 
 const preview = (n: number) => `https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/8a/mzaf_${n}.plus.aac.p.m4a`
 const song = (trackId: number, trackName: string, collectionName: string, releaseDate: string, extra: Partial<ItunesSong> = {}): ItunesSong => ({
-	wrapperType: 'track', kind: 'song', trackId, trackName, collectionName, artistName: 'John Williams', previewUrl: preview(trackId),
-	trackViewUrl: `https://music.apple.com/es/album/x/1?i=${trackId}&uo=4`, releaseDate, ...extra,
+	wrapperType: 'track',
+	kind: 'song',
+	trackId,
+	trackName,
+	collectionName,
+	artistName: 'John Williams',
+	previewUrl: preview(trackId),
+	trackViewUrl: `https://music.apple.com/es/album/x/1?i=${trackId}&uo=4`,
+	releaseDate,
+	...extra,
 })
 
 // The shape and order of a real answer to `term=jaws soundtrack&entity=song&country=ES` (2026-12-27), trimmed
@@ -20,14 +28,19 @@ const JAWS: ItunesSong[] = [
 const jaws = { title: 'Tiburón', original: 'Jaws', year: 1975 }
 
 describe('choosing an iTunes soundtrack track', () => {
-	it('takes a track from the film\'s own soundtrack album, from the year it came out, never one named after the film', () => {
+	it("takes a track from the film's own soundtrack album, from the year it came out, never one named after the film", () => {
 		expect(pickSoundtrackTrack(JAWS, jaws)).toEqual({
-			provider: 'itunes', id: '5', title: 'Out to Sea', artist: 'John Williams', album: "Jaws (The Collector's Edition Soundtrack)",
-			previewUrl: preview(5), link: 'https://music.apple.com/es/album/x/1?i=5&uo=4',
+			provider: 'itunes',
+			id: '5',
+			title: 'Out to Sea',
+			artist: 'John Williams',
+			album: "Jaws (The Collector's Edition Soundtrack)",
+			previewUrl: preview(5),
+			link: 'https://music.apple.com/es/album/x/1?i=5&uo=4',
 		})
 	})
 
-	it('falls back to a later soundtrack album when there is none from the film\'s year', () => {
+	it("falls back to a later soundtrack album when there is none from the film's year", () => {
 		const later = [song(8, 'Out to Sea (2025 Mix)', 'Jaws (Original Motion Picture Score - Remastered)', '2025-06-20T12:00:00Z'), ...JAWS.filter((s) => s.trackId! < 5)]
 		expect(pickSoundtrackTrack(later, jaws)?.id).toBe('8')
 	})

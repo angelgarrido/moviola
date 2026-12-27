@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HEADLINES, announce } from '../announce'
+import { announce, HEADLINES } from '../announce'
 import { defaultOptions } from '../game'
 import type { Fx, Snapshot } from '../types'
 

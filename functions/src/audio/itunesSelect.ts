@@ -18,7 +18,13 @@ const ALBUM_WORDS = ['soundtrack', 'motion picture', 'original score', 'banda so
 // Only previews from Apple's own host: the screen's CSP allows exactly this one for media
 const PREVIEW_HOST = 'https://audio-ssl.itunes.apple.com/'
 
-const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const plain = (text: string) =>
+	text
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, ' ')
+		.trim()
 
 /** The search terms to try, in order: the original title first, since stores list soundtracks under it */
 export function itunesTerms(film: SoundtrackFilm): string[] {
@@ -38,7 +44,10 @@ export function itunesSearchUrl(term: string): string {
  * later reissue; otherwise the first match in iTunes' order.
  */
 export function pickSoundtrackTrack(results: ItunesSong[], film: SoundtrackFilm): SoundtrackTrack | null {
-	const titles = [film.title, film.original].filter((title): title is string => !!title).map(plain).filter((title) => title.length >= 2)
+	const titles = [film.title, film.original]
+		.filter((title): title is string => !!title)
+		.map(plain)
+		.filter((title) => title.length >= 2)
 	const namedAfter = (text: string) => titles.some((title) => ` ${plain(text)} `.includes(` ${title} `))
 	let best: { track: SoundtrackTrack; score: number } | null = null
 	for (const song of results) {
@@ -52,7 +61,15 @@ export function pickSoundtrackTrack(results: ItunesSong[], film: SoundtrackFilm)
 		if (best && best.score >= score) continue
 		best = {
 			score,
-			track: { provider: 'itunes', id: String(song.trackId), title: song.trackName, artist: song.artistName ?? '', album: song.collectionName, previewUrl: song.previewUrl, link: song.trackViewUrl ?? '' },
+			track: {
+				provider: 'itunes',
+				id: String(song.trackId),
+				title: song.trackName,
+				artist: song.artistName ?? '',
+				album: song.collectionName,
+				previewUrl: song.previewUrl,
+				link: song.trackViewUrl ?? '',
+			},
 		}
 	}
 	return best?.track ?? null

@@ -3,18 +3,18 @@
 import qrcode from 'qrcode-generator'
 import { type Announcement, announce } from './announce'
 import { imageUrl } from './api'
-import { attentionKey, padStep, tvLine } from './narrate'
 import { CATEGORIES } from './categories'
-import { IDLE_ACTS, type Mood, characterSvg, pickMood } from './characters'
+import { characterSvg, IDLE_ACTS, type Mood, pickMood } from './characters'
 import { CLUE_KINDS } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
-import { MOTION, confetti, replay } from './fx'
+import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
+import { attentionKey, padStep, tvLine } from './narrate'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
-import { REVEAL_DONE, beat, mosaicCells, revealShare } from './tempo'
+import { beat, mosaicCells, REVEAL_DONE, revealShare } from './tempo'
 import type { Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb } from './types'
 
 export interface UiContext {
@@ -63,9 +63,16 @@ const SKELETON = `
 <div class="toasts" id="toasts" aria-live="polite"></div>`
 
 const KICKER: Record<string, string> = {
-	'guess:turn': 'Adivina', 'guess:rebound': 'Rebote para', 'guess:steal': 'Roba',
-	'place:turn': 'Coloca', 'place:stealLine': 'Coloca su robo', 'place:lineRebound': 'Rebote de línea para',
-	'reveal:turn': 'Turno de', 'pass:turn': 'Le toca a', 'loading:turn': 'Le toca a', 'lightning:turn': 'Ronda relámpago',
+	'guess:turn': 'Adivina',
+	'guess:rebound': 'Rebote para',
+	'guess:steal': 'Roba',
+	'place:turn': 'Coloca',
+	'place:stealLine': 'Coloca su robo',
+	'place:lineRebound': 'Rebote de línea para',
+	'reveal:turn': 'Turno de',
+	'pass:turn': 'Le toca a',
+	'loading:turn': 'Le toca a',
+	'lightning:turn': 'Ronda relámpago',
 }
 
 export function createUi(root: HTMLElement, ctx: UiContext) {
@@ -128,7 +135,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const target = $(id)
 		const typing = target.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && document.activeElement.dataset.keep === '1'
 		if (typing) return false // se repinta al salir del campo (ver focusout)
-		const focused = target.contains(document.activeElement) ? document.activeElement as HTMLElement : null
+		const focused = target.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
 		lastHtml.set(id, html)
 		target.innerHTML = html
 		if (focused) refocus(target, focused)
@@ -144,7 +151,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const d = old.dataset
 		// Quoted attribute values, not CSS.escape: some older TV browsers don't have it
 		const quote = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`
-		const attrs = (keys: string[]) => keys.filter((k) => d[k] != null).map((k) => `[data-${k}=${quote(d[k]!)}]`).join('')
+		const attrs = (keys: string[]) =>
+			keys
+				.filter((k) => d[k] != null)
+				.map((k) => `[data-${k}=${quote(d[k]!)}]`)
+				.join('')
 		const exact = attrs(['ui', 'act', 'team', 'opt', 'value', 'i', 'kind', 'step'])
 		const loose = attrs(['ui', 'act', 'team', 'opt'])
 		const find = (selector: string) => (selector ? within.querySelector<HTMLElement>(selector) : null)
@@ -201,10 +212,17 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const round = inGame ? `<span class="round">Ronda ${Math.floor(s.turn / s.teams.length) + 1} de ${s.opts.rounds}</span>` : ''
 		if (!inGame) confirmingEnd = false
 		const info = ctx.role === 'pad' && inGame
-		setHtml('marquee', `
+		setHtml(
+			'marquee',
+			`
 			<img class="brand" src="/logo.svg" alt="Moviola">
-			${s.phase === 'rebound' ? '<div class="turn"><span class="kicker">¡Rebote!</span><span class="who">¿Quién lo pide?</span></div>'
-			: inGame && actor ? `<div class="turn${myTurn ? ' mine' : ''}"><span class="kicker">${esc(kicker)}</span><span class="who"><span class="ava">${chr(actor, moodOf(actor, s))}</span>${esc(actor.name)}</span></div>` : '<div class="turn"></div>'}
+			${
+				s.phase === 'rebound'
+					? '<div class="turn"><span class="kicker">¡Rebote!</span><span class="who">¿Quién lo pide?</span></div>'
+					: inGame && actor
+						? `<div class="turn${myTurn ? ' mine' : ''}"><span class="kicker">${esc(kicker)}</span><span class="who"><span class="ava">${chr(actor, moodOf(actor, s))}</span>${esc(actor.name)}</span></div>`
+						: '<div class="turn"></div>'
+			}
 			<div class="meta">
 				${me ? `<span class="me" style="--c:${me.color}">${esc(me.name)}</span>` : ''}
 				${round}<span class="room">Sala <b>${esc(s.room)}</b></span>
@@ -216,7 +234,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${ctx.role === 'host' && 'requestFullscreen' in document.documentElement ? '<button class="ghost small" data-ui="fullscreen">Pantalla completa</button>' : ''}
 				${endGameHtml(inGame)}
 			</div>
-			${info && infoOpen ? padInfoHtml(s, me) : ''}`)
+			${info && infoOpen ? padInfoHtml(s, me) : ''}`,
+		)
 	}
 
 	// ── Escenario ───────────────────────────────────────────────────────────────
@@ -232,7 +251,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		$('leader').hidden = true
 		leaderRunning = false
-		if (snap) { renderSeats(snap); renderMarquee(snap) }
+		if (snap) {
+			renderSeats(snap)
+			renderMarquee(snap)
+		}
 		if (snap && snap.phase !== 'loading' && snap.phase !== 'pass') $('screen').classList.remove('closed')
 	}
 
@@ -262,19 +284,28 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	function lightningStageHtml(s: Snapshot) {
 		const l = s.lightning!
 		if (l.done) {
-			const rows = s.teams.map((team) => `<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · +1 más aciertos' : ''}${l.done!.fastest === team.id ? ' · +1 más rápidos' : ''}</span></li>`).join('')
+			const rows = s.teams
+				.map(
+					(team) =>
+						`<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · +1 más aciertos' : ''}${l.done!.fastest === team.id ? ' · +1 más rápidos' : ''}</span></li>`,
+				)
+				.join('')
 			return `<div class="blitz"><p class="clue-kind">Ronda relámpago</p><p class="blitz-q">Fin de la ronda</p><ul class="blitz-score">${rows}</ul></div>`
 		}
 		const q = l.question
 		const film = q.film ? `<div class="blitz-film">${q.film.poster ? `<img alt="" src="${esc(imageUrl(q.film.poster, 'w185'))}">` : ''}<b>${esc(q.film.title)}</b></div>` : ''
-		const options = q.options.map((option, i) => {
-			const state = l.reveal ? (i === l.reveal.answer ? ' right' : ' dim') : ''
-			return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}</li>`
-		}).join('')
-		const teams = s.teams.map((team) => {
-			const mark = l.reveal ? (l.reveal.right.includes(team.id) ? '✓' : '✗') : l.answered.includes(team.id) ? '●' : '…'
-			return `<span class="blitz-team" style="--c:${team.color}">${esc(team.name)} ${mark}</span>`
-		}).join('')
+		const options = q.options
+			.map((option, i) => {
+				const state = l.reveal ? (i === l.reveal.answer ? ' right' : ' dim') : ''
+				return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}</li>`
+			})
+			.join('')
+		const teams = s.teams
+			.map((team) => {
+				const mark = l.reveal ? (l.reveal.right.includes(team.id) ? '✓' : '✗') : l.answered.includes(team.id) ? '●' : '…'
+				return `<span class="blitz-team" style="--c:${team.color}">${esc(team.name)} ${mark}</span>`
+			})
+			.join('')
 		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
@@ -284,16 +315,18 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const playing = ctx.role === 'pad' ? s.teams.filter((team) => team.id === ctx.team) : s.teams.filter(mine)
 		if (!playing.length) return '<p class="muted">Ronda relámpago: los equipos responden en sus móviles.</p>'
 		if (l.done) return `<p class="status">Fin de la ronda relámpago.</p>`
-		return playing.map((team) => {
-			const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
-			if (l.reveal) {
-				const right = l.reveal.right.includes(team.id)
-				return `${label}<p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
-			}
-			if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
-			const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')
-			return `${label}<div class="blitz-picks">${buttons}</div>`
-		}).join('')
+		return playing
+			.map((team) => {
+				const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
+				if (l.reveal) {
+					const right = l.reveal.right.includes(team.id)
+					return `${label}<p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
+				}
+				if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
+				const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')
+				return `${label}<div class="blitz-picks">${buttons}</div>`
+			})
+			.join('')
 	}
 
 	function clueHtml(clue: Clue) {
@@ -302,9 +335,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const src = esc(imageUrl(clue.path, 'w780'))
 			if (!clue.effect) return `${kicker}<div class="clue-poster blur-${clue.blur}"><img alt="" src="${src}"></div>`
 			// Timed: the same markup for the whole turn; the reveal runs as animations synced to the clock
-			const cover = clue.effect === 'tiles' ? tilesHtml(clue.path)
-				: clue.effect === 'spotlight' ? '<div class="spot"></div>'
-				: clue.effect === 'pixels' ? '<canvas class="pixels"></canvas>' : ''
+			const cover = clue.effect === 'tiles' ? tilesHtml(clue.path) : clue.effect === 'spotlight' ? '<div class="spot"></div>' : clue.effect === 'pixels' ? '<canvas class="pixels"></canvas>' : ''
 			return `${kicker}<div class="clue-poster timed fx-${clue.effect} blur-${clue.blur}"><img alt="" src="${src}">${cover}</div>`
 		}
 		if (clue.kind === 'cast') {
@@ -445,7 +476,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			img.style.backgroundPosition = s.frame.zoomed ? s.frame.pos : 'center'
 			replay(img, 'in')
 		}
-		if (!s.frame) { img.style.backgroundImage = 'none'; lastFrame = 0 }
+		if (!s.frame) {
+			img.style.backgroundImage = 'none'
+			lastFrame = 0
+		}
 
 		const clue = $('clue')
 		// The lightning round's question takes the clue's place on the screen
@@ -471,15 +505,22 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	// ── Butacas (marcador) ──────────────────────────────────────────────────────
 
 	function renderSeats(s: Snapshot) {
-		const html = s.teams.map((team) => {
-			const pips = s.opts.steal ? `<span class="pips" title="Robos que le quedan">${'<i class="on"></i>'.repeat(team.steals)}${'<i></i>'.repeat(Math.max(0, s.opts.stealsPerTeam - team.steals))}</span>` : ''
-			const adjust = (delta: number, label: string) => ctx.host ? `<button class="adjust" data-ui="adjust" data-team="${team.id}" data-delta="${delta}" aria-label="${delta > 0 ? 'Sumar' : 'Quitar'} un punto a ${esc(team.name)}">${label}</button>` : ''
-			return `<div class="seat${team.id === s.actor && s.phase !== 'end' ? ' on' : ''}" data-seat="${team.id}" style="--c:${team.color}">
+		const html = s.teams
+			.map((team) => {
+				const pips = s.opts.steal
+					? `<span class="pips" title="Robos que le quedan">${'<i class="on"></i>'.repeat(team.steals)}${'<i></i>'.repeat(Math.max(0, s.opts.stealsPerTeam - team.steals))}</span>`
+					: ''
+				const adjust = (delta: number, label: string) =>
+					ctx.host
+						? `<button class="adjust" data-ui="adjust" data-team="${team.id}" data-delta="${delta}" aria-label="${delta > 0 ? 'Sumar' : 'Quitar'} un punto a ${esc(team.name)}">${label}</button>`
+						: ''
+				return `<div class="seat${team.id === s.actor && s.phase !== 'end' ? ' on' : ''}" data-seat="${team.id}" style="--c:${team.color}">
 				<div class="token">${chr(team, moodOf(team, s))}</div>
 				<div class="who"><b>${esc(team.name)}</b><small>${team.timeline.length} en su línea${team.pads ? ` · ${team.pads} mando${team.pads > 1 ? 's' : ''}` : ''}</small>${pips}</div>
 				${adjust(-1, '−')}<strong class="score">${team.score}</strong>${adjust(1, '+')}
 			</div>`
-		}).join('')
+			})
+			.join('')
 		setHtml('seats', html)
 	}
 
@@ -504,12 +545,17 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	function offerHtml(s: Snapshot) {
 		const offer = s.offer
 		if (!offer) return ''
-		const what = offer.kind === 'rebound'
-			? `El primero que lo pida tiene un intento por ${POINTS.rebound} puntos.`
-			: `El primero que lo pida la coloca en su línea: +${POINTS.placed} si encaja, y fallar no resta.`
+		const what =
+			offer.kind === 'rebound'
+				? `El primero que lo pida tiene un intento por ${POINTS.rebound} puntos.`
+				: `El primero que lo pida la coloca en su línea: +${POINTS.placed} si encaja, y fallar no resta.`
 		const buttons = s.teams
 			.filter((team) => team.id !== offer.from && mine(team))
-			.map((team) => `<button class="steal" data-act="rebound" data-team="${team.id}" style="--c:${team.color}"><b>¡Rebote!</b><small>${ctx.role === 'host' ? esc(team.name) : 'Pedidlo antes que nadie'}</small></button>`).join('')
+			.map(
+				(team) =>
+					`<button class="steal" data-act="rebound" data-team="${team.id}" style="--c:${team.color}"><b>¡Rebote!</b><small>${ctx.role === 'host' ? esc(team.name) : 'Pedidlo antes que nadie'}</small></button>`,
+			)
+			.join('')
 		return `<p class="status">Rebote en juego${offer.title ? `: «${esc(offer.title)}»` : ''}.</p><p class="muted">${what}</p>${buttons ? `<div class="steals">${buttons}</div>` : ''}`
 	}
 
@@ -517,7 +563,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (!s.guess?.stealable) return ''
 		return s.teams
 			.filter((team) => team.id !== s.actor && team.steals > 0 && mine(team))
-			.map((team) => `<button class="steal" data-act="steal" data-team="${team.id}" style="--c:${team.color}"><b>¡Robo!</b><small>${ctx.role === 'host' ? `${esc(team.name)} · ` : ''}${team.steals === 1 ? 'queda 1' : `quedan ${team.steals}`} · ${POINTS.stealPenalty} si falláis</small></button>`)
+			.map(
+				(team) =>
+					`<button class="steal" data-act="steal" data-team="${team.id}" style="--c:${team.color}"><b>¡Robo!</b><small>${ctx.role === 'host' ? `${esc(team.name)} · ` : ''}${team.steals === 1 ? 'queda 1' : `quedan ${team.steals}`} · ${POINTS.stealPenalty} si falláis</small></button>`,
+			)
 			.join('')
 	}
 
@@ -547,9 +596,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		// Whoever answered, naming another film of the saga is worth the saga point
 		const sagaButton = g.answer.saga && judge ? actButton(judge.id, 'judge', 'Solo la saga', 'ghost', 'data-v="saga"') : ''
 		return `<p class="answer">${esc(g.answer.title)}</p>${akaHtml(g.answer.original)}${g.answer.saga ? `<p class="muted">Saga: ${esc(g.answer.saga)}</p>` : ''}
-			${judge
-				? `<p>¿Lo ha dicho bien ${who}?</p><div class="row">${actButton(judge.id, 'judge', 'Acertó', 'primary', 'data-v="right"')}${sagaButton}${actButton(judge.id, 'judge', 'Falló', 'ghost', 'data-v="wrong"')}</div>`
-				: `<p class="muted">Un rival decide si ${who} lo ha dicho bien.</p>`}`
+			${
+				judge
+					? `<p>¿Lo ha dicho bien ${who}?</p><div class="row">${actButton(judge.id, 'judge', 'Acertó', 'primary', 'data-v="right"')}${sagaButton}${actButton(judge.id, 'judge', 'Falló', 'ghost', 'data-v="wrong"')}</div>`
+					: `<p class="muted">Un rival decide si ${who} lo ha dicho bien.</p>`
+			}`
 	}
 
 	function guessHtml(s: Snapshot) {
@@ -565,13 +616,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const busy = g.hinting ? 'disabled' : ''
 		// Against the clock, the button to stop it is the biggest thing on the phone
 		// Aloud, «¡Lo sé!» stops any clock; typing, «¡Para!» only freezes the hidden poster's reveal
-		const stop = !s.timer?.running ? ''
-			: s.opts.aloud ? actButton(t, 'know', '¡Lo sé! ¡Para!', 'primary wide stop', busy)
-			: s.unveil?.running ? actButton(t, 'know', '¡Para!', 'primary wide stop', busy) : ''
+		const stop = !s.timer?.running
+			? ''
+			: s.opts.aloud
+				? actButton(t, 'know', '¡Lo sé! ¡Para!', 'primary wide stop', busy)
+				: s.unveil?.running
+					? actButton(t, 'know', '¡Para!', 'primary wide stop', busy)
+					: ''
 		const typing = `<label>¿Qué película es?<input id="guess" type="text" autocomplete="off" placeholder="Escribe el título y elige de la lista" data-team="${t}" ${busy}></label><ul class="sugg" id="sugg"></ul>`
-		const body = s.opts.aloud
-			? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}`
-			: `${stop}${typing}`
+		const body = s.opts.aloud ? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}` : `${stop}${typing}`
 		const helps = `${g.canOpen ? actButton(t, 'open', s.clue ? 'Más pista' : 'Abrir plano') : ''}${g.canHint ? actButton(t, 'hint', s.clue ? 'Última pista' : '¡A la moviola!') : ''}${actButton(t, 'giveup', s.kind === 'turn' ? 'No lo sé' : 'Paso', 'ghost', busy)}`
 		return `${body}<p class="msg" id="msg"></p><div class="row">${helps}</div>${steals ? `<div class="steals">${steals}</div>` : ''}`
 	}
@@ -586,18 +639,29 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const aimLabel = aimed && 'label' in aimed ? aimed.label : ''
 		if (!can) {
 			// The whole line at a glance, with the gap the team is pointing at
-			const row = p.line.map((item) => 'card' in item
-				? `<div class="chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
-				: `<div class="mark${item.slot === p.aim ? ' aimed' : ''}">${item.slot === p.aim ? '<i>?</i>' : ''}</div>`).join('')
+			const row = p.line
+				.map((item) =>
+					'card' in item
+						? `<div class="chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
+						: `<div class="mark${item.slot === p.aim ? ' aimed' : ''}">${item.slot === p.aim ? '<i>?</i>' : ''}</div>`,
+				)
+				.join('')
 			return `${placeTitle}<p class="${p.tone}">${esc(p.msg)}</p>
 				<p class="muted">Coloca <b style="color:${actor.color}">${esc(actor.name)}</b>${actor.pads && ctx.role !== 'pad' ? ' desde su mando' : ''}.</p>
 				${aimLabel ? `<p class="aim-label" style="--c:${actor.color}">¿${esc(aimLabel)}?</p>` : ''}
 				<div class="line-row" style="--c:${actor.color}">${row}</div>`
 		}
-		const line = p.line.map((item) => 'card' in item
-			? `<div class="card"><span class="year">${item.card.year}</span><span>${esc(item.card.title)}</span></div>`
-			: `<button class="slot${item.slot === p.aim ? ' aimed' : ''}" data-act="aim" data-team="${actor.id}" data-i="${item.slot}" aria-pressed="${item.slot === p.aim}">${esc(item.label)}</button>`).join('')
-		const confirm = p.aim != null ? actButton(actor.id, 'slot', 'Colocar aquí', 'primary wide', `data-i="${p.aim}"`) : '<p class="muted">Tocad un hueco para elegirlo; la pantalla lo enseña a todos antes de colocar.</p>'
+		const line = p.line
+			.map((item) =>
+				'card' in item
+					? `<div class="card"><span class="year">${item.card.year}</span><span>${esc(item.card.title)}</span></div>`
+					: `<button class="slot${item.slot === p.aim ? ' aimed' : ''}" data-act="aim" data-team="${actor.id}" data-i="${item.slot}" aria-pressed="${item.slot === p.aim}">${esc(item.label)}</button>`,
+			)
+			.join('')
+		const confirm =
+			p.aim != null
+				? actButton(actor.id, 'slot', 'Colocar aquí', 'primary wide', `data-i="${p.aim}"`)
+				: '<p class="muted">Tocad un hueco para elegirlo; la pantalla lo enseña a todos antes de colocar.</p>'
 		// «No lo sé» above the line, away from the gaps, so a tap meant for a gap never skips the card
 		return `${placeTitle}<p class="${p.tone}">${esc(p.msg)}</p>
 			<p class="muted">${esc(p.help)}</p>
@@ -674,12 +738,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	function optionsHtml(o: Options) {
 		const pressed = (on: boolean) => `aria-pressed="${on}"`
 		const choice = (key: keyof Options, label: string, options: [string | number | boolean, string][]) =>
-			`<div class="opt" role="group" aria-label="${label}"><span class="opt-label">${label}</span><div class="seg">${options.map(([value, text]) =>
-				`<button class="pick" data-ui="opt" data-opt="${key}" data-value="${value}" ${pressed(String(o[key]) === String(value))}>${text}</button>`).join('')}</div></div>`
+			`<div class="opt" role="group" aria-label="${label}"><span class="opt-label">${label}</span><div class="seg">${options
+				.map(([value, text]) => `<button class="pick" data-ui="opt" data-opt="${key}" data-value="${value}" ${pressed(String(o[key]) === String(value))}>${text}</button>`)
+				.join('')}</div></div>`
 		// Missing counts as on for «Sin cortos»: a game saved before the option existed leaves shorts out too
 		const isOn = (key: keyof Options) => (key === 'noShorts' ? o[key] !== false : !!o[key])
-		const toggle = (key: keyof Options, label: string) =>
-			`<button class="pick" data-ui="opt" data-opt="${key}" data-value="${!isOn(key)}" ${pressed(isOn(key))}>${label}</button>`
+		const toggle = (key: keyof Options, label: string) => `<button class="pick" data-ui="opt" data-opt="${key}" data-value="${!isOn(key)}" ${pressed(isOn(key))}>${label}</button>`
 		// The steal switch and how many: one row, «Sin robo» or a number
 		const steals = `<div class="opt" role="group" aria-label="Robos por equipo"><span class="opt-label">Robos por equipo</span><div class="seg">
 			<button class="pick" data-ui="steals" data-value="off" ${pressed(!o.steal)}>Sin robo</button>
@@ -692,13 +756,39 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				<div class="picks">${CATEGORIES.map((c, i) => `<button class="pick" data-ui="cat" data-i="${i}" ${pressed(o.cats.includes(i))}>${esc(c.name)}</button>`).join('')}</div>
 			</div>
 			<div class="config-opts">
-				${choice('rounds', 'Rondas por equipo', [[5, '5'], [8, '8'], [12, '12']])}
-				${choice('answerTime', 'Tiempo para responder', [[20, '20 s'], [30, '30 s'], [45, '45 s'], [0, 'Sin límite']])}
-				${choice('aloud', 'Respuesta', [[true, 'En voz alta'], [false, 'Escribir el título']])}
-				${choice('zoom', 'Dificultad', [[true, 'Recorte ampliado'], [false, 'Fotograma completo']])}
-				${choice('depth', 'Películas', [[15, 'Muy conocidas'], [50, 'Conocidas'], [150, 'Para cinéfilos']])}
-				${choice('trailer', 'Pista de 5 segundos', [[false, 'Ráfaga de fotogramas'], [true, 'Trozo del tráiler']])}
-				${choice('lightning', 'Ronda relámpago', [[2, 'Cada 2 rondas'], [3, 'Cada 3 rondas'], [0, 'No']])}
+				${choice('rounds', 'Rondas por equipo', [
+					[5, '5'],
+					[8, '8'],
+					[12, '12'],
+				])}
+				${choice('answerTime', 'Tiempo para responder', [
+					[20, '20 s'],
+					[30, '30 s'],
+					[45, '45 s'],
+					[0, 'Sin límite'],
+				])}
+				${choice('aloud', 'Respuesta', [
+					[true, 'En voz alta'],
+					[false, 'Escribir el título'],
+				])}
+				${choice('zoom', 'Dificultad', [
+					[true, 'Recorte ampliado'],
+					[false, 'Fotograma completo'],
+				])}
+				${choice('depth', 'Películas', [
+					[15, 'Muy conocidas'],
+					[50, 'Conocidas'],
+					[150, 'Para cinéfilos'],
+				])}
+				${choice('trailer', 'Pista de 5 segundos', [
+					[false, 'Ráfaga de fotogramas'],
+					[true, 'Trozo del tráiler'],
+				])}
+				${choice('lightning', 'Ronda relámpago', [
+					[2, 'Cada 2 rondas'],
+					[3, 'Cada 3 rondas'],
+					[0, 'No'],
+				])}
 				${steals}
 				<div class="opt" role="group" aria-label="Reglas"><span class="opt-label">Reglas</span><div class="seg">
 					${toggle('rebound', 'Rebote de película')}${toggle('lineRebound', 'Rebote de línea')}${toggle('noShorts', 'Sin cortos')}</div></div>
@@ -716,19 +806,32 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	let lobbyStep: 'config' | 'teams' = 'config'
 
 	function lobbyHtml(s: Snapshot) {
-		const teams = s.teams.map((team) => `<div class="seat" style="--c:${team.color}">
+		const teams = s.teams
+			.map(
+				(team) => `<div class="seat" style="--c:${team.color}">
 				${ctx.host ? `<button class="token" data-ui="avatar" data-team="${team.id}" title="Cambiar personaje">${chr(team, 'happy')}</button>` : `<div class="token">${chr(team, 'happy')}</div>`}
 				${ctx.host ? `<input class="name" data-keep="1" data-ui="name" data-team="${team.id}" value="${esc(team.name)}" maxlength="28" aria-label="Nombre del equipo">` : `<div class="who"><b>${esc(team.name)}</b></div>`}
 				<small>${team.pads ? `${team.pads} mando${team.pads > 1 ? 's' : ''}` : 'sin mando'}</small>
-			</div>`).join('')
+			</div>`,
+			)
+			.join('')
 		if (!ctx.host) {
 			const me = ctx.team != null ? s.teams[ctx.team] : null
 			// A controller names its own team here; `data-keep` stops a repaint from eating the typing
-			const naming = me ? `<label class="team-name" style="--c:${me.color}">El nombre de vuestro equipo
-				<input class="name" data-keep="1" data-ui="name" data-team="${me.id}" value="${esc(me.name)}" maxlength="28"></label>` : ''
+			const naming = me
+				? `<label class="team-name" style="--c:${me.color}">El nombre de vuestro equipo
+				<input class="name" data-keep="1" data-ui="name" data-team="${me.id}" value="${esc(me.name)}" maxlength="28"></label>`
+				: ''
 			// The other teams are buttons: one tap moves this phone there, for whoever picked the wrong one
-			const others = ctx.changeTeam ? s.teams.filter((team) => team.id !== me?.id).map((team) => `<button class="seat switch" data-ui="switchTeam" data-team="${team.id}" style="--c:${team.color}">
-				<span class="token">${chr(team, 'happy')}</span><span class="who"><b>${esc(team.name)}</b><small>Tocad para ${me ? 'cambiaros' : 'jugar'} aquí</small></span></button>`).join('') : ''
+			const others = ctx.changeTeam
+				? s.teams
+						.filter((team) => team.id !== me?.id)
+						.map(
+							(team) => `<button class="seat switch" data-ui="switchTeam" data-team="${team.id}" style="--c:${team.color}">
+				<span class="token">${chr(team, 'happy')}</span><span class="who"><b>${esc(team.name)}</b><small>Tocad para ${me ? 'cambiaros' : 'jugar'} aquí</small></span></button>`,
+						)
+						.join('')
+				: ''
 			return `<div class="panel"><h2>Sala ${esc(s.room)}</h2>
 				<p>${me ? `Sois <b style="color:${me.color}">${esc(me.name)}</b>. ` : ''}Esperando a que empiece la partida en la pantalla…</p>
 				${naming}
@@ -889,20 +992,26 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		replay(box.firstElementChild, 'pop')
 		clearTimeout(cardTimer)
 		// A timer rather than animationend: with reduced motion there is no animation to end
-		cardTimer = window.setTimeout(() => { box.hidden = true }, CARD_MS)
+		cardTimer = window.setTimeout(() => {
+			box.hidden = true
+		}, CARD_MS)
 
 		if (MOTION && card.big) {
 			const wash = $('flash')
 			wash.style.setProperty('--c', color)
 			wash.hidden = false
 			replay(wash, 'wash')
-			setTimeout(() => { wash.hidden = true }, 700)
+			setTimeout(() => {
+				wash.hidden = true
+			}, 700)
 		}
 		if (MOTION && card.kind === 'wrong') {
 			const burn = $('burn')
 			burn.hidden = false
 			replay(burn, 'burning')
-			setTimeout(() => { burn.hidden = true }, 1500)
+			setTimeout(() => {
+				burn.hidden = true
+			}, 1500)
 		}
 		if (ctx.role === 'host') playSound(card.kind, card.id)
 	}
@@ -924,10 +1033,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const team = Number(data.team)
 			// A button that has just appeared where another one was: the tap was meant for the old one
 			if (tapGuard.blocks(data.act, team, performance.now())) return
-			const cmd = (data.act === 'guess' ? { a: 'guess', id: Number(data.id), title: data.title ?? '' }
-				: data.act === 'slot' || data.act === 'aim' || data.act === 'pick' ? { a: data.act, i: Number(data.i) }
-				: data.act === 'judge' ? { a: 'judge', v: data.v }
-				: { a: data.act }) as Command
+			const cmd = (
+				data.act === 'guess'
+					? { a: 'guess', id: Number(data.id), title: data.title ?? '' }
+					: data.act === 'slot' || data.act === 'aim' || data.act === 'pick'
+						? { a: data.act, i: Number(data.i) }
+						: data.act === 'judge'
+							? { a: 'judge', v: data.v }
+							: { a: data.act }
+			) as Command
 			return ctx.act(team, cmd)
 		}
 		const host = ctx.host
@@ -939,7 +1053,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			infoOpen = !infoOpen
 			return renderMarquee(snap)
 		}
-				if (data.ui === 'guide') return openGuide() // only the TV draws this button
+		if (data.ui === 'guide') return openGuide() // only the TV draws this button
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
@@ -1012,7 +1126,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		clearTimeout(searchTimer)
 		const query = input.value.trim()
 		const list = root.querySelector('#sugg')
-		if (query.length < 2) { if (list) list.innerHTML = ''; return }
+		if (query.length < 2) {
+			if (list) list.innerHTML = ''
+			return
+		}
 		searchTimer = window.setTimeout(async () => {
 			const seq = ++searchSeq
 			const data = await ctx.search('/search/movie', { query, language: 'es-ES', include_adult: false }).catch(() => ({ results: [] }))
@@ -1023,14 +1140,19 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			target.innerHTML = (data.results ?? [])
 				.filter((m: any) => m.title && !seen.has(m.title.toLowerCase()) && seen.add(m.title.toLowerCase()))
 				.slice(0, 5)
-				.map((m: any) => `<li><button data-act="guess" data-team="${esc(input.dataset.team)}" data-id="${m.id}" data-title="${esc(m.title)}">${esc(m.title)}${m.original_title && m.original_title.trim().toLowerCase() !== m.title.trim().toLowerCase() ? `<small class="aka">${esc(m.original_title)}</small>` : ''}</button></li>`)
+				.map(
+					(m: any) =>
+						`<li><button data-act="guess" data-team="${esc(input.dataset.team)}" data-id="${m.id}" data-title="${esc(m.title)}">${esc(m.title)}${m.original_title && m.original_title.trim().toLowerCase() !== m.title.trim().toLowerCase() ? `<small class="aka">${esc(m.original_title)}</small>` : ''}</button></li>`,
+				)
 				.join('')
 		}, 300)
 	})
 
 	// Vida propia: cada poco, un personaje tranquilo hace un gesto al azar
 	setInterval(() => {
-		const idle = [...root.querySelectorAll('.seat .chr.mood-calm, .seat .chr.mood-plotting, .seat .chr.mood-happy, .seat .chr.mood-thinking, .seat .chr.mood-bored, .seat .chr.mood-hmm, .seat .chr.mood-smug')]
+		const idle = [
+			...root.querySelectorAll('.seat .chr.mood-calm, .seat .chr.mood-plotting, .seat .chr.mood-happy, .seat .chr.mood-thinking, .seat .chr.mood-bored, .seat .chr.mood-hmm, .seat .chr.mood-smug'),
+		]
 		const pick = idle[Math.floor(Math.random() * idle.length)]
 		if (!pick) return
 		const act = IDLE_ACTS[Math.floor(Math.random() * IDLE_ACTS.length)]
@@ -1080,7 +1202,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const fresh = (s.fx ?? []).filter((fx) => fx.id > lastFx)
 			if (fresh.length) {
 				lastFx = Math.max(...fresh.map((fx) => fx.id))
-				if (previous) { // al entrar a mitad de partida no se reproducen efectos viejos
+				if (previous) {
+					// al entrar a mitad de partida no se reproducen efectos viejos
 					playFx(s, fresh)
 					const card = announce(s, fresh)
 					if (card) showAnnouncement(s, card)

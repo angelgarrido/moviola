@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { AudioProvider, LIMITS, QuestionCategory, QuestionKind, QuestionType, readQuestion, validateBody, type Question, type QuestionBody } from '../model'
+import { AudioProvider, LIMITS, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionType, readQuestion, validateBody } from '../model'
 
-const choice = (extra: Partial<Record<string, unknown>> = {}) => ({ kind: QuestionKind.Choice, text: '¿Quién dirigió «Tiburón»?', answer: 'Steven Spielberg', options: ['George Lucas', 'Martin Scorsese', 'Brian De Palma'], ...extra })
+const choice = (extra: Partial<Record<string, unknown>> = {}) => ({
+	kind: QuestionKind.Choice,
+	text: '¿Quién dirigió «Tiburón»?',
+	answer: 'Steven Spielberg',
+	options: ['George Lucas', 'Martin Scorsese', 'Brian De Palma'],
+	...extra,
+})
 
 describe('what each kind of question must carry', () => {
 	it.each<[string, QuestionBody]>([
@@ -13,7 +19,10 @@ describe('what each kind of question must carry', () => {
 		['two truths and a lie', { kind: QuestionKind.Truths, text: 'Sobre «Casablanca»', truths: ['Se rodó en 1942.', 'Ganó el Óscar a la mejor película.'], lie: 'Se rodó en Marruecos.' }],
 		['a quote', { kind: QuestionKind.Quote, quote: 'Que la Fuerza te acompañe.', speaker: 'Han Solo', answer: 'La guerra de las galaxias', options: ['Star Trek', 'Dune', 'Alien'] }],
 		['a quote with no stored options, which the game fills from its pool', { kind: QuestionKind.Quote, quote: 'Siempre nos quedará París.', answer: 'Casablanca', options: [] }],
-				['a soundtrack clip', { kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '123', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: ['Alien', 'Orca', 'Piraña'] }],
+		[
+			'a soundtrack clip',
+			{ kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '123', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: ['Alien', 'Orca', 'Piraña'] },
+		],
 	])('accepts %s', (_, body) => {
 		expect(validateBody(body)).toEqual([])
 	})
@@ -53,7 +62,11 @@ describe('reading a stored question', () => {
 	it.each<[string, QuestionBody, QuestionType]>([
 		['a choice', choice() as QuestionBody, QuestionType.Trivia],
 		['a quote', { kind: QuestionKind.Quote, quote: 'Siempre nos quedará París.', answer: 'Casablanca', options: [] }, QuestionType.Quote],
-		['a soundtrack clip', { kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '1', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: [] }, QuestionType.Soundtrack],
+		[
+			'a soundtrack clip',
+			{ kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '1', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: [] },
+			QuestionType.Soundtrack,
+		],
 	])('reads an older %s without them as cinema and its type', (_, body, type) => {
 		const read = readQuestion(stored(body))
 		expect([read.category, read.type]).toEqual([QuestionCategory.Cinema, type])

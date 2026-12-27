@@ -2,21 +2,46 @@ import { describe, expect, it } from 'vitest'
 import type { LlmRequest } from '../llm/provider'
 import { AnswerType, EntityKind, QuestionKind, QuestionPurpose, Topic } from '../model'
 import type { FactItem } from '../store'
-import { describeBody, writeEntity, type WriteDeps } from '../write'
+import { describeBody, type WriteDeps, writeEntity } from '../write'
 import { clock, counter, memoryStore, scriptedProvider } from './fakes'
 
-const choice = { fact: 0, kind: 'choice', text: '¿Cómo llamaba el equipo al tiburón mecánico?', answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'], number: 0, truth: false, truths: [], lie: '', difficulty: 'medium' }
+const choice = {
+	fact: 0,
+	kind: 'choice',
+	text: '¿Cómo llamaba el equipo al tiburón mecánico?',
+	answer: 'Bruce',
+	options: ['Jaws', 'Moby', 'Steve'],
+	number: 0,
+	truth: false,
+	truths: [],
+	lie: '',
+	difficulty: 'medium',
+}
 const number = { ...choice, kind: 'number', text: '¿En qué año se estrenó «Tiburón»?', answer: '', options: [], number: 1975, difficulty: 'easy' }
 
 const fact = (id: string, statement: string, extra: Partial<FactItem> = {}): FactItem => ({
-	id, entity: 'film:578', about: 'film:578', statement, topic: Topic.Production, interest: 4, refersTo: '1975', timeSensitive: false, citesSite: '',
-	sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], model: 'm', prompt: 'extract.v1.md', createdAt: '', ...extra,
+	id,
+	entity: 'film:578',
+	about: 'film:578',
+	statement,
+	topic: Topic.Production,
+	interest: 4,
+	refersTo: '1975',
+	timeSensitive: false,
+	citesSite: '',
+	sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }],
+	model: 'm',
+	prompt: 'extract.v1.md',
+	createdAt: '',
+	...extra,
 })
 
 /** Plans every listed fact; `worth` decides from the fact's text */
 function planAll(request: LlmRequest, worth: (line: string) => number, purpose = QuestionPurpose.AboutFilm) {
 	const lines = request.user.split('\n').filter((line) => /^\d+\. /.test(line))
-	return { plans: lines.map((line, i) => ({ fact: i, worth: worth(line), purpose, kinds: worth(line) >= 3 ? [QuestionKind.Choice, QuestionKind.Number] : [], answerType: AnswerType.Other, reason: '' })) }
+	return {
+		plans: lines.map((line, i) => ({ fact: i, worth: worth(line), purpose, kinds: worth(line) >= 3 ? [QuestionKind.Choice, QuestionKind.Number] : [], answerType: AnswerType.Other, reason: '' })),
+	}
 }
 
 async function setup(verdicts: unknown[], options: { worth?: (line: string) => number; purpose?: QuestionPurpose; questions?: unknown[] } = {}) {
@@ -24,11 +49,18 @@ async function setup(verdicts: unknown[], options: { worth?: (line: string) => n
 	await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, related: ['person:488'] })
 	await store.putFact(fact('f1', 'El tiburón mecánico se llamaba Bruce.'))
 	const provider = scriptedProvider({
-		byPrompt: (request: LlmRequest) => request.user.startsWith('Plan:') ? planAll(request, options.worth ?? (() => 4), options.purpose)
-			: request.user.startsWith('Entity:') ? { questions: options.questions ?? [choice, number] }
-			: { verdicts },
+		byPrompt: (request: LlmRequest) =>
+			request.user.startsWith('Plan:')
+				? planAll(request, options.worth ?? (() => 4), options.purpose)
+				: request.user.startsWith('Entity:')
+					? { questions: options.questions ?? [choice, number] }
+					: { verdicts },
 	})
-	const templates: Record<string, string> = { plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}', write: 'x\n<!-- user -->\nEntity: {{entity}}\n{{facts}} {{lang}}', check: 'x\n<!-- user -->\n{{questions}}' }
+	const templates: Record<string, string> = {
+		plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}',
+		write: 'x\n<!-- user -->\nEntity: {{entity}}\n{{facts}} {{lang}}',
+		check: 'x\n<!-- user -->\n{{questions}}',
+	}
 	const deps: WriteDeps = {
 		store,
 		router: { providers: { anthropic: provider }, loadPrompt: (file) => templates[file.split('.')[0]], aiEnabled: async () => true },
@@ -42,14 +74,36 @@ const requestsFor = (provider: { requests: LlmRequest[] }, prefix: string) => pr
 
 describe('writing and checking questions for a film', () => {
 	it('stores the questions the check passes, linked to the film, its fact, its sources, its purpose and the prompt that wrote them', async () => {
-		const { store, provider, deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: false, reason: 'demasiado fácil' }])
+		const { store, provider, deps } = await setup([
+			{ question: 0, ok: true, reason: '' },
+			{ question: 1, ok: false, reason: 'demasiado fácil' },
+		])
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ outcome: 'done', written: 2, passed: 1, rejected: 1, dropped: 0, reasons: ['demasiado fácil'] })
-		expect(store.data.questions).toEqual([expect.objectContaining({
-			id: 'q1', about: 'film:578', category: 'cinema', type: 'trivia', related: ['person:488'], lang: 'es', topic: Topic.Production, difficulty: 'medium', status: 'active', createdBy: 'pipeline',
-			body: { kind: QuestionKind.Choice, text: choice.text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] },
-			sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], refersTo: '1975', model: 'claude-opus-5-5', prompt: 'write.v3.md', facts: ['f1'], purpose: QuestionPurpose.AboutFilm,
-			shown: 0, likes: 0, dislikes: 0, wrong: 0,
-		})])
+		expect(store.data.questions).toEqual([
+			expect.objectContaining({
+				id: 'q1',
+				about: 'film:578',
+				category: 'cinema',
+				type: 'trivia',
+				related: ['person:488'],
+				lang: 'es',
+				topic: Topic.Production,
+				difficulty: 'medium',
+				status: 'active',
+				createdBy: 'pipeline',
+				body: { kind: QuestionKind.Choice, text: choice.text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] },
+				sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }],
+				refersTo: '1975',
+				model: 'claude-opus-5-5',
+				prompt: 'write.v3.md',
+				facts: ['f1'],
+				purpose: QuestionPurpose.AboutFilm,
+				shown: 0,
+				likes: 0,
+				dislikes: 0,
+				wrong: 0,
+			}),
+		])
 		// The check sees each question with its answer and the fact it came from
 		const check = provider.requests.at(-1)!.user
 		expect(check).toContain('0. ¿Cómo llamaba el equipo al tiburón mecánico?')
@@ -73,28 +127,47 @@ describe('writing and checking questions for a film', () => {
 })
 
 describe('planning each fact before writing', () => {
-	it('plans the unused facts on the plan task\'s model, keeps each plan on its fact, and writes only the ones worth a question', async () => {
-		const { store, provider, deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: true, reason: '' }], { worth: (line) => (line.includes('aburrido') ? 1 : 4) })
+	it("plans the unused facts on the plan task's model, keeps each plan on its fact, and writes only the ones worth a question", async () => {
+		const { store, provider, deps } = await setup(
+			[
+				{ question: 0, ok: true, reason: '' },
+				{ question: 1, ok: true, reason: '' },
+			],
+			{ worth: (line) => (line.includes('aburrido') ? 1 : 4) },
+		)
 		await store.putFact(fact('f2', 'Un dato aburrido.'))
 		const summary = await writeEntity({ entity: 'film:578', facts: ['f1', 'f2'] }, deps)
 		const [plan] = requestsFor(provider, 'Plan:')
 		expect(plan.model).toBe('claude-haiku-5-5')
 		const stored = store.data.facts
-		expect(stored.find((f) => f.id === 'f1')?.plan).toMatchObject({ worth: 4, purpose: QuestionPurpose.AboutFilm, kinds: [QuestionKind.Choice, QuestionKind.Number], model: 'claude-haiku-5-5', prompt: 'plan.v1.md' })
+		expect(stored.find((f) => f.id === 'f1')?.plan).toMatchObject({
+			worth: 4,
+			purpose: QuestionPurpose.AboutFilm,
+			kinds: [QuestionKind.Choice, QuestionKind.Number],
+			model: 'claude-haiku-5-5',
+			prompt: 'plan.v1.md',
+		})
 		expect(stored.find((f) => f.id === 'f2')?.plan).toMatchObject({ worth: 1 })
 		// The write step only sees the worthwhile one, with its plan
 		const [write] = requestsFor(provider, 'Entity:')
 		expect(write.user).toContain('Bruce')
 		expect(write.user).not.toContain('aburrido')
 		expect(write.user).toContain('purpose: about-film; kinds: choice, number')
-		expect(summary).toMatchObject({ planned: 2, skipped: 1, usage: { models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } } })
+		expect(summary).toMatchObject({
+			planned: 2,
+			skipped: 1,
+			usage: { models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } },
+		})
 		// What was written from is used; what wasn't worth it stays planned, and neither is planned again
 		expect(stored.find((f) => f.id === 'f1')?.used).toBe(true)
 		expect(stored.find((f) => f.id === 'f2')?.used).toBeFalsy()
 	})
 
 	it('a fact already planned is not planned again, and a used fact is never written again', async () => {
-		const { store, provider, deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: true, reason: '' }])
+		const { store, provider, deps } = await setup([
+			{ question: 0, ok: true, reason: '' },
+			{ question: 1, ok: true, reason: '' },
+		])
 		await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)
 		const before = provider.requests.length
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toEqual({ outcome: 'nothing' })
@@ -105,7 +178,9 @@ describe('planning each fact before writing', () => {
 		const { store, provider, deps } = await setup([], { worth: (line) => (/Dato (\d+)\./.exec(line) && Number(/Dato (\d+)\./.exec(line)![1]) < 5 ? 3 : 5) })
 		for (let i = 0; i < 30; i++) await store.putFact(fact(`x${i}`, `Dato ${i}.`))
 		await writeEntity({ entity: 'film:578', facts: [] }, deps)
-		const listed = requestsFor(provider, 'Entity:')[0].user.split('\n').filter((line) => /^\d+\. /.test(line))
+		const listed = requestsFor(provider, 'Entity:')[0]
+			.user.split('\n')
+			.filter((line) => /^\d+\. /.test(line))
 		expect(listed).toHaveLength(20)
 		expect(listed.some((line) => /Dato [0-4]\./.test(line))).toBe(false) // the five worth 3 wait for a later run
 	})
@@ -119,9 +194,15 @@ describe('planning each fact before writing', () => {
 		expect(store.data.questions[0].purpose).toBe(QuestionPurpose.GuessFilm)
 	})
 
-	it('drops a question of a kind its fact\'s plan did not ask for', async () => {
+	it("drops a question of a kind its fact's plan did not ask for", async () => {
 		const truths = { ...choice, kind: 'truths', text: 'Sobre el rodaje', truths: ['a', 'b'], lie: 'c', options: [] }
-		const { deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: true, reason: '' }], { questions: [choice, number, truths] })
+		const { deps } = await setup(
+			[
+				{ question: 0, ok: true, reason: '' },
+				{ question: 1, ok: true, reason: '' },
+			],
+			{ questions: [choice, number, truths] },
+		)
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 2, dropped: 1 })
 	})
 })
