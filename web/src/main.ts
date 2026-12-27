@@ -7,6 +7,7 @@ import { characterSvg } from './characters'
 import { clone } from './clone'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies } from './game'
+import { openGuide } from './guideView'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest } from './reload'
 import { readSavedHost } from './session'
@@ -64,6 +65,7 @@ function home() {
 	app.innerHTML = `<div class="home">
 		<h1><img src="/logo.svg" alt="Moviola"></h1>
 		<p class="muted">Adivina la película por un fotograma, colócala en tu línea de tiempo y roba cuando puedas.</p>
+		<button class="ghost wide" id="guide" data-guide-open>¿Cómo se juega?</button>
 		<div class="panel">
 			<h2>Crear partida</h2>
 			<p class="muted">Este dispositivo será la pantalla: ponlo en la tele o donde lo vea todo el mundo.</p>
@@ -82,6 +84,7 @@ function home() {
 		<p class="muted version">${esc(buildLabel(import.meta.env.VITE_BUILD_TIME))}
 			${offersReload(import.meta.env.VITE_STAGE) ? '<button class="ghost small" id="reload">Recargar la última versión</button>' : ''}</p>
 	</div>`
+	document.getElementById('guide')!.addEventListener('click', openGuide)
 	const reload = document.getElementById('reload') as HTMLButtonElement | null
 	reload?.addEventListener('click', () => {
 		reload.disabled = true
