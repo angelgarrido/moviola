@@ -20,3 +20,5 @@ Until version 1 is out, ADRs can be renamed, renumbered, rewritten or removed; f
 | [0012](0012-player-data-in-the-browser.md) | Player data stays in the browser | Accepted |
 | [0013](0013-deploy-from-github-actions.md) | Deploy from GitHub Actions through AWS OIDC | Accepted |
 | [0014](0014-shared-package.md) | A shared package with La Gira | Accepted, not built |
+| [0015](0015-llm-router.md) | LLM calls through a provider port and a task registry | Proposed |
+| [0016](0016-audio-provider-port.md) | Music clips through an audio provider port | Proposed |

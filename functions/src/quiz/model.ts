@@ -1,0 +1,146 @@
+// The question bank's vocabulary. Game-neutral: films (Moviola) and music (La Gira) use the same kinds
+// of question and the same items; only the entity kinds, the collectors and the query templates differ.
+
+import { sameText } from './text.js'
+
+export enum Domain { Film = 'film', Music = 'music' }
+
+/** What a question can be about */
+export enum EntityKind {
+	Film = 'film', Person = 'person', Saga = 'saga',
+	Artist = 'artist', Record = 'record', Song = 'song',
+}
+
+export enum QuestionKind {
+	/** Said aloud and judged by the group; may also be shown with options */
+	Open = 'open',
+	/** Four options on the phones */
+	Choice = 'choice',
+	/** Closest wins: «¿En qué año…?», «¿Cuántos Óscar…?» */
+	Number = 'number',
+	TrueFalse = 'true-false',
+	/** Two truths and a lie */
+	Truths = 'truths',
+	/** «¿De qué película es esta frase?» */
+	Quote = 'quote',
+	/** A clip of music: «¿De qué película es esta banda sonora?» */
+	Audio = 'audio',
+}
+
+export enum Topic {
+	Gossip = 'gossip', Story = 'story', Career = 'career', Production = 'production',
+	BoxOffice = 'box-office', Awards = 'awards', Trivia = 'trivia', Quote = 'quote', Soundtrack = 'soundtrack',
+}
+
+export enum Difficulty { Easy = 'easy', Medium = 'medium', Hard = 'hard' }
+export enum QuestionStatus { Active = 'active', Hidden = 'hidden', Deleted = 'deleted' }
+export enum CreatedBy { Pipeline = 'pipeline', Admin = 'admin', Import = 'import' }
+
+/** Where a music clip comes from; the game plays its preview through that provider */
+export enum AudioProvider { ITunes = 'itunes', Deezer = 'deezer', Spotify = 'spotify' }
+
+export interface AudioTrack { provider: AudioProvider; id: string; title: string; artist: string }
+
+/** What a question shows and what answers it, by kind */
+export type QuestionBody =
+	| { kind: QuestionKind.Open; text: string; answer: string; options: string[] }
+	| { kind: QuestionKind.Choice; text: string; answer: string; options: string[] }
+	| { kind: QuestionKind.Number; text: string; answer: number }
+	| { kind: QuestionKind.TrueFalse; text: string; answer: boolean }
+	| { kind: QuestionKind.Truths; text: string; truths: string[]; lie: string }
+	| { kind: QuestionKind.Quote; quote: string; speaker?: string; answer: string; options: string[] }
+	| { kind: QuestionKind.Audio; track: AudioTrack; answer: string; options: string[] }
+
+export interface Source { url: string; site: string }
+
+/** A stored question: its body plus what it is about, where it came from and how it has played */
+export interface Question {
+	id: string
+	domain: Domain
+	/** The entity it is about, and the ones above it (a film's saga, a song's record and artist) */
+	about: string
+	related: string[]
+	lang: string
+	topic: Topic
+	difficulty: Difficulty
+	body: QuestionBody
+	/** Never empty, except for a question written by hand on the admin page */
+	sources: Source[]
+	/** The year the fact is about, when it has one */
+	refersTo?: string
+	timeSensitive: boolean
+	status: QuestionStatus
+	createdBy: CreatedBy
+	/** The model and prompt version that wrote it, so a bad prompt's questions can be found and hidden */
+	model?: string
+	prompt?: string
+	createdAt: string
+	shown: number
+	asked: number
+	correct: number
+	likes: number
+	dislikes: number
+	wrong: number
+}
+
+/** Longest texts, in characters, so a question fits the TV and a phone */
+export const LIMITS = { text: 200, answer: 80, option: 80, quote: 240, statement: 160 }
+
+const isText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max
+
+/** The options must be distinct from the answer and from each other */
+function checkOptions(answer: unknown, options: unknown, allowed: number[], problems: string[]) {
+	if (!Array.isArray(options) || !allowed.includes(options.length)) return void problems.push(`options: expected ${allowed.join(' or ')}`)
+	if (!options.every((option) => isText(option, LIMITS.option))) return void problems.push(`options: each up to ${LIMITS.option} characters`)
+	const texts = options as string[]
+	if (typeof answer === 'string' && texts.some((option) => sameText(option, answer))) problems.push('options: one repeats the answer')
+	if (texts.some((option, i) => texts.findIndex((other) => sameText(other, option)) !== i)) problems.push('options: repeated')
+}
+
+/** What is wrong with a question body; an empty list means it can be stored */
+export function validateBody(body: unknown): string[] {
+	const problems: string[] = []
+	if (!body || typeof body !== 'object') return ['kind: not a question']
+	const b = body as Record<string, unknown>
+	const needText = () => { if (!isText(b.text, LIMITS.text)) problems.push(`text: required, up to ${LIMITS.text} characters`) }
+	const needAnswer = () => { if (!isText(b.answer, LIMITS.answer)) problems.push(`answer: required, up to ${LIMITS.answer} characters`) }
+	switch (b.kind) {
+		case QuestionKind.Open:
+			needText(); needAnswer(); checkOptions(b.answer, b.options, [0, 3], problems)
+			break
+		case QuestionKind.Choice:
+			needText(); needAnswer(); checkOptions(b.answer, b.options, [3], problems)
+			break
+		case QuestionKind.Number:
+			needText()
+			if (typeof b.answer !== 'number' || !Number.isFinite(b.answer)) problems.push('answer: a number')
+			break
+		case QuestionKind.TrueFalse:
+			needText()
+			if (typeof b.answer !== 'boolean') problems.push('answer: true or false')
+			break
+		case QuestionKind.Truths: {
+			needText()
+			const truths = b.truths
+			if (!Array.isArray(truths) || truths.length !== 2 || !truths.every((t) => isText(t, LIMITS.statement))) problems.push(`truths: exactly 2, up to ${LIMITS.statement} characters`)
+			if (!isText(b.lie, LIMITS.statement)) problems.push(`lie: required, up to ${LIMITS.statement} characters`)
+			else if (Array.isArray(truths) && truths.some((t) => typeof t === 'string' && sameText(t, b.lie as string))) problems.push('lie: equal to a truth')
+			break
+		}
+		case QuestionKind.Quote:
+			if (!isText(b.quote, LIMITS.quote)) problems.push(`quote: required, up to ${LIMITS.quote} characters`)
+			if (b.speaker !== undefined && !isText(b.speaker, LIMITS.option)) problems.push('speaker: up to 80 characters')
+			needAnswer(); checkOptions(b.answer, b.options, [3], problems)
+			break
+		case QuestionKind.Audio: {
+			const track = b.track as Record<string, unknown> | undefined
+			const providers: unknown[] = Object.values(AudioProvider)
+			if (!track || !providers.includes(track.provider) || !isText(track.id, 100) || !isText(track.title, LIMITS.answer) || !isText(track.artist, LIMITS.answer)) problems.push('track: provider, id, title and artist')
+			needAnswer(); checkOptions(b.answer, b.options, [3], problems)
+			break
+		}
+		default:
+			problems.push(`kind: unknown «${String(b.kind)}»`)
+	}
+	return problems
+}

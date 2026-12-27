@@ -88,6 +88,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | Sound recordings | Optional files in `web/public/sounds/`, played under the synthesised sounds | `web/src/sound.ts` (`RECORDINGS`) | CC0 or public domain only. The file list, the licence rule and each file's source are in [`docs/brand/sounds.md`](brand/sounds.md). None added yet. |
 | YouTube (no-cookie) | Trailers | `web/src/ui.ts` | `https://www.youtube-nocookie.com/embed/` |
 | Google Fonts | Bebas Neue, DM Sans | `web/index.html` | |
+| Anthropic API (planned) | The question bank's model calls and web search | `functions/src/quiz/llm/anthropic.ts`, through `router.ts` | Not deployed yet. Claude Opus 5.5 (`tasks.ts`); key to come as `SecretAnthropicKey`, linked only to the workers. Sites read are in `functions/src/quiz/sites.ts`. |
 
 ## Configuration sources in the repo
 

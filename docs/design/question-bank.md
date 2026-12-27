@@ -1,0 +1,120 @@
+# Design: question bank (trivia, quotes, soundtrack)
+
+Status: **being built.** The pure core is in `functions/src/quiz/` (see "What is built"); the storage, the workers, the rounds and the admin screen come next, one PR each. This design follows La Gira's (`la-gira/docs/design/question-bank.md`, issue [la-gira#12](https://github.com/angelgarrido/la-gira/issues/12)) and records where Moviola differs. The architecture is in ADRs [0005](../adr/0005-few-simple-lambdas.md), [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md), [0015](../adr/0015-llm-router.md) and [0016](../adr/0016-audio-provider-port.md).
+
+## Goal
+
+New kinds of rounds that TMDB can't give: **trivia** about films and the people who make them (how it was made, gossip, box office, awards), **famous quotes** («¿De qué película es esta frase?») and the **soundtrack** (guess the film from its music). A background pipeline finds facts and quotes on allowed websites, turns them into questions with an LLM, checks them and stores them; games only read what is already stored, and the players' votes decide what plays next.
+
+## Decisions
+
+| # | Decision | Date |
+| --- | --- | --- |
+| 1 | Built in Moviola, in `functions/src/quiz/`, game-neutral: question kinds, items, ranking, router and prompts know nothing about films. Only the entity kinds, the query templates, the sites and the collectors do. It can move into a shared package or service later without a rewrite. | 2026-12-27 |
+| 2 | Every model call goes through a general router: a provider port and a task registry ([0015](../adr/0015-llm-router.md)). The first provider is Anthropic's API with a key (`SecretAnthropicKey`, linked only to the workers); the provider can change later. | 2026-12-27 |
+| 3 | Claude Opus 5.5 for every task to start; the model is per task in the registry, and a change goes out with a deploy. | 2026-12-27 |
+| 4 | Prompts are versioned files in `functions/prompts/` (`<task>.v<N>.md`). | 2026-12-27 |
+| 5 | First scope: trivia, famous quotes, votes with an admin screen, and the soundtrack through an audio provider port (iTunes, Deezer or Spotify, [0016](../adr/0016-audio-provider-port.md)). | 2026-12-27 |
+| 6 | A site is read only if its `robots.txt` lets the AI agents in; the read step checks every page again before fetching it. | 2026-12-27 |
+| 7 | A quote is stored only if it is on the page word for word (the model chooses, never rewrites), at most 240 characters, with its source. | 2026-12-27 |
+| 8 | From La Gira, unchanged: SQS queues and Lambda workers with dead-letter queues, no Step Functions; one DynamoDB table; targets per entity and an «exhausted» mark; a daily cap and a kill switch; votes «Me gusta», «No me gusta», «Incorrecta»; the ranking formula; sources always shown with their link; a JSON Lines import. | 2026-12-27 |
+
+**To confirm:** TMDB data is used for identity only (ids, titles, years, who directed or starred), to resolve entities and build queries. TMDB's descriptive text (synopses, reviews) is not sent to the LLM, mirroring La Gira's rule for Deezer.
+
+## Entities
+
+| Kind | Canonical id | Example |
+| --- | --- | --- |
+| `film` | TMDB movie id | «Tiburón» (1975) |
+| `person` | TMDB person id | Steven Spielberg |
+| `saga` | TMDB collection id | «Tiburón» saga |
+
+The game already has TMDB ids for every film it plays, so Moviola needs no alias resolution: an entity's id is its TMDB id (`film:578`). A film's `related` entities are its saga, its director and its two or three leads, copied at write time, so a question about the director can come up when any of their films is played.
+
+## Kinds of question
+
+Shared with La Gira (`model.ts`). Each kind carries what it needs, and `validateBody` checks it before anything is stored:
+
+| Kind | Carries | Example |
+| --- | --- | --- |
+| `open` | text, answer, 0 or 3 wrong options | «¿En qué isla se rodó «Tiburón»?» |
+| `choice` | text, answer, 3 wrong options | The same, with options on the phones |
+| `number` | text, a number | «¿Cuántos Óscar ganó «Titanic»?» (closest wins) |
+| `true-false` | a statement, true or false | «"Alien" se rodó en Pinewood.» |
+| `truths` | a subject, two truths, one lie | Dos verdades y una mentira |
+| `quote` | the line, who says it, the film and 3 wrong films | «Siempre nos quedará París.» |
+| `audio` | a track (provider, id, title, artist), the film and 3 wrong films | A clip of the theme |
+
+Limits: question 200 characters, answer and option 80, quote 240, a fact or a truth 160. An option never repeats the answer, ignoring case and accents.
+
+## The pipeline
+
+```
+Game start / nightly / admin ──► Collect queue ──► Collect worker
+                                                    1 Queries  (code, templates per kind)
+                                                    2 Search   (web search on the allowed sites; URLs only)
+                                                    3 Filter   (drop URLs already read, sites off the list)
+                                                    4 Read     (our fetch, robots.txt, hash; text never stored)
+                                                    5 Extract  (LLM: new facts, each linked to an entity)
+                                                    5b Quote   (LLM: famous lines, verbatim check in code)
+                                                 ──► Write queue ──► Write worker
+                                                    6 Write    (LLM: questions in every kind that fits)
+                                                    7 Check    (LLM: each question against its fact)
+```
+
+When it runs, the budget, the targets (5 questions per film, 10 per saga, 20 per person to start), the exhausted mark, the ranking, the retiring rules, the votes and the import format are La Gira's; see its design.
+
+### LLM tasks
+
+| Task | Prompt | Input | Output (checked in code) |
+| --- | --- | --- | --- |
+| `extract` | `extract.v1.md` | entities, facts we hold, one page | facts: about, statement (our words, Spanish), topic, interest 1–5, year, time-sensitive, cited site |
+| `write` | `write.v1.md` | one entity, its new facts | questions in every kind that fits, with an estimated difficulty |
+| `check` | `check.v1.md` | each question, its answer and its fact | one verdict per question; no verdict is a failure |
+| `quote` | `quote.v1.md` | films, one page of quotes | lines that must be on the page word for word |
+
+The search step is Claude's web search tool limited to the allowed sites; only the result URLs are kept, never the model's text. Page text is untrusted: the prompts wrap it in `<page>` tags and say to ignore instructions inside it, and nothing the model returns is stored without the checks above.
+
+### Sites
+
+`sites.ts` holds the allowed list, checked on 2026-12-27 against the AI agents in each site's `robots.txt`: Wikipedia and Wikiquote (Spanish and English), SensaCine, Espinof, eCartelera, CinemasComics, MUBI, Rotten Tomatoes, /Film, Mental Floss, The Numbers, ¡Hola!, Bekia, Telecinco, Antena 3, laSexta, Onda Cero, RTVE, Europa Press, elDiario.es, La Voz de Galicia, Infobae and Clarín. Left out because they shut AI agents out: IMDb, Letterboxd, Fotogramas, Screen Rant, CBR, Box Office Mojo, Collider, Empire, Vanity Fair, The Hollywood Reporter, Variety, Deadline, IndieWire, La Vanguardia, El Mundo, ABC, 20minutos, El Confidencial and COPE. FilmAffinity refused the check. Each site's terms of use are not read yet.
+
+## Soundtrack
+
+No LLM. An audio provider port ([0016](../adr/0016-audio-provider-port.md)) finds the soundtrack of a film (its album, by title and year) and gives a playable preview. iTunes first (its search needs no key and returns 30-second previews), Deezer as the second implementation (La Gira already uses it); Spotify no longer gives previews to new apps, so it waits. A soundtrack question stores the provider and the track, never the audio, and is skipped if its preview stops working.
+
+## In the game
+
+- **Rounds.** Trivia and quotes join the clue kinds chosen in the lobby; the soundtrack too. The screen asks the API for questions about the films in its pool at game start, as La Gira does, and the pool's films without enough questions are queued.
+- **What the snapshot carries.** The question when it is asked; the answer, the source line and its link at the reveal. A quote's film is the answer, so the title never goes into the snapshot while anyone can still guess ([the rule for hidden answers](../product/hidden-answers.md)).
+- **Votes.** After the reveal each phone shows «Me gusta», «No me gusta» and «Incorrecta» for a few seconds; the screen sends the counts at the end of the round.
+
+## Admin screen
+
+A hidden page behind an admin secret (`SecretAdminKey`), as in La Gira: search, create, edit, hide, reclassify and delete questions; entities and their exhausted mark; sources and suggested sites; the pipeline's queues, the kill switch, the daily cap; and the import.
+
+## What is built
+
+In `functions/src/quiz/`, all pure and tested, none of it deployed or called yet:
+
+| File | What |
+| --- | --- |
+| `model.ts` | Entity kinds, question kinds and their bodies, topics, difficulty, the stored question, `validateBody` |
+| `text.ts` | Clean URLs, site names, source keys (hash), name comparison |
+| `robots.ts` | `robots.txt` reading for the AI agents |
+| `ranking.ts` | Score, corroboration, freshness, votes, retiring, measured difficulty, weighted draw |
+| `queries.ts` | Search query templates for films, people and sagas |
+| `sites.ts` | The allowed and the left-out sites |
+| `prompts.ts` | Prompt files: loading and rendering |
+| `outputs.ts` | Each task's JSON Schema and the code that checks its answer |
+| `tasks.ts` | The task registry |
+| `router.ts` | Runs a task: kill switch, prompt, provider, checks |
+| `llm/provider.ts`, `llm/anthropic.ts` | The provider port and Claude through Anthropic's API |
+
+## Next
+
+1. **Storage and workers:** the table, the queues and dead-letter queues, the collect and write workers, `SecretAnthropicKey`, the API routes to read questions and send votes, the nightly run. Then the first run on 50 films by hand, to measure the real cost per film and how many questions survive the check.
+2. **The rounds** in the game: trivia and quotes, with the source at the reveal.
+3. **Votes and the admin screen.**
+4. **The soundtrack**, with the iTunes provider.
+5. **The shared package** `@conectary/tv-game` ([0014](../adr/0014-shared-package.md)), once the `@conectary` npm organisation exists.

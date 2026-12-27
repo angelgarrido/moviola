@@ -9,7 +9,7 @@ Each extra function is more configuration, permissions, cold starts and logs to 
 
 ## Decision
 
-One API function handles every request (rooms, joining, the TMDB proxy) with plain routing inside it, and one worker function consumes the question queue ([0007](0007-async-question-generation.md)). The real-time authorizer that IoT Core requires is the only other function. Logic that decides access lives in pure modules with tests; the handlers only wire them to AWS.
+One API function handles every request (rooms, joining, the TMDB proxy, the question bank) with plain routing inside it. Background work runs in a few workers, one per runtime profile, each fed by its own queue ([0007](0007-async-question-generation.md)): reading pages is slow and network-bound, writing questions is only model calls, so they get different timeouts and limits. The real-time authorizer that IoT Core requires is the only other function. Logic that decides access lives in pure modules with tests; the handlers only wire them to AWS.
 
 ## Consequences
 
