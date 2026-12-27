@@ -2,6 +2,8 @@
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
 import { ROOM_ALPHABET, ROOM_CODE_LENGTH, demoInvite } from './invite'
+import type { BankVoteCounts } from './game'
+import type { BankQuestion } from './lightning'
 import type { Role, Tmdb } from './types'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
@@ -48,6 +50,20 @@ export const joinRoom = (room: string, invite: string): Promise<Session> =>
 /** A fresh invite for the TV's QR and typed code. Only the room's screen (its host token) gets one. */
 export const fetchInvite = (session: Session): Promise<string> =>
 	DEMO ? Promise.resolve(demoInvite(demoRandom)) : post<{ invite: string }>(`rooms/${encodeURIComponent(session.room)}/invite`, {}, session.token).then((data) => data.invite)
+
+/** Demo mode: two made-up bank questions per film, so the lightning round and the votes can be tried without a server */
+const demoBank = (films: number[]): BankQuestion[] => films.flatMap((film) => [
+	{ id: `demo-${film}-tf`, film, text: 'En el rodaje se usaron más de cien decorados.', weight: 1, answer: { kind: 'true-false' as const, value: film % 2 === 0 } },
+	{ id: `demo-${film}-c`, film, text: '¿Qué animal aparece en la primera escena?', weight: 1, answer: { kind: 'choice' as const, right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
+])
+
+/** The bank's questions about the game's films, answers included: only the screen's token gets them */
+export const fetchBankQuestions = (session: Session, films: number[]): Promise<BankQuestion[]> =>
+	DEMO ? Promise.resolve(demoBank(films)) : post<{ questions: BankQuestion[] }>('quiz/questions', { films }, session.token).then((data) => (Array.isArray(data.questions) ? data.questions : []))
+
+/** A lightning round's vote counts, anonymous; demo mode only shows them in the console */
+export const sendBankVotes = (session: Session, votes: BankVoteCounts[]): Promise<void> =>
+	DEMO ? Promise.resolve(console.info('Votos del banco', votes)) : post('quiz/votes', { votes }, session.token).then(() => undefined)
 
 export function makeTmdb(token: string): Tmdb {
 	if (DEMO) return demoTmdb

@@ -15,7 +15,7 @@ import { openGuide } from './guideView'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { REVEAL_DONE, beat, mosaicCells, revealShare } from './tempo'
-import type { Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb } from './types'
+import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb } from './types'
 
 export interface UiContext {
 	role: Role
@@ -30,7 +30,11 @@ export interface UiContext {
 	joinCode?: string
 	/** Controllers and viewers: play for `team` instead, or go back to the team picker when none is given */
 	changeTeam?: (team?: number) => void
+	/** Phones only: this phone's vote on a bank question of the lightning round */
+	vote?: (question: string, vote: BankVote) => void
 }
+
+const VOTE_BUTTONS: [BankVote, string][] = [['like', '👍 Bien'], ['wrong', '⚠️ Incorrecta'], ['dislike', '👎 Floja']]
 
 const esc = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -278,8 +282,28 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
+	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
+	const myVotes = new Map<string, BankVote>()
+
+	function voteRowHtml(question: string) {
+		const buttons = VOTE_BUTTONS.map(([vote, label]) => `<button class="ghost small" data-ui="vote" data-q="${esc(question)}" data-v="${vote}" aria-pressed="${myVotes.get(question) === vote}">${label}</button>`).join('')
+		return `<div class="blitz-vote"><p>¿Qué tal la pregunta?</p><div class="row">${buttons}</div></div>`
+	}
+
+	/** Only a phone votes, on a bank question once revealed, and on all the round's in the summary */
+	function lightningVotesHtml(s: Snapshot) {
+		const l = s.lightning!
+		if (!ctx.vote) return ''
+		if (l.done) return (l.done.bank ?? []).map((q) => `<p class="blitz-vote-q">${q.film ? `<b>${esc(q.film.title)}</b> · ` : ''}${esc(q.text)}</p>${voteRowHtml(q.id)}`).join('')
+		return l.reveal && l.question.bank ? voteRowHtml(l.question.bank) : ''
+	}
+
 	/** On a phone (and on the screen for teams without one): A–D to tap, then how it went */
 	function lightningControlsHtml(s: Snapshot) {
+		return lightningAnswersHtml(s) + lightningVotesHtml(s)
+	}
+
+	function lightningAnswersHtml(s: Snapshot) {
 		const l = s.lightning!
 		const playing = ctx.role === 'pad' ? s.teams.filter((team) => team.id === ctx.team) : s.teams.filter(mine)
 		if (!playing.length) return '<p class="muted">Ronda relámpago: los equipos responden en sus móviles.</p>'
@@ -936,6 +960,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return renderMarquee(snap)
 		}
 				if (data.ui === 'guide') return openGuide() // only the TV draws this button
+		if (data.ui === 'vote' && data.q && data.v) {
+			myVotes.set(data.q, data.v as BankVote)
+			ctx.vote?.(data.q, data.v as BankVote)
+			return renderControls(snap)
+		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {

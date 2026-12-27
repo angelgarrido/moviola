@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import { AUTO_PRESS_MS, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
+import { AUTO_PRESS_MS, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, LIGHTNING_VOTE_END_MS, LIGHTNING_VOTE_MS, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS, defaultOptions, lineItems, type Deps } from '../game'
+import type { BankQuestion } from '../lightning'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -1922,5 +1923,163 @@ describe('the lightning round («ronda relámpago»)', () => {
 		await again.restore(JSON.parse(JSON.stringify(game.save())))
 		expect([again.snap.phase, again.snap.turn]).toEqual(['pass', 2])
 		expect(again.snap.lightning).toBeUndefined()
+	})
+})
+
+describe('bank questions in the lightning round, and the phones\' votes on them', () => {
+	/** A bank that has, for every film it is asked about, the questions `make` gives */
+	function fakeBank(make: (film: number) => BankQuestion[] = (film) => [{ id: `c${film}`, film, text: `¿Pregunta sobre ${film}?`, weight: 1, answer: { kind: 'choice', right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] } }]) {
+		const asked: number[][] = []
+		const sent: unknown[] = []
+		const recent = new Set<string>()
+		return { asked, sent, recent, deps: { questions: async (ids: number[]) => (asked.push(ids), ids.flatMap(make)), votes: (counts: unknown) => void sent.push(counts), recent } }
+	}
+
+	async function bankGame(bank: NonNullable<Deps['bank']>, options: Partial<Options> = {}) {
+		const time = steppedTime()
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3, ...options }, 2, { ...time, bank })
+		const finishTurn = async () => {
+			await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'skip' })
+			await game.command(s.owner, { a: 'next' })
+		}
+		const toRound = async () => { await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn() }
+		const answerOf = () => (game as any).blitz.questions[s.lightning!.index].answer as number
+		const films = () => (game as any).films as { id?: number; title: string }[]
+		/** Both teams answer, so the question is revealed at once */
+		const answerBoth = async () => { await game.command(0, { a: 'pick', i: answerOf() }); await game.command(1, { a: 'pick', i: 0 }) }
+		const revealMs = () => (s.lightning!.question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS)
+		return { game, s, time, finishTurn, toRound, answerOf, films, answerBoth, revealMs }
+	}
+
+	it('asks the bank once, during the turn before the round, for the films seen so far', async () => {
+		const bank = fakeBank()
+		const { s, toRound, films } = await bankGame(bank.deps)
+		await toRound()
+		expect(s.phase).toBe('lightning')
+		expect(bank.asked).toEqual([films().map((film) => film.id)])
+		expect(bank.asked[0]).toHaveLength(4) // two first cards and two turns
+	})
+
+	it('plays two bank questions among the five, with the film\'s title above, and never their answer before the reveal', async () => {
+		const bank = fakeBank()
+		const { s, time, toRound, films, answerBoth, revealMs } = await bankGame(bank.deps)
+		await toRound()
+		const seen: { bank?: string; text: string }[] = []
+		for (let i = 0; i < 5; i++) {
+			const q = s.lightning!.question
+			seen.push(q)
+			if (q.bank) {
+				const film = films().find((f) => q.text === `¿Pregunta sobre ${f.id}?`)!
+				expect(q.film?.title).toBe(film.title)
+				expect(JSON.stringify(s.lightning)).not.toMatch(/"answer"|"right"|"weight"/)
+			}
+			await answerBoth()
+			await time.advance(revealMs())
+		}
+		expect(s.lightning!.done).toBeDefined()
+		expect(seen.filter((q) => q.bank)).toHaveLength(2)
+		expect(new Set(seen.map((q) => q.text)).size).toBe(5)
+	})
+
+	it('a true-or-false from the bank has two options, and a pick beyond them is ignored', async () => {
+		const bank = fakeBank((film) => [{ id: `t${film}`, film, text: `¿Verdad ${film}?`, weight: 1, answer: { kind: 'true-false', value: false } }])
+		const { game, s, time, toRound, answerOf } = await bankGame(bank.deps)
+		await toRound()
+		while (!s.lightning!.question.bank) {
+			await game.command(0, { a: 'pick', i: 0 }); await game.command(1, { a: 'pick', i: 0 })
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.question.options).toEqual(['Verdadero', 'Falso'])
+		expect(answerOf()).toBe(1)
+		await game.command(0, { a: 'pick', i: 2 })
+		expect(s.lightning!.answered).toEqual([])
+		await game.command(0, { a: 'pick', i: 1 })
+		await game.command(1, { a: 'pick', i: 0 })
+		expect(s.lightning!.reveal).toEqual({ answer: 1, right: [0] })
+	})
+
+	it('when the bank fails the generated questions fill the round', async () => {
+		const { s, toRound } = await bankGame({ questions: () => Promise.reject(new Error('sin red')), votes: () => {}, recent: new Set() })
+		await toRound()
+		expect(s.lightning).toMatchObject({ index: 0, total: 5 })
+		expect(s.lightning!.question.bank).toBeUndefined()
+	})
+
+	it('never plays a bank question twice in a game, nor one this screen showed lately, and remembers the ones it shows', async () => {
+		const bank = fakeBank()
+		const { s, time, toRound, finishTurn, answerBoth, revealMs, game, films } = await bankGame(bank.deps, { rounds: 4 })
+		bank.recent.add(`c${films()[0].id}`)
+		const shown: string[] = []
+		const playRound = async () => {
+			for (let i = 0; i < 5; i++) {
+				if (s.lightning!.question.bank) shown.push(s.lightning!.question.bank)
+				await answerBoth()
+				await time.advance(revealMs())
+			}
+			await time.advance(LIGHTNING_VOTE_END_MS)
+		}
+		await toRound()
+		await playRound()
+		await game.command(0, { a: 'ready' }); await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		expect(s.phase).toBe('lightning')
+		await playRound()
+		expect(bank.asked).toHaveLength(2)
+		expect(new Set(shown).size).toBe(shown.length)
+		expect(shown).not.toContain(`c${films()[0].id}`)
+		expect(shown).toHaveLength(4)
+		for (const id of shown) expect(bank.recent.has(id)).toBe(true)
+	})
+
+	it('phones vote once each on a revealed bank question, can change it until the next one, and the screen sends anonymous counts at the end', async () => {
+		const bank = fakeBank()
+		const { game, s, time, toRound, answerBoth, revealMs } = await bankGame(bank.deps)
+		await toRound()
+		const banked: string[] = []
+		for (let i = 0; i < 5; i++) {
+			const id = s.lightning!.question.bank
+			if (id) {
+				banked.push(id)
+				game.vote('pad-1', id, 'like') // before the reveal: not yet
+				await answerBoth()
+				game.vote('pad-1', id, 'dislike')
+				game.vote('pad-1', id, 'wrong') // changes its mind: still one vote
+				game.vote('pad-2', id, 'like')
+				await time.advance(revealMs())
+				if (i < 4) game.vote('pad-3', id, 'like') // the next question is up: too late (after the last one, the summary takes votes)
+			} else {
+				game.vote('pad-1', 'generated', 'like')
+				await answerBoth()
+				await time.advance(revealMs())
+			}
+		}
+		expect(s.lightning!.done?.bank?.map((q) => q.id)).toEqual(banked)
+		game.vote('pad-3', banked[0], 'dislike') // the summary lists them all again
+		game.vote('pad-4', 'c-not-in-round', 'like')
+		expect(bank.sent).toEqual([])
+		await time.advance(LIGHTNING_VOTE_END_MS)
+		const film = (id: string) => Number(id.slice(1))
+		expect(bank.sent).toEqual([[
+			{ id: banked[0], film: film(banked[0]), shown: 1, likes: 1, dislikes: 1, wrong: 1 },
+			{ id: banked[1], film: film(banked[1]), shown: 1, likes: 1, dislikes: 0, wrong: 1 },
+		]])
+		expect(JSON.stringify(s)).not.toContain('pad-1')
+	})
+
+	it('a bank question\'s reveal stays up long enough to vote, and so does the summary', async () => {
+		const bank = fakeBank()
+		const { s, time, toRound, answerBoth } = await bankGame(bank.deps)
+		await toRound()
+		for (let i = 0; i < 5; i++) {
+			const banked = !!s.lightning!.question.bank
+			await answerBoth()
+			await time.advance((banked ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS) - 1)
+			expect(s.lightning!.index).toBe(i)
+			await time.advance(1)
+		}
+		await time.advance(LIGHTNING_VOTE_END_MS - 1)
+		expect(s.phase).toBe('lightning')
+		await time.advance(1)
+		expect(s.phase).toBe('pass')
 	})
 })

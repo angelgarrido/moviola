@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildLightning, type LightningFilm } from '../lightning'
+import { type BankQuestion, buildLightning, fromBank, pickBank, type LightningFilm } from '../lightning'
 
 /** Azar determinista para que cada prueba sea repetible */
 function seeded(seed: number) {
@@ -78,5 +78,43 @@ describe('the lightning round questions', () => {
 		['films without years, originals or cast', [{ title: 'Sola', year: 0, cast: [] }]],
 	])('builds nothing from %s', (_, list) => {
 		expect(buildLightning(list as LightningFilm[], seeded(1))).toEqual([])
+	})
+})
+
+describe('bank questions in the lightning round', () => {
+	const bank = (answer: BankQuestion['answer'], extra: Partial<BankQuestion> = {}): BankQuestion => ({ id: 'q1', film: 1, text: '¿Pregunta del banco?', weight: 1, answer, ...extra })
+
+	it('a four-option one shuffles its answer among the wrong ones and names its film', () => {
+		const built = fromBank(bank({ kind: 'choice', right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] }), film(1), seeded(2))!
+		expect(built.question).toMatchObject({ kind: 'bank', bank: 'q1', text: '¿Pregunta del banco?', film: { title: 'Película 1', poster: 'p1' } })
+		expect([...built.question.options].sort()).toEqual(['No', 'Nunca', 'Quizá', 'Sí'])
+		expect(built.question.options[built.answer]).toBe('Sí')
+	})
+
+	it.each([[true, 0], [false, 1]])('a true-or-false (%s) is two options, «Verdadero» first', (value, answer) => {
+		const built = fromBank(bank({ kind: 'true-false', value }), film(1), seeded(2))!
+		expect(built.question.options).toEqual(['Verdadero', 'Falso'])
+		expect(built.answer).toBe(answer)
+	})
+
+	it('a year becomes four nearby years', () => {
+		const built = fromBank(bank({ kind: 'year', year: 1999 }), film(1), seeded(4))!
+		const years = built.question.options.map(Number)
+		expect(new Set(years).size).toBe(4)
+		expect(years[built.answer]).toBe(1999)
+		expect(years.every((year) => Math.abs(year - 1999) <= 5)).toBe(true)
+	})
+
+	it.each([
+		['too few wrong options', { kind: 'choice', right: 'Sí', wrong: ['No', 'Sí'] }],
+		['an answer kind it does not know', { kind: 'truths' }],
+	])('skips one with %s', (_, answer) => {
+		expect(fromBank(bank(answer as BankQuestion['answer']), film(1), seeded(1))).toBeNull()
+	})
+
+	it('picks by weight, never one already used, and never the same one twice', () => {
+		const questions = ['a', 'b', 'c', 'd'].map((id) => bank({ kind: 'true-false', value: true }, { id, weight: id === 'a' ? 0 : 1 }))
+		const picked = pickBank(questions, 3, (id) => id === 'c', seeded(5))
+		expect(picked.map((q) => q.id).sort()).toEqual(['b', 'd']) // «a» weighs nothing, «c» was used
 	})
 })

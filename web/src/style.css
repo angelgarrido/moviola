@@ -643,6 +643,10 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 .blitz-score { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: min(80%, 520px); }
 .blitz-score li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 14px; border-radius: 10px; border-left: 6px solid var(--c); background: rgba(13, 21, 36, .85); font-size: clamp(14px, 2.6cqw, 28px); }
 .blitz-who { font-weight: 700; margin: 0; }
+.blitz-vote { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.blitz-vote p { margin: 0; }
+.blitz-vote button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.blitz-vote-q { margin: 12px 0 0; font-size: 14px; }
 .blitz-picks { display: grid; grid-template-columns: 1fr; gap: 10px; }
 button.blitz-pick { text-align: left; padding: 16px; font-size: 18px; border-radius: 14px; background: var(--solid); border: 1px solid var(--line); color: var(--text); }
 button.blitz-pick b { font-family: var(--display); color: var(--amber); font-size: 24px; margin-right: 10px; }

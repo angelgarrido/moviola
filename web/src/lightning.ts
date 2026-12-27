@@ -1,11 +1,14 @@
 // The lightning round («ronda relámpago»): quick A–D questions that both teams answer at once on their
 // phones. These are built from what the game already knows about the films it has loaded (titles, years,
-// original titles, casts), so they need no network and no model; the question bank adds its own later.
+// original titles, casts), so they need no network and no model. The question bank adds its own
+// (`fromBank`), which the screen fetches for the films seen so far.
 
 export type LightningKind = 'year' | 'first' | 'original' | 'character'
 
 /** A film as the round needs it: what a game already has after loading it */
 export interface LightningFilm {
+	/** The TMDB id, which the question bank files its questions under; missing in older saves */
+	id?: number
 	title: string
 	/** In the film's own language; only used when it differs from the title */
 	original?: string
@@ -16,11 +19,27 @@ export interface LightningFilm {
 
 /** What everyone sees: never the answer, which stays with the screen until the reveal */
 export interface LightningQuestion {
-	kind: LightningKind
+	kind: LightningKind | 'bank'
 	text: string
 	/** Shown above the question, so it is clear which film it is about; absent when several films are */
 	film?: { title: string; poster?: string }
+	/** Two (a true-or-false) or four options */
 	options: string[]
+	/** The bank question's id, so the phones can vote on it; only on questions from the bank */
+	bank?: string
+}
+
+/**
+ * A question from the bank as the API gives it to the screen, answer included: it never goes into the
+ * snapshot as is. The same shape as `GameQuestion` in functions/src/quiz/forGame.ts (no shared code).
+ */
+export interface BankQuestion {
+	id: string
+	/** The TMDB id of the film it is about */
+	film: number
+	text: string
+	weight: number
+	answer: { kind: 'choice'; right: string; wrong: string[] } | { kind: 'true-false'; value: boolean } | { kind: 'year'; year: number }
 }
 
 export const LIGHTNING_QUESTIONS = 5
@@ -55,17 +74,18 @@ function usableCharacter(character: string, film: LightningFilm): string | null 
 	return clean
 }
 
-type Built = { question: LightningQuestion; answer: number }
+export type Built = { question: LightningQuestion; answer: number }
+
+const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
+const YEAR_OFFSETS = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]
 
 function build(kind: LightningKind, films: LightningFilm[], random: () => number): Built | null {
-	const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
 	switch (kind) {
 		case 'year': {
 			const withYear = films.filter((film) => film.year > 0)
 			if (!withYear.length) return null
 			const film = pick(withYear, random)
-			const offsets = shuffle([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5], random)
-			const built = choice(String(film.year), offsets.map((offset) => String(film.year + offset)), random)
+			const built = choice(String(film.year), YEAR_OFFSETS.map((offset) => String(film.year + offset)), random)
 			return built && { question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
 		}
 		case 'first': {
@@ -110,6 +130,44 @@ export function buildLightning(films: LightningFilm[], random: () => number, opt
 		if (!built || asked.has(built.question.text)) continue
 		asked.add(built.question.text)
 		out.push(built)
+	}
+	return out
+}
+
+/** A bank question as the round plays it, under its film's title and poster; null when it can't be played */
+export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number): Built | null {
+	const ask = (options: string[], answer: number): Built => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
+	switch (q.answer?.kind) {
+		case 'choice': {
+			const built = choice(q.answer.right, q.answer.wrong, random)
+			return built && ask(built.options, built.answer)
+		}
+		case 'true-false':
+			// Always in this order, so «la A» is always «Verdadero»
+			return ask(['Verdadero', 'Falso'], q.answer.value ? 0 : 1)
+		case 'year': {
+			const { year } = q.answer
+			const built = choice(String(year), YEAR_OFFSETS.map((offset) => String(year + offset)), random)
+			return built && ask(built.options, built.answer)
+		}
+		default:
+			return null
+	}
+}
+
+/**
+ * Up to `count` bank questions, drawn at random by weight and without repeats, skipping any `used`. The
+ * same draw as `pickWeighted` in functions/src/quiz/ranking.ts, which the web can't import.
+ */
+export function pickBank(questions: BankQuestion[], count: number, used: (id: string) => boolean, random: () => number): BankQuestion[] {
+	let left = questions.filter((q) => !used(q.id) && q.weight > 0)
+	const out: BankQuestion[] = []
+	while (out.length < count && left.length) {
+		const total = left.reduce((sum, q) => sum + q.weight, 0)
+		let target = random() * total
+		const picked = left.find((q) => (target -= q.weight) < 0) ?? left[left.length - 1]
+		out.push(picked)
+		left = left.filter((q) => q.id !== picked.id)
 	}
 	return out
 }

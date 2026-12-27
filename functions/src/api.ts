@@ -1,4 +1,5 @@
 // API mínima detrás de una Function URL: crear sala, unirse y proxy de TMDB.
+// Also the question bank's two routes for the screen: questions for the lightning round, and votes.
 // La clave de TMDB nunca sale de aquí; el proxy solo acepta las rutas que usa el juego
 // y exige un token de sala válido.
 // Creating a room needs the host code, and each role's token only reaches what `access.ts` allows.
@@ -6,10 +7,14 @@ import { randomInt } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
 import { sameSecret, tmdbRequest } from './access.js'
+import { bankQuestions, bankVotes } from './quiz/bankRoute.js'
+import { parseVotes } from './quiz/votes.js'
 import { type Role, inviteFor, isRoomCode, isValidInvite, newRoomCode, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
 const JOIN_ROLES: Role[] = ['pad', 'viewer']
+/** Films one request may ask the question bank about */
+const MAX_BANK_FILMS = 100
 
 const json = (statusCode: number, body: unknown, headers: Record<string, string> = {}): APIGatewayProxyResultV2 => ({
 	statusCode,
@@ -28,7 +33,7 @@ function bearer(event: APIGatewayProxyEventV2) {
 }
 
 /** The request's JSON body; anything unreadable counts as an empty one */
-function bodyOf(body: string | undefined): { role?: Role; code?: unknown; invite?: unknown } {
+function bodyOf(body: string | undefined): { role?: Role; code?: unknown; invite?: unknown; films?: unknown } {
 	try {
 		const parsed: unknown = JSON.parse(body || '{}')
 		return parsed && typeof parsed === 'object' ? parsed : {}
@@ -87,6 +92,29 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 	}
 
 	if (method === 'GET' && path.startsWith('tmdb/')) return proxyTmdb(path.slice(5), event)
+
+	// The question bank: only the screen asks, with the TMDB ids of its films (the answers are in the
+	// questions, so a phone must never get them)
+	if (method === 'POST' && path === 'quiz/questions') {
+		const claims = bearer(event)
+		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
+		if (claims.role !== 'host') return json(403, { error: 'Solo la pantalla puede pedir preguntas.' })
+		const films = bodyOf(event.body).films
+		if (!Array.isArray(films) || films.length > MAX_BANK_FILMS) return json(400, { error: 'Lista de películas no válida' })
+		return json(200, await bankQuestions(films.filter((id): id is number => Number.isInteger(id) && id > 0)))
+	}
+
+	// The phones' votes on the round's bank questions, counted by the screen: phones never call the API
+	// with them, so the votes stay anonymous and one phone can't stuff the counts
+	if (method === 'POST' && path === 'quiz/votes') {
+		const claims = bearer(event)
+		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
+		if (claims.role !== 'host') return json(403, { error: 'Solo la pantalla puede enviar votos.' })
+		const votes = parseVotes(bodyOf(event.body))
+		if (!votes) return json(400, { error: 'Votos no válidos' })
+		await bankVotes(votes)
+		return json(200, { ok: true })
+	}
 
 	return json(404, { error: 'No encontrado' })
 }

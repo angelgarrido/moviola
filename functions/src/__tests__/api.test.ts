@@ -6,6 +6,10 @@ vi.mock('sst', () => ({
 	Resource: { SecretTmdbToken: { value: 'tmdb-de-prueba' }, SecretRoomTokenKey: { value: 'firma-de-prueba' }, SecretHostCode: { value: 'la casa de la moviola' } },
 }))
 
+// The bank is tested on its own (quiz/__tests__); here only who may reach it and what it is given
+const bankMock = vi.hoisted(() => ({ questionsForFilms: vi.fn(async () => ({ questions: [{ id: 'q1' }], queued: 1 })), votes: vi.fn(async () => {}) }))
+vi.mock('../quiz/bankRoute', () => ({ bankQuestions: bankMock.questionsForFilms, bankVotes: bankMock.votes }))
+
 import { handler } from '../api'
 import { inviteFor, signToken, verifyToken } from '../token'
 
@@ -172,5 +176,57 @@ describe('the TMDB proxy', () => {
 	it('has no route outside the four the game uses', async () => {
 		expect((await call('GET', '/tmdb/person/popular', { token: await hostToken() })).status).toBe(404)
 		expect(fetchMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('the question bank', () => {
+	afterEach(() => bankMock.questionsForFilms.mockClear())
+
+	it('gives the screen the questions about its films, passing only whole TMDB ids', async () => {
+		const { status, data } = await call('POST', '/quiz/questions', { token: await hostToken(), body: { films: [578, 603, 'x', 1.5] } })
+		expect(status).toBe(200)
+		expect(data).toEqual({ questions: [{ id: 'q1' }], queued: 1 })
+		expect(bankMock.questionsForFilms).toHaveBeenCalledWith([578, 603])
+	})
+
+	it.each([
+		['no token', undefined, 401],
+		['a phone', 'pad', 403],
+		['a viewer', 'viewer', 403],
+	])('refuses %s', async (_, who, status) => {
+		const token = who === 'pad' ? await padToken() : who === 'viewer' ? await viewerToken() : undefined
+		expect((await call('POST', '/quiz/questions', { token, body: { films: [578] } })).status).toBe(status)
+		expect(bankMock.questionsForFilms).not.toHaveBeenCalled()
+	})
+
+	it.each([['no list', {}], ['a list over 100 films', { films: Array.from({ length: 101 }, (_, i) => i + 1) }]])('refuses %s', async (_, body) => {
+		expect((await call('POST', '/quiz/questions', { token: await hostToken(), body })).status).toBe(400)
+		expect(bankMock.questionsForFilms).not.toHaveBeenCalled()
+	})
+})
+
+describe('the votes on bank questions', () => {
+	afterEach(() => bankMock.votes.mockClear())
+	const votes = [{ id: 'q1', film: 603, shown: 1, likes: 2, dislikes: 0, wrong: 1 }]
+
+	it('takes the screen\'s counts', async () => {
+		const { status } = await call('POST', '/quiz/votes', { token: await hostToken(), body: { votes } })
+		expect(status).toBe(200)
+		expect(bankMock.votes).toHaveBeenCalledWith(votes)
+	})
+
+	it.each([
+		['no token', undefined, 401],
+		['a phone', 'pad', 403],
+		['a viewer', 'viewer', 403],
+	])('refuses %s: only the screen counts the votes', async (_, who, status) => {
+		const token = who === 'pad' ? await padToken() : who === 'viewer' ? await viewerToken() : undefined
+		expect((await call('POST', '/quiz/votes', { token, body: { votes } })).status).toBe(status)
+		expect(bankMock.votes).not.toHaveBeenCalled()
+	})
+
+	it('refuses counts that are off, without touching the bank', async () => {
+		expect((await call('POST', '/quiz/votes', { token: await hostToken(), body: { votes: [{ ...votes[0], likes: -1 }] } })).status).toBe(400)
+		expect(bankMock.votes).not.toHaveBeenCalled()
 	})
 })

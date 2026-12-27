@@ -133,10 +133,12 @@ export interface Snapshot {
 	lightning?: {
 		index: number
 		total: number
-		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[] }
+		/** `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed */
+		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[]; bank?: string }
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
-		done?: { right: number[]; bonus: number | null; fastest: number | null }
+		/** `bank`: the round's bank questions again, to vote on while the summary is up */
+		done?: { right: number[]; bonus: number | null; fastest: number | null; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
 	}
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
@@ -187,5 +189,13 @@ export type PadMessage =
 	| { t: 'cmd'; pad: string; team: number; cmd: Command }
 	/** From the team picker, before the phone belongs to any team, so it cannot be a team's `Command` */
 	| { t: 'addTeam'; pad: string }
+	/**
+	 * A phone's opinion of a bank question in the lightning round. Per phone, not per team, so it is not a
+	 * `Command`; the screen only counts them, and sends the counts without saying which phone voted what.
+	 */
+	| { t: 'vote'; pad: string; q: string; v: BankVote }
+
+/** 👍 Bien · ⚠️ Incorrecta · 👎 Floja */
+export type BankVote = 'like' | 'wrong' | 'dislike'
 
 export type Tmdb = (path: string, params?: Record<string, string | number | boolean>) => Promise<any>

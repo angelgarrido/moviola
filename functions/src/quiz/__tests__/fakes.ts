@@ -1,7 +1,7 @@
 // In-memory stand-ins for the bank's ports, for the pipeline tests. Deterministic: fixed clock, counted ids.
 
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
-import type { Question } from '../model'
+import { QuestionStatus, type Question } from '../model'
 import { DEFAULT_SETTINGS, type BankSettings, type BankStore, type EntityItem, type FactItem, type RunItem, type SourceItem } from '../store'
 
 export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & { data: { entities: Map<string, EntityItem>; runs: Map<string, RunItem>; facts: FactItem[]; questions: Question[]; sources: Map<string, SourceItem>; days: Map<string, number> } } {
@@ -27,6 +27,16 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		},
 		questions: async (entity) => data.questions.filter((question) => question.about === entity),
 		putQuestion: async (question) => void data.questions.push(question),
+		addVotes: async (about, votes) => {
+			const question = data.questions.find((q) => q.about === about && q.id === votes.id)
+			if (!question) return null
+			for (const key of ['shown', 'likes', 'dislikes', 'wrong'] as const) question[key] += votes[key]
+			return question
+		},
+		hideQuestion: async (about, id) => {
+			const question = data.questions.find((q) => q.about === about && q.id === id)
+			if (question) question.status = QuestionStatus.Hidden
+		},
 		source: async (key) => data.sources.get(key) ?? null,
 		putSource: async (source) => void data.sources.set(source.key, source),
 		waitingRuns: async (limit) => [...data.runs.values()].filter((run) => run.status === 'waiting').slice(0, limit),
