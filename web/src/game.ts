@@ -107,7 +107,8 @@ export const norm = (text: string | undefined) =>
 
 export const defaultOptions = (): Options => ({
 	// En voz alta por defecto: es un juego de grupo, no de teclear cada uno en su móvil
-	cats: [0], clues: CLUE_KINDS.map((kind) => kind.id), rounds: 8, zoom: false, aloud: true, trailer: false,
+	// The zoomed-in crop is the default difficulty; the whole frame is the easier choice
+	cats: [0], clues: CLUE_KINDS.map((kind) => kind.id), rounds: 8, zoom: true, aloud: true, trailer: false,
 	rebound: true, lineRebound: true, steal: true, stealsPerTeam: 2, depth: 50, answerTime: 30,
 	noShorts: true,
 })
