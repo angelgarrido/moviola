@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AudioProvider, LIMITS, QuestionKind, validateBody, type QuestionBody } from '../model'
+import { AudioProvider, LIMITS, QuestionCategory, QuestionKind, QuestionType, readQuestion, validateBody, type Question, type QuestionBody } from '../model'
 
 const choice = (extra: Partial<Record<string, unknown>> = {}) => ({ kind: QuestionKind.Choice, text: '¿Quién dirigió «Tiburón»?', answer: 'Steven Spielberg', options: ['George Lucas', 'Martin Scorsese', 'Brian De Palma'], ...extra })
 
@@ -38,5 +38,25 @@ describe('what each kind of question must carry', () => {
 		const problems = validateBody(body)
 		expect(problems.length).toBeGreaterThan(0)
 		expect(problems.join(' ')).toContain(field)
+	})
+})
+
+describe('reading a stored question', () => {
+	const stored = (body: QuestionBody, extra: Partial<Question> = {}) => ({ id: 'q1', about: 'film:578', body, ...extra }) as Question
+
+	it('keeps the category and type a question was stored with', () => {
+		const question = stored(choice() as QuestionBody, { category: QuestionCategory.Music, type: QuestionType.Trivia })
+		expect(readQuestion(question)).toMatchObject({ category: 'music', type: 'trivia' })
+	})
+
+	// Items stored before category and type existed (ADR 0008: readers cope with the old shape)
+	it.each<[string, QuestionBody, QuestionType]>([
+		['a choice', choice() as QuestionBody, QuestionType.Trivia],
+		['a quote', { kind: QuestionKind.Quote, quote: 'Siempre nos quedará París.', answer: 'Casablanca', options: [] }, QuestionType.Quote],
+		['a soundtrack clip', { kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '1', title: 'Main Title', artist: 'John Williams' }, answer: 'Tiburón', options: [] }, QuestionType.Soundtrack],
+	])('reads an older %s without them as cinema and its type', (_, body, type) => {
+		const read = readQuestion(stored(body))
+		expect([read.category, read.type]).toEqual([QuestionCategory.Cinema, type])
+		expect(read.body).toEqual(body)
 	})
 })

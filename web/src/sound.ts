@@ -50,7 +50,7 @@ export function playSound(kind: SoundKind, seed = 0) {
 }
 
 // ── Soundtrack clips ────────────────────────────────────────────────────────
-// The lightning round's soundtrack question plays a provider's preview, streamed and never stored, as
+// A soundtrack turn plays a provider's preview, streamed and never stored, as
 // its terms ask. One at a time: a new clip, or `stopClip`, ends the one playing.
 
 export const DEMO_CLIP = 'demo:tune'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildLightning, soundtrackFilm, soundtrackQuestion, type LightningFilm } from '../lightning'
+import { buildLightning, type LightningFilm } from '../lightning'
 
 /** Azar determinista para que cada prueba sea repetible */
 function seeded(seed: number) {
@@ -78,28 +78,5 @@ describe('the lightning round questions', () => {
 		['films without years, originals or cast', [{ title: 'Sola', year: 0, cast: [] }]],
 	])('builds nothing from %s', (_, list) => {
 		expect(buildLightning(list as LightningFilm[], seeded(1))).toEqual([])
-	})
-})
-
-describe('the soundtrack question', () => {
-	const clip = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', link: 'https://music.apple.com/x', by: 'iTunes' }
-
-	it('needs four distinct titles to look a film up', () => {
-		expect(soundtrackFilm(films.slice(0, 3), seeded(1))).toBeNull()
-		expect(soundtrackFilm([...films.slice(0, 3), film(1)], seeded(1))).toBeNull() // a repeated title is not a fourth
-		expect(films).toContain(soundtrackFilm(films.slice(0, 4), seeded(1)))
-	})
-
-	it('asks for the film among three others, with the clip and no header naming it', () => {
-		const built = soundtrackQuestion(films[2], clip, films, seeded(4))!
-		expect(built.question).toMatchObject({ kind: 'soundtrack', text: '¿De qué película es esta banda sonora?', audio: clip })
-		expect(built.question.film).toBeUndefined()
-		expect(built.question.options).toHaveLength(4)
-		expect(built.question.options[built.answer]).toBe(films[2].title)
-		expect(new Set(built.question.options).size).toBe(4)
-	})
-
-	it('is never built among the other kinds, since it needs a clip', () => {
-		expect(buildLightning(films, seeded(2), { kinds: ['soundtrack'] })).toEqual([])
 	})
 })

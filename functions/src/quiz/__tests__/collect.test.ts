@@ -64,7 +64,7 @@ describe('collecting facts and quotes for a film', () => {
 
 		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v3.md' })])
 		expect(store.data.questions).toEqual([expect.objectContaining({
-			about: 'film:578', topic: Topic.Quote, lang: 'es', status: 'active',
+			about: 'film:578', category: 'cinema', type: 'quote', topic: Topic.Quote, lang: 'es', status: 'active',
 			body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', answer: 'Tiburón', options: [] },
 			sources: [{ url: 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', site: 'es.wikiquote.org' }],
 		})])

@@ -4,7 +4,7 @@
 
 import { htmlToText } from './html.js'
 import { LlmProviderCode } from './llm/provider.js'
-import { CreatedBy, Difficulty, Domain, EntityKind, QuestionKind, QuestionStatus, Topic, type Question, type Source } from './model.js'
+import { CreatedBy, Difficulty, Domain, EntityKind, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic, type Question, type Source } from './model.js'
 import { queriesFor } from './queries.js'
 import { siteAllowsAi } from './robots.js'
 import { runTask, type RouterDeps } from './router.js'
@@ -246,7 +246,7 @@ async function quotesFrom(film: EntityItem, text: string, source: Source, deps: 
 	const lang = source.site.split('.')[0] === 'en' ? 'en' : 'es'
 	for (const found of result.output.quotes) {
 		const question: Question = {
-			id: deps.newId(), domain: Domain.Film, about: film.id, related: film.related, lang, topic: Topic.Quote,
+			id: deps.newId(), domain: Domain.Film, about: film.id, related: film.related, lang, category: QuestionCategory.Cinema, type: QuestionType.Quote, topic: Topic.Quote,
 			difficulty: quoteDifficulty(found.fame), timeSensitive: false, status: QuestionStatus.Active, createdBy: CreatedBy.Pipeline,
 			body: { kind: QuestionKind.Quote, quote: found.quote, ...(found.speaker ? { speaker: found.speaker } : {}), answer: film.name, options: [] },
 			sources: [source], model: result.model, prompt: result.prompt, createdAt: deps.now().toISOString(),

@@ -275,9 +275,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const mark = l.reveal ? (l.reveal.right.includes(team.id) ? '✓' : '✗') : l.answered.includes(team.id) ? '●' : '…'
 			return `<span class="blitz-team" style="--c:${team.color}">${esc(team.name)} ${mark}</span>`
 		}).join('')
-		// Apple's terms for iTunes previews: say who provides it and link to the track in its store
-		const credit = q.audio ? `<p class="blitz-credit">🎵 Vista previa cortesía de ${esc(q.audio.by)}${q.audio.link ? ` · <a href="${esc(q.audio.link)}" target="_blank" rel="noopener noreferrer">Escuchar en Apple Music</a>` : ''}</p>` : ''
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p>${credit}<ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
 	/** On a phone (and on the screen for teams without one): A–D to tap, then how it went */
@@ -317,6 +315,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const extra = clue.extra.length ? `<p class="clue-extra">${clue.extra.map((line) => `<span>${esc(line)}</span>`).join('')}</p>` : ''
 		if (clue.kind === 'characters') {
 			return `${kicker}<ul class="clue-characters">${clue.names.map((name) => `<li>${esc(name)}</li>`).join('')}</ul>${extra}`
+		}
+		if (clue.kind === 'soundtrack') {
+			// Apple's terms for iTunes previews: say who provides it
+			return `${kicker}<p class="clue-music" aria-hidden="true">🎵</p>${extra}<p class="clue-credit">Vista previa cortesía de ${esc(clue.audio.by)}</p>`
 		}
 		return `${kicker}<p class="clue-text clue-${clue.kind}">${esc(clue.text)}</p>${extra}`
 	}

@@ -181,20 +181,19 @@ async function host(session: Session, saved?: unknown) {
 
 	// Saving starts once the game exists: its constructor already publishes while it sets up its teams
 	let save: (() => void) | null = null
-	// The soundtrack question's clip plays on the screen only, once per question, through its reveal
+	// A soundtrack turn's clip plays on the screen only: again with each new level, and it stops when the clue goes
 	let clipKey = ''
-	const playQuestionClip = (snapshot: Snapshot) => {
-		const l = snapshot.phase === 'lightning' ? snapshot.lightning : undefined
-		const audio = l && !l.done ? l.question.audio : undefined
-		const key = audio ? `${l!.index}:${audio.url}` : ''
+	const playTurnClip = (snapshot: Snapshot) => {
+		const clue = snapshot.clue?.kind === 'soundtrack' ? snapshot.clue : undefined
+		const key = clue ? `${snapshot.turn}:${clue.extra.length}:${clue.audio.url}` : ''
 		if (key === clipKey) return
 		clipKey = key
-		if (audio) playClip(audio.url)
+		if (clue) playClip(clue.audio.url)
 		else stopClip()
 	}
 	const publish = (snapshot: Snapshot) => {
 		ui?.update(snapshot)
-		playQuestionClip(snapshot)
+		playTurnClip(snapshot)
 		channel?.publish(snapshot)
 		if (snapshot.phase === 'lobby') saveOptions(snapshot.opts)
 		save?.()

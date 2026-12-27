@@ -1,7 +1,7 @@
 // Quiz clues: other ways to guess the film besides a frame. Each one is built from the film's
 // TMDB details and has three levels, from hardest to easiest, worth 3, 2 and 1 points like the
 // frame, its wider shot and the moviola. Pure: no DOM, no network, no randomness.
-import type { Clue, ClueKind } from './types'
+import type { Clue, ClueKind, SoundtrackClip } from './types'
 
 export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'frame', name: 'Fotograma' },
@@ -9,10 +9,11 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'cast', name: 'Reparto' },
 	{ id: 'characters', name: 'Personajes' },
 	{ id: 'synopsis', name: 'Sinopsis' },
+	{ id: 'soundtrack', name: 'Banda sonora' },
 ]
 
 /** How often each kind comes up when chosen: the pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2 }
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1 }
 
 /** One of `items` by weight, for a draw `r` in [0, 1) */
 export function pickWeighted<T>(items: T[], weight: (item: T) => number, r: number): T {
@@ -141,4 +142,20 @@ export function buildClue(kind: ClueKind, detail: any, movie: Titles): Clue[] | 
 		]
 	}
 	return null
+}
+
+/**
+ * The three levels of a soundtrack turn: the clip alone, then who wrote the music (or the genres when
+ * that is unknown or gives the film away), then the two leads as well. The clip plays on every level.
+ * Never the album's year or the track's name: the year is the timeline's question, the name may be the film's.
+ */
+export function soundtrackClue(clip: SoundtrackClip, detail: any, movie: Titles): Clue[] {
+	const titles = [movie.title, movie.original]
+	const audio = { url: clip.url, by: clip.by }
+	const composer = clip.composer?.trim() ? maskTitle(clip.composer.trim(), titles) : ''
+	const genres = detail ? genresOf(detail) : ''
+	const second = composer && composer !== MASK ? [`Música de ${composer}`] : genres ? [genres] : []
+	const leads = detail ? billedCast(detail).slice(0, 2).map((person) => person.name) : []
+	const third = leads.length ? [...second, `Con ${leads.join(' y ')}`] : second
+	return [{ kind: 'soundtrack', audio, extra: [] }, { kind: 'soundtrack', audio, extra: second }, { kind: 'soundtrack', audio, extra: third }]
 }

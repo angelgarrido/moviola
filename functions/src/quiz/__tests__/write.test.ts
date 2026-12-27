@@ -45,7 +45,7 @@ describe('writing and checking questions for a film', () => {
 		const { store, provider, deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: false, reason: 'demasiado fácil' }])
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ outcome: 'done', written: 2, passed: 1, rejected: 1, dropped: 0, reasons: ['demasiado fácil'] })
 		expect(store.data.questions).toEqual([expect.objectContaining({
-			id: 'q1', about: 'film:578', related: ['person:488'], lang: 'es', topic: Topic.Production, difficulty: 'medium', status: 'active', createdBy: 'pipeline',
+			id: 'q1', about: 'film:578', category: 'cinema', type: 'trivia', related: ['person:488'], lang: 'es', topic: Topic.Production, difficulty: 'medium', status: 'active', createdBy: 'pipeline',
 			body: { kind: QuestionKind.Choice, text: choice.text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] },
 			sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], refersTo: '1975', model: 'claude-opus-5-5', prompt: 'write.v3.md', facts: ['f1'], purpose: QuestionPurpose.AboutFilm,
 			shown: 0, likes: 0, dislikes: 0, wrong: 0,

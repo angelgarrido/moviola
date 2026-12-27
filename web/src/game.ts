@@ -3,10 +3,10 @@
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, pickWeighted } from './clues'
+import { CLUE_KINDS, CLUE_WEIGHTS, buildClue, pickWeighted, soundtrackClue } from './clues'
 import { AVATARS, TEAM_COLORS, freshAvatar, funnyName } from './names'
-import { buildLightning, LIGHTNING_QUESTIONS, soundtrackFilm, soundtrackQuestion, type LightningFilm, type LightningQuestion, type SoundtrackClip } from './lightning'
-import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
+import { buildLightning, type LightningFilm, type LightningQuestion } from './lightning'
+import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1, lightningFastest: 1 }
@@ -43,8 +43,8 @@ export interface Deps {
 	/** Movies already played on this screen, in this game or earlier ones. A `Set` will do. */
 	played: PlayedMovies
 	onChange: (snapshot: Snapshot) => void
-	/** A clip from the film's soundtrack for the lightning round, or null; without it the round asks no soundtrack question */
-	soundtrack?: (film: { title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
+	/** A clip from the film's soundtrack, or null. Without it no turn is a soundtrack turn. */
+	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 }
 
 export interface PlayedMovies {
@@ -192,8 +192,6 @@ export class Game {
 	 */
 	private films: LightningFilm[] = []
 	/** The lightning round in course: its questions with their answers, and each team's picks and score */
-	/** A soundtrack clip is being looked up for the lightning round about to start */
-	private lookingUp = false
 	private blitz: { id: number; questions: { question: LightningQuestion; answer: number }[]; index: number; askedAt: number; picks: Map<number, { i: number; ms: number }>; right: number[]; ms: number[] } | null = null
 	private blitzId = 0
 
@@ -457,7 +455,9 @@ export class Game {
 		try {
 			const movie = await this.draw()
 			const { main, extra, detail } = await this.loadFrames(movie)
-			const picked = this.pickClue(detail, movie)
+			let { kind, clue: picked } = this.pickClue(detail, movie)
+			// The soundtrack needs a lookup; without a clip the turn takes one of the other kinds
+			if (kind === 'soundtrack') picked = (await this.soundtrackLevels(movie, detail)) ?? this.pickClue(detail, movie, 'soundtrack').clue
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
 			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
@@ -1026,7 +1026,6 @@ export class Game {
 	}
 
 	private next() {
-		if (this.lookingUp) return
 		const s = this.snap
 		s.turn++
 		if (s.turn >= s.opts.rounds * s.teams.length) {
@@ -1036,7 +1035,7 @@ export class Game {
 			return this.emit()
 		}
 		const every = s.opts.lightning ?? 0
-		if (every > 0 && s.turn % (every * s.teams.length) === 0) return void this.startLightning()
+		if (every > 0 && s.turn % (every * s.teams.length) === 0) return this.startLightning()
 		this.toNextTurn()
 	}
 
@@ -1053,34 +1052,14 @@ export class Game {
 
 	// ── Ronda relámpago ─────────────────────────────────────────────────────────
 
-	private async startLightning() {
+	private startLightning() {
 		const questions = buildLightning(this.films, this.deps.random)
-		const sound = await this.soundtrackQuestion()
-		if (sound) questions.splice(Math.floor(this.deps.random() * LIGHTNING_QUESTIONS), questions.length >= LIGHTNING_QUESTIONS ? 1 : 0, sound)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length
 		this.current = null
 		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0) }
 		Object.assign(this.snap, { frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 		this.askLightning()
-	}
-
-	/**
-	 * One soundtrack question, if the lookup finds a clip; a failure just leaves it out. The game waits
-	 * on the reveal meanwhile, and `lookingUp` keeps a second «Siguiente turno» from starting the round twice.
-	 */
-	private async soundtrackQuestion() {
-		const film = this.deps.soundtrack && soundtrackFilm(this.films, this.deps.random)
-		if (!film) return null
-		this.lookingUp = true
-		try {
-			const clip = await this.deps.soundtrack!({ title: film.title, original: film.original, year: film.year })
-			return clip ? soundtrackQuestion(film, clip, this.films, this.deps.random) : null
-		} catch {
-			return null
-		} finally {
-			this.lookingUp = false
-		}
 	}
 
 	private askLightning() {
@@ -1252,17 +1231,35 @@ export class Game {
 		return { main: paths[0], extra: paths.slice(1, 6), detail }
 	}
 
-	/** One of the chosen clue kinds that this film has material for; null means the frame */
-	private pickClue(detail: unknown, movie: Movie): Clue[] | null {
+	/**
+	 * One of the chosen clue kinds that this film has material for; a null clue means the frame. The
+	 * soundtrack comes back without its levels: whether there is a clip is only known after a lookup.
+	 */
+	private pickClue(detail: unknown, movie: Movie, without?: ClueKind): { kind: ClueKind; clue: Clue[] | null } {
 		const chosen = this.snap.opts.clues?.length ? this.snap.opts.clues : ['frame' as const]
 		const options: { kind: ClueKind; clue: Clue[] | null }[] = []
 		for (const kind of chosen) {
+			if (kind === without) continue
+			if (kind === 'soundtrack') {
+				if (this.deps.soundtrack) options.push({ kind, clue: null })
+				continue
+			}
 			const clue = kind === 'frame' ? null : buildClue(kind, detail, movie)
 			if (kind === 'frame' || clue) options.push({ kind, clue })
 		}
 		// With nothing to choose from there is no draw, so a frames-only game uses no extra randomness
-		if (options.length < 2) return options[0]?.clue ?? null
-		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random()).clue
+		if (options.length < 2) return options[0] ?? { kind: 'frame', clue: null }
+		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random())
+	}
+
+	/** The soundtrack turn's levels, or null when no clip is found or the lookup fails */
+	private async soundtrackLevels(movie: Movie, detail: unknown): Promise<Clue[] | null> {
+		try {
+			const clip = await this.deps.soundtrack!({ id: movie.id, title: movie.title, original: movie.original, year: movie.year })
+			return clip ? soundtrackClue(clip, detail, movie) : null
+		} catch {
+			return null
+		}
 	}
 
 	// ── Utilidades de estado ────────────────────────────────────────────────────

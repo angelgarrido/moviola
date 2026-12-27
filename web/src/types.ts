@@ -10,7 +10,15 @@ export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
 export type PosterEffect = 'blur' | 'pixels' | 'tiles' | 'spotlight'
-export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis'
+export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack'
+
+/** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
+export interface SoundtrackClip {
+	url: string
+	/** For the attribution: «Vista previa cortesía de iTunes» */
+	by: string
+	composer?: string
+}
 
 /** A quiz clue as everyone sees it. It never carries the title or the year. */
 export type Clue =
@@ -18,6 +26,8 @@ export type Clue =
 	| { kind: 'cast'; people: { name: string; photo?: string; /** Only a voice in the film: animated, or credited as «(voice)» */ voice?: boolean }[] }
 	| { kind: 'characters'; names: string[]; extra: string[] }
 	| { kind: 'synopsis'; text: string; extra: string[] }
+	/** Played on the screen only. No store link: its address names the album, and so the film. */
+	| { kind: 'soundtrack'; audio: { url: string; by: string }; extra: string[] }
 
 export interface Card {
 	year: number
@@ -133,8 +143,7 @@ export interface Snapshot {
 	lightning?: {
 		index: number
 		total: number
-		/** `audio`: a soundtrack question's clip (never named after the film), which only the screen plays */
-		question: { kind: string; text: string; film?: { title: string; poster?: string }; audio?: { url: string; link: string; by: string }; options: string[] }
+		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[] }
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
 		done?: { right: number[]; bonus: number | null; fastest: number | null }

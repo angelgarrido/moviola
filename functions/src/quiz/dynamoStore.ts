@@ -4,7 +4,7 @@
 
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
-import type { Question } from './model.js'
+import { readQuestion, type Question } from './model.js'
 import { DEFAULT_SETTINGS, RunStatus, type BankSettings, type BankStore, type EntityItem, type FactItem, type RunItem, type SourceItem } from './store.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
@@ -55,7 +55,7 @@ export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(
 		putRun: (run) => put(`entity#${run.entity}`, 'run', run),
 		facts: async (entity) => (await under<FactItem>(`entity#${entity}`, 'fact#')).map(strip),
 		putFact: (fact) => put(`entity#${fact.entity}`, `fact#${fact.id}`, fact),
-		questions: async (entity) => (await under<Question>(`entity#${entity}`, 'q#')).map(strip),
+		questions: async (entity) => (await under<Question>(`entity#${entity}`, 'q#')).map((item) => readQuestion(strip(item))),
 		putQuestion: (question) => put(`entity#${question.about}`, `q#${question.id}`, question),
 		source: async (key) => { const item = await get<SourceItem>(`source#${key}`, 'meta'); return item && strip(item) },
 		putSource: (source) => put(`source#${source.key}`, 'meta', source),

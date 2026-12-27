@@ -4,7 +4,7 @@
 // their plan, so nothing is planned or written twice.
 
 import type { WriteJob } from './collect.js'
-import { CreatedBy, Domain, QuestionKind, QuestionPurpose, QuestionStatus, type Question, type QuestionBody } from './model.js'
+import { CreatedBy, Domain, QuestionKind, QuestionCategory, QuestionPurpose, QuestionStatus, QuestionType, type Question, type QuestionBody } from './model.js'
 import { WORTH_WRITING } from './outputs.js'
 import { runTask, type RouterDeps } from './router.js'
 import { selectFacts } from './select.js'
@@ -122,7 +122,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		if (!verdicts[i].ok) continue
 		const fact = facts[q.fact]
 		const question: Question = {
-			id: deps.newId(), domain: Domain.Film, about: entity.id, related: entity.related, lang: 'es', topic: fact.topic, difficulty: q.difficulty,
+			id: deps.newId(), domain: Domain.Film, about: entity.id, related: entity.related, lang: 'es', category: QuestionCategory.Cinema, type: QuestionType.Trivia, topic: fact.topic, difficulty: q.difficulty,
 			body: q.body, sources: fact.sources, ...(fact.refersTo ? { refersTo: fact.refersTo } : {}), timeSensitive: fact.timeSensitive,
 			status: QuestionStatus.Active, createdBy: CreatedBy.Pipeline, model: written.model, prompt: written.prompt, facts: [fact.id], purpose: fact.plan!.purpose,
 			createdAt: deps.now().toISOString(), shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0,
