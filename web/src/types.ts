@@ -136,7 +136,7 @@ export interface Snapshot {
 		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[] }
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
-		done?: { right: number[]; bonus: number | null }
+		done?: { right: number[]; bonus: number | null; fastest: number | null }
 	}
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]

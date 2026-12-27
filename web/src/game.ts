@@ -9,7 +9,7 @@ import { buildLightning, type LightningFilm, type LightningQuestion } from './li
 import type { ActorKind, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
-export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1 }
+export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1, lightningFastest: 1 }
 export const MAX_TEAMS = 6
 const TRIES_PER_TURN = 2
 /** Past this, a draw replays a played movie rather than keep the screen waiting on more pages */
@@ -1087,11 +1087,12 @@ export class Game {
 		const { id, index } = blitz
 		const answer = blitz.questions[index].answer
 		const right: number[] = []
+		// Speed over the round counts every question: one not answered costs the whole time
+		for (const team of this.snap.teams) blitz.ms[team.id] += blitz.picks.get(team.id)?.ms ?? LIGHTNING_ASK_MS
 		for (const [teamId, pick] of blitz.picks) {
 			if (pick.i !== answer) continue
 			right.push(teamId)
 			blitz.right[teamId]++
-			blitz.ms[teamId] += pick.ms
 			this.award(this.snap.teams[teamId], POINTS.lightning)
 		}
 		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b) }
@@ -1106,18 +1107,25 @@ export class Game {
 		})
 	}
 
-	/** The bonus: most right answers; between teams level on that, the quickest over the round */
+	/**
+	 * Two bonuses: one for the most right answers, one for the fastest round among teams that got any
+	 * right. Each goes to a single team; a tie gives it to nobody.
+	 */
 	private endLightning() {
 		const blitz = this.blitz!
 		const id = blitz.id
-		const best = Math.max(...blitz.right)
-		let bonus: number | null = null
-		if (best > 0) {
-			const leaders = blitz.right.flatMap((right, teamId) => (right === best ? [teamId] : []))
-			bonus = leaders.reduce((a, b) => (blitz.ms[b] < blitz.ms[a] ? b : a))
-			this.award(this.snap.teams[bonus], POINTS.lightningBonus)
+		const only = (scores: number[], best: number) => {
+			const leaders = scores.flatMap((score, teamId) => (score === best ? [teamId] : []))
+			return leaders.length === 1 ? leaders[0] : null
 		}
-		this.snap.lightning!.done = { right: [...blitz.right], bonus }
+		const best = Math.max(...blitz.right)
+		const bonus = best > 0 ? only(blitz.right, best) : null
+		const scorers = blitz.ms.map((ms, teamId) => (blitz.right[teamId] > 0 ? ms : Infinity))
+		const quickest = Math.min(...scorers)
+		const fastest = Number.isFinite(quickest) ? only(scorers, quickest) : null
+		if (bonus !== null) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
+		if (fastest !== null) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
+		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest }
 		this.emit()
 		void this.deps.sleep(LIGHTNING_END_MS).then(() => {
 			if (this.blitz?.id !== id) return

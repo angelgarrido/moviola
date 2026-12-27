@@ -25,8 +25,8 @@ describe('TV line', () => {
 		['the pass screen counting down', snapshot({ phase: 'pass', guess: undefined, autoPress: { total: 3000, paused: false } }), 'Le toca a Rojos: ¡acción en 3 segundos!'],
 		['the reveal', snapshot({ phase: 'reveal', guess: undefined, reveal: { title: 'Tiburón', year: 1975, log: [], last: false } }), 'Era «Tiburón» (1975)'],
 		['a lightning question', snapshot({ phase: 'lightning', guess: undefined, lightning: { index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1','2','3','4'] }, answered: [] } }), 'Ronda relámpago · pregunta 2 de 5 · responded todos a la vez'],
-		['the end of a lightning round', snapshot({ phase: 'lightning', guess: undefined, lightning: { ...{ index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1','2','3','4'] }, answered: [] }, done: { right: [3, 1, 0], bonus: 0 } } }), 'Fin de la ronda relámpago · bonus para Rojos'],
-		['a lightning round nobody won', snapshot({ phase: 'lightning', guess: undefined, lightning: { ...{ index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1','2','3','4'] }, answered: [] }, done: { right: [0, 0, 0], bonus: null } } }), 'Fin de la ronda relámpago · nadie acertó'],
+		['the end of a lightning round', snapshot({ phase: 'lightning', guess: undefined, lightning: { ...{ index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1','2','3','4'] }, answered: [] }, done: { right: [3, 1, 0], bonus: 0, fastest: 0 } } }), 'Fin de la ronda relámpago · bonus para Rojos'],
+		['a lightning round nobody won', snapshot({ phase: 'lightning', guess: undefined, lightning: { ...{ index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1','2','3','4'] }, answered: [] }, done: { right: [0, 0, 0], bonus: null, fastest: null } } }), 'Fin de la ronda relámpago · nadie acertó'],
 	])('says what is happening during %s', (_, s, text) => {
 		expect(tvLine(s)?.text).toBe(text)
 	})

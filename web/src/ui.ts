@@ -262,7 +262,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	function lightningStageHtml(s: Snapshot) {
 		const l = s.lightning!
 		if (l.done) {
-			const rows = s.teams.map((team) => `<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · ¡bonus!' : ''}</span></li>`).join('')
+			const rows = s.teams.map((team) => `<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · +1 más aciertos' : ''}${l.done!.fastest === team.id ? ' · +1 más rápidos' : ''}</span></li>`).join('')
 			return `<div class="blitz"><p class="clue-kind">Ronda relámpago</p><p class="blitz-q">Fin de la ronda</p><ul class="blitz-score">${rows}</ul></div>`
 		}
 		const q = l.question

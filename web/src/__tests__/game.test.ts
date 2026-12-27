@@ -1831,8 +1831,8 @@ describe('the lightning round («ronda relámpago»)', () => {
 			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0] }) // everyone answered: shown at once
 			await time.advance(LIGHTNING_SHOW_MS)
 		}
-		expect(s.lightning!.done).toEqual({ right: [5, 0], bonus: 0 })
-		expect(s.teams.map((t) => t.score)).toEqual([5 * POINTS.lightning + POINTS.lightningBonus, 0])
+		expect(s.lightning!.done).toEqual({ right: [5, 0], bonus: 0, fastest: 0 })
+		expect(s.teams.map((t) => t.score)).toEqual([5 * POINTS.lightning + POINTS.lightningBonus + POINTS.lightningFastest, 0])
 		await time.advance(LIGHTNING_END_MS)
 		expect([s.phase, s.turn, s.owner]).toEqual(['pass', 2, 0])
 		expect(s.lightning).toBeUndefined()
@@ -1868,7 +1868,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 		expect(s.timer).toBeUndefined()
 	})
 
-	it('the round bonus goes to the team with most right answers, and a tie to the faster one', async () => {
+	it('a tie on right answers gives nobody that bonus, and the fastest round gets its own', async () => {
 		const { game, s, time, finishTurn, answerOf } = await lightningGame()
 		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
 		for (let i = 0; i < 5; i++) {
@@ -1879,8 +1879,20 @@ describe('the lightning round («ronda relámpago»)', () => {
 			await game.command(0, { a: 'pick', i: answerOf() })
 			await time.advance(LIGHTNING_SHOW_MS)
 		}
-		expect(s.lightning!.done).toEqual({ right: [5, 5], bonus: 1 })
-		expect(s.teams.map((t) => t.score)).toEqual([5, 5 + POINTS.lightningBonus])
+		expect(s.lightning!.done).toEqual({ right: [5, 5], bonus: null, fastest: 1 })
+		expect(s.teams.map((t) => t.score)).toEqual([5, 5 + POINTS.lightningFastest])
+	})
+
+	it('an unanswered question counts as the whole time for speed', async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn(); await game.command(1, { a: 'ready' }); await finishTurn()
+		for (let i = 0; i < 5; i++) {
+			await time.advance(1000)
+			await game.command(0, { a: 'pick', i: answerOf() }) // team 1 never answers
+			await time.advance(LIGHTNING_ASK_MS)
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.done).toMatchObject({ bonus: 0, fastest: 0 })
 	})
 
 	it('nobody right means no bonus', async () => {
@@ -1891,7 +1903,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 			await game.command(1, { a: 'pick', i: (answerOf() + 2) % 4 })
 			await time.advance(LIGHTNING_SHOW_MS)
 		}
-		expect(s.lightning!.done).toEqual({ right: [0, 0], bonus: null })
+		expect(s.lightning!.done).toEqual({ right: [0, 0], bonus: null, fastest: null })
 		expect(s.teams.map((t) => t.score)).toEqual([0, 0])
 	})
 
