@@ -99,6 +99,10 @@ No hay cuentas ni base de datos. El servidor se protege con dos cosas:
 
 Tras un despliegue, la portada tiene el botón «Recargar la última versión»: vacía lo que el navegador tenga guardado y vuelve a pedir la página y sus archivos. El botón sale en todos los stages menos en `prod`. Al lado sale la fecha de la versión cargada, para comparar dos dispositivos de un vistazo.
 
+## Navegadores de tele
+
+La pantalla tiene que funcionar en el navegador de una tele, que suele llevar un Chrome antiguo: en las LG, webOS 5 a 23 va con Chrome 79 a 94. El mínimo es Chrome 87, el destino por defecto de Vite. Por eso el código no usa `structuredClone` (Chrome 98) ni `Array.prototype.at` (Chrome 92): copia el estado con `clone()` (`web/src/clone.ts`), y `web/src/legacy.ts` añade `at` cuando falta porque mqtt.js lo usa al suscribirse. Los `color-mix()` de los estilos necesitan Chrome 111: en una tele más antigua faltan algunos brillos y tintes, pero el juego funciona.
+
 ## Pendiente
 
 El orden de trabajo y los motivos están en [`docs/next-steps.md`](docs/next-steps.md). Lo que falta, en corto:

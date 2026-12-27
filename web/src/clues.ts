@@ -98,7 +98,7 @@ function directedBy(detail: any): string | undefined {
 	const directors = (detail.credits?.crew ?? []).filter((person: any) => person.job === 'Director' && person.name).map((person: any) => person.name)
 	const unique = [...new Set<string>(directors)]
 	if (!unique.length) return undefined
-	return `Dirigida por ${unique.length > 1 ? `${unique.slice(0, -1).join(', ')} y ${unique.at(-1)}` : unique[0]}`
+	return `Dirigida por ${unique.length > 1 ? `${unique.slice(0, -1).join(', ')} y ${unique[unique.length - 1]}` : unique[0]}`
 }
 
 /**
