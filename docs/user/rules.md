@@ -18,6 +18,7 @@
 - Durante la partida, la pantalla tiene «Terminar partida» junto a «Silenciar» y «Pantalla completa»: pide confirmación y vuelve a la sala de espera con los mismos equipos y mandos. Se pierden los puntos de esa partida.
 - Al acabar la partida, cualquier mando puede pulsar «Jugar otra» (mismos equipos y ajustes) o «Cambiar equipos o ajustes», igual que desde la pantalla.
 - Si la tele enseña una versión antigua: tras un despliegue, la portada tiene el botón «Recargar la última versión»: vacía lo que el navegador tenga guardado y vuelve a pedir la página y sus archivos. El botón sale en todos los stages menos en `prod`. Al lado sale la fecha de la versión cargada, para comparar dos dispositivos de un vistazo.
+- Abajo, en todas las pantallas, sale la versión del juego: la etiqueta en `prod` (por ejemplo «v1.0.0 · 27 dic, 14:52») y el commit en `dev`. Si la tele y un móvil enseñan versiones distintas, uno de los dos tiene una copia antigua.
 
 ### Adivinar la película
 

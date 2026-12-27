@@ -67,11 +67,25 @@ export function offersReload(stage: string | undefined): boolean {
 	return stage !== 'prod'
 }
 
-/** «Versión del 26 dic, 17:05», so two devices can be compared at a glance; empty without a build time */
-export function buildLabel(stamp: string | undefined, timeZone?: string): string {
+/** «26 dic, 17:05», or empty without a valid build time */
+function builtAt(stamp: string | undefined, timeZone?: string): string {
 	const built = new Date(stamp ?? '')
 	if (!stamp || Number.isNaN(built.getTime())) return ''
 	const parts = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone }).formatToParts(built)
 	const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-	return `Versión del ${part('day')} ${part('month').replace('.', '')}, ${part('hour')}:${part('minute')}`
+	return `${part('day')} ${part('month').replace('.', '')}, ${part('hour')}:${part('minute')}`
+}
+
+/** «Versión del 26 dic, 17:05», so two devices can be compared at a glance; empty without a build time */
+export function buildLabel(stamp: string | undefined, timeZone?: string): string {
+	const when = builtAt(stamp, timeZone)
+	return when && `Versión del ${when}`
+}
+
+/**
+ * «v1.0.0 · 27 dic, 14:52» for the footer of every screen: the release tag on prod, the short commit
+ * elsewhere. Whichever half is missing is left out.
+ */
+export function versionLabel(version: string | undefined, stamp: string | undefined, timeZone?: string): string {
+	return [version, builtAt(stamp, timeZone)].filter(Boolean).join(' · ')
 }
