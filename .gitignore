@@ -8,9 +8,9 @@ coverage
 .secrets
 .secrets*
 .secrets.*
-!.secrets.template
 .env*
 !.env.example
 
-# Claude Code: personal local settings
+# Claude Code: personal local settings, and the worktrees its agents create
 .claude/settings.local.json
+.claude/worktrees/
