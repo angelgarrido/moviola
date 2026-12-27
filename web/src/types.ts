@@ -94,7 +94,8 @@ export interface Snapshot {
 		/** Voice mode: the acting team said «¡Lo sé!» and is saying the title aloud; a rival uncovers it */
 		claimed?: boolean
 		/** Voice mode: the title, once a rival has uncovered it so the room can judge the answer */
-		answer?: { title: string; saga?: string }
+		/** `original`: the title in the film's own language, only when it is a different one */
+		answer?: { title: string; original?: string; saga?: string }
 	}
 	/**
 	 * A rebound up for grabs: any team but `from` may ask for it, and the first one gets it. `title`
@@ -115,7 +116,7 @@ export interface Snapshot {
 	timer?: { total: number; elapsed: number; running: boolean }
 	/** How far the hidden poster has revealed itself; it stays after its clock, e.g. during a rebound */
 	unveil?: { total: number; elapsed: number; running: boolean }
-	reveal?: { title: string; year: number; poster?: string; saga?: string; log: LogLine[]; last: boolean }
+	reveal?: { title: string; original?: string; year: number; poster?: string; saga?: string; log: LogLine[]; last: boolean }
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
 }

@@ -886,6 +886,54 @@ describe('time to answer', () => {
 	})
 })
 
+describe('the original title next to the title', () => {
+	/** Demo films where the Spanish title and the original one are the same, as with a Spanish film */
+	const sameTitles: typeof demoTmdb = async (path, params) => {
+		const data = await demoTmdb(path, params)
+		if (path === '/discover/movie') return { ...data, results: data.results.map((m: any) => ({ ...m, original_title: ` ${m.title.toUpperCase()} ` })) }
+		return data
+	}
+
+	it('the reveal carries the original title when it is a different one', async () => {
+		const { game, s } = await newGame({ steal: false, lineRebound: false })
+		const { title, original } = secret(game) as unknown as { title: string; original: string }
+		expect(original).not.toBe(title)
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.phase).toBe('reveal')
+		expect(s.reveal?.original).toBe(original)
+	})
+
+	it('the uncovered answer carries it too, in voice mode', async () => {
+		const { game, s } = await newGame({ aloud: true })
+		const { original } = secret(game) as unknown as { original: string }
+		await game.command(0, { a: 'know' })
+		await game.command(1, { a: 'uncover' })
+		expect(s.guess?.answer?.original).toBe(original)
+	})
+
+	it('never shows it before the title itself is out', async () => {
+		const { game, s, snapshots } = await newGame({ aloud: true })
+		const { original } = secret(game) as unknown as { original: string }
+		await game.command(0, { a: 'open' })
+		await game.command(0, { a: 'know' })
+		for (const snapshot of snapshots) expect(JSON.stringify(snapshot)).not.toContain(original)
+		expect(JSON.stringify(s)).not.toContain(original)
+	})
+
+	it('is left out when it is the same title, whatever the capitals or the spaces around it', async () => {
+		const { game, s } = await newGame({ aloud: true, steal: false, lineRebound: false }, 2, { tmdb: sameTitles })
+		await game.command(0, { a: 'know' })
+		await game.command(1, { a: 'uncover' })
+		expect(s.guess?.answer).toBeDefined()
+		expect(s.guess?.answer?.original).toBeUndefined()
+		await game.command(1, { a: 'judge', v: 'right' })
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.phase).toBe('reveal')
+		expect(s.reveal?.original).toBeUndefined()
+	})
+})
+
 describe('the title once the guessing ends', () => {
 	it.each([
 		['nobody knew it', async (game: Game) => { await game.command(0, { a: 'giveup' }); await game.command(1, { a: 'giveup' }) }],

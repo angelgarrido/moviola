@@ -420,6 +420,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return rivals.find((team) => mine(team))
 	}
 
+	/** The title in the film's own language, small, under the title: half the room may know it by that one */
+	const akaHtml = (original: string | undefined) => (original ? `<p class="aka">Título original: ${esc(original)}</p>` : '')
+
 	/** Voice mode after «¡Lo sé!»: the same on every device, with the buttons only where a rival can use them */
 	function claimedHtml(s: Snapshot) {
 		const g = s.guess!
@@ -432,7 +435,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		// Whoever answered, naming another film of the saga is worth the saga point
 		const sagaButton = g.answer.saga && judge ? actButton(judge.id, 'judge', 'Solo la saga', 'ghost', 'data-v="saga"') : ''
-		return `<p class="answer">${esc(g.answer.title)}</p>${g.answer.saga ? `<p class="muted">Saga: ${esc(g.answer.saga)}</p>` : ''}
+		return `<p class="answer">${esc(g.answer.title)}</p>${akaHtml(g.answer.original)}${g.answer.saga ? `<p class="muted">Saga: ${esc(g.answer.saga)}</p>` : ''}
 			${judge
 				? `<p>¿Lo ha dicho bien ${who}?</p><div class="row">${actButton(judge.id, 'judge', 'Acertó', 'primary', 'data-v="right"')}${sagaButton}${actButton(judge.id, 'judge', 'Falló', 'ghost', 'data-v="wrong"')}</div>`
 				: `<p class="muted">Un rival decide si ${who} lo ha dicho bien.</p>`}`
@@ -496,7 +499,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const owner = s.teams[s.owner]
 		const canNext = ctx.role === 'host' || mine(owner)
 		return `<div class="reveal">${r.poster ? `<img alt="" src="${imageUrl(r.poster, 'w185')}">` : ''}
-			<div><h2>${esc(r.title)}</h2><p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
+			<div><h2>${esc(r.title)}</h2>${akaHtml(r.original)}<p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
 			${r.log.map((line) => `<p class="${line.tone}">${esc(line.text)}</p>`).join('')}</div></div>
 			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', 'primary wide') : ''}`
 	}
@@ -836,7 +839,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			target.innerHTML = (data.results ?? [])
 				.filter((m: any) => m.title && !seen.has(m.title.toLowerCase()) && seen.add(m.title.toLowerCase()))
 				.slice(0, 5)
-				.map((m: any) => `<li><button data-act="guess" data-team="${esc(input.dataset.team)}" data-id="${m.id}" data-title="${esc(m.title)}">${esc(m.title)}</button></li>`)
+				.map((m: any) => `<li><button data-act="guess" data-team="${esc(input.dataset.team)}" data-id="${m.id}" data-title="${esc(m.title)}">${esc(m.title)}${m.original_title && m.original_title.trim().toLowerCase() !== m.title.trim().toLowerCase() ? `<small class="aka">${esc(m.original_title)}</small>` : ''}</button></li>`)
 				.join('')
 		}, 300)
 	})

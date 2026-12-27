@@ -242,6 +242,9 @@ button.seat.switch small { display: block; color: var(--muted); font-weight: 400
 .msg:empty { display: none; }
 .msg { color: var(--muted); }
 .answer { font-family: var(--display); font-size: 34px; color: var(--amber); letter-spacing: .04em; }
+/* The original title: there for whoever knows the film by it, small enough not to compete with the title */
+.aka { font-size: 12px; color: var(--muted); margin-top: -2px; }
+small.aka { display: block; font-weight: 400; margin-top: 2px; }
 .sugg { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sugg button { width: 100%; text-align: left; font-weight: 500; background: var(--solid); }
 .sugg button:hover { border-color: var(--team); }
