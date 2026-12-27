@@ -10,6 +10,7 @@ import { CLUE_KINDS } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
 import { MOTION, confetti, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
+import { TapGuard } from './guard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { REVEAL_DONE, beat, mosaicCells, revealShare } from './tempo'
@@ -24,8 +25,8 @@ export interface UiContext {
 	/** Solo en la pantalla: acciones de sala de espera y corrección del marcador */
 	host?: Game
 	joinUrl?: string
-	/** Controllers and viewers: go back to the team picker */
-	changeTeam?: () => void
+	/** Controllers and viewers: play for `team` instead, or go back to the team picker when none is given */
+	changeTeam?: (team?: number) => void
 }
 
 const esc = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -239,6 +240,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	const unveilClock = localClock()
 	const answerClock = localClock()
 	let tickTimer = 0
+	let clockBeats = 0
 	/** Only the latest mosaic loop draws: a resync starts a new one and the old one bows out */
 	let pixelsRun = 0
 
@@ -304,14 +306,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		requestAnimationFrame(draw)
 	}
 
-	/** Tension under the clock: a heartbeat that speeds up as time runs out, an alarm at the very end */
+	/** Tension under the clock: a clock's tic-tac that speeds up as time runs out, an alarm at the very end */
 	function scheduleTick(timer: Snapshot['timer'], ring = true) {
 		clearTimeout(tickTimer)
 		if (!timer?.running) return
 		const left = timer.total - answerClock.now()
 		if (left <= 0) return
 		const { gap, alarm } = beat(left, timer.total)
-		if (ring) playSound(alarm ? 'alarm' : 'pulse')
+		// The beat count alternates the clock's «tic» and «tac»
+		if (ring) playSound(alarm ? 'alarm' : 'clock', ++clockBeats)
 		tickTimer = window.setTimeout(() => scheduleTick(snap?.timer), gap)
 	}
 
@@ -371,6 +374,19 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	// ── Controles ───────────────────────────────────────────────────────────────
 
+	const tapGuard = new TapGuard()
+
+	/** A button that does not take taps yet looks it: dim, and coming up to full as its wait runs out */
+	function showGuarded() {
+		const now = performance.now()
+		for (const button of root.querySelectorAll<HTMLElement>('#controls button[data-act]')) {
+			const left = tapGuard.left(button.dataset.act ?? '', button.dataset.team ?? '', now)
+			if (!left) continue
+			button.classList.add('arming')
+			button.style.setProperty('--arming', `${Math.round(left)}ms`)
+		}
+	}
+
 	const actButton = (team: number, act: string, label: string, cls = 'ghost', extra = '') => `<button class="${cls}" data-act="${act}" data-team="${team}" ${extra}>${label}</button>`
 
 	/** A rebound up for grabs: one big button for each team this device plays for, except the one that missed */
@@ -404,6 +420,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return rivals.find((team) => mine(team))
 	}
 
+	/** The title in the film's own language, small, under the title: half the room may know it by that one */
+	const akaHtml = (original: string | undefined) => (original ? `<p class="aka">Título original: ${esc(original)}</p>` : '')
+
 	/** Voice mode after «¡Lo sé!»: the same on every device, with the buttons only where a rival can use them */
 	function claimedHtml(s: Snapshot) {
 		const g = s.guess!
@@ -416,7 +435,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		// Whoever answered, naming another film of the saga is worth the saga point
 		const sagaButton = g.answer.saga && judge ? actButton(judge.id, 'judge', 'Solo la saga', 'ghost', 'data-v="saga"') : ''
-		return `<p class="answer">${esc(g.answer.title)}</p>${g.answer.saga ? `<p class="muted">Saga: ${esc(g.answer.saga)}</p>` : ''}
+		return `<p class="answer">${esc(g.answer.title)}</p>${akaHtml(g.answer.original)}${g.answer.saga ? `<p class="muted">Saga: ${esc(g.answer.saga)}</p>` : ''}
 			${judge
 				? `<p>¿Lo ha dicho bien ${who}?</p><div class="row">${actButton(judge.id, 'judge', 'Acertó', 'primary', 'data-v="right"')}${sagaButton}${actButton(judge.id, 'judge', 'Falló', 'ghost', 'data-v="wrong"')}</div>`
 				: `<p class="muted">Un rival decide si ${who} lo ha dicho bien.</p>`}`
@@ -480,7 +499,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const owner = s.teams[s.owner]
 		const canNext = ctx.role === 'host' || mine(owner)
 		return `<div class="reveal">${r.poster ? `<img alt="" src="${imageUrl(r.poster, 'w185')}">` : ''}
-			<div><h2>${esc(r.title)}</h2><p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
+			<div><h2>${esc(r.title)}</h2>${akaHtml(r.original)}<p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
 			${r.log.map((line) => `<p class="${line.tone}">${esc(line.text)}</p>`).join('')}</div></div>
 			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', 'primary wide') : ''}`
 	}
@@ -503,7 +522,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		// On a phone, the first thing to read is what your team should do now
 		const step = ctx.role === 'pad' && !s.error ? padStep(s, ctx.team) : null
 		if (step) html = `<p class="step ${step.tone}">${esc(step.text)}</p>${html}`
+		tapGuard.shown(html, performance.now())
 		const repainted = setHtml('controls', html)
+		if (repainted) showGuarded()
 		const msg = root.querySelector('#msg')
 		if (msg) msg.textContent = s.guess?.msg ?? ''
 		if (repainted && ctx.role !== 'viewer') root.querySelector<HTMLInputElement>('#guess:not([disabled])')?.focus({ preventScroll: true })
@@ -554,10 +575,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A controller names its own team here; `data-keep` stops a repaint from eating the typing
 			const naming = me ? `<label class="team-name" style="--c:${me.color}">El nombre de vuestro equipo
 				<input class="name" data-keep="1" data-ui="name" data-team="${me.id}" value="${esc(me.name)}" maxlength="28"></label>` : ''
+			// The other teams are buttons: one tap moves this phone there, for whoever picked the wrong one
+			const others = ctx.changeTeam ? s.teams.filter((team) => team.id !== me?.id).map((team) => `<button class="seat switch" data-ui="switchTeam" data-team="${team.id}" style="--c:${team.color}">
+				<span class="token">${chr(team, 'happy')}</span><span class="who"><b>${esc(team.name)}</b><small>Tocad para ${me ? 'cambiaros' : 'jugar'} aquí</small></span></button>`).join('') : ''
 			return `<div class="panel"><h2>Sala ${esc(s.room)}</h2>
 				<p>${me ? `Sois <b style="color:${me.color}">${esc(me.name)}</b>. ` : ''}Esperando a que empiece la partida en la pantalla…</p>
 				${naming}
-				<div class="seats">${teams}</div></div>`
+				${others ? `<p class="muted">${me ? '¿No es vuestro equipo?' : 'Para jugar, elegid equipo:'}</p><div class="seats">${others}</div>` : `<div class="seats">${teams}</div>`}</div>`
 		}
 		// Two steps, so the QR code and the teams come once the game is set up and not all at once
 		if (lobbyStep === 'config') {
@@ -610,6 +634,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const title = sorted.length < 2 ? 'Fin de la partida' : tie ? '¡Empate!' : `Gana ${esc(sorted[0].name)}`
 		return `<div class="panel end">
 			<h2 class="winner" style="color:${tie ? 'inherit' : sorted[0].color}">${title}</h2>
+			${ctx.role === 'pad' && ctx.team != null ? `<div class="end-actions">${actButton(ctx.team, 'again', 'Jugar otra', 'primary wide big')}${actButton(ctx.team, 'setup', 'Cambiar equipos o ajustes', 'ghost wide')}</div>` : ''}
 			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
 			<h2>Líneas de tiempo</h2>
 			${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
@@ -726,6 +751,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const data = button.dataset
 		if (data.act) {
 			const team = Number(data.team)
+			// A button that has just appeared where another one was: the tap was meant for the old one
+			if (tapGuard.blocks(data.act, team, performance.now())) return
 			const cmd = (data.act === 'guess' ? { a: 'guess', id: Number(data.id), title: data.title ?? '' }
 				: data.act === 'slot' || data.act === 'aim' ? { a: data.act, i: Number(data.i) }
 				: data.act === 'judge' ? { a: 'judge', v: data.v }
@@ -738,6 +765,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return renderMarquee(snap)
 		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
+		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
 			lobbyStep = data.step === 'teams' ? 'teams' : 'config'
 			return void setHtml('full', lobbyHtml(snap))
@@ -811,7 +839,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			target.innerHTML = (data.results ?? [])
 				.filter((m: any) => m.title && !seen.has(m.title.toLowerCase()) && seen.add(m.title.toLowerCase()))
 				.slice(0, 5)
-				.map((m: any) => `<li><button data-act="guess" data-team="${esc(input.dataset.team)}" data-id="${m.id}" data-title="${esc(m.title)}">${esc(m.title)}</button></li>`)
+				.map((m: any) => `<li><button data-act="guess" data-team="${esc(input.dataset.team)}" data-id="${m.id}" data-title="${esc(m.title)}">${esc(m.title)}${m.original_title && m.original_title.trim().toLowerCase() !== m.title.trim().toLowerCase() ? `<small class="aka">${esc(m.original_title)}</small>` : ''}</button></li>`)
 				.join('')
 		}, 300)
 	})

@@ -50,6 +50,12 @@ interface Movie extends Card {
 	saga?: { id: number; name: string } | null
 }
 
+/** The film's title in its own language, when TMDB gives one and it is not the title already shown */
+function originalTitle(movie: Movie): string | undefined {
+	const original = movie.original?.trim()
+	return original && norm(original) !== norm(movie.title) ? original : undefined
+}
+
 /** Lo que la pantalla sabe del turno y nadie más debe ver hasta el final */
 interface Turn {
 	movie: Movie
@@ -334,6 +340,11 @@ export class Game {
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)
 			return
 		}
+		if (cmd.a === 'again' || cmd.a === 'setup') {
+			// With the game over nobody has the turn, so any team's controller may do what the screen's buttons do
+			if (s.phase !== 'end') return
+			return cmd.a === 'again' ? this.start() : this.backToLobby()
+		}
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
 		if (s.phase === 'pass' && cmd.a === 'ready' && teamId === s.actor) return this.startTurn()
@@ -443,18 +454,23 @@ export class Game {
 		const actor = s.teams[s.actor]
 		const revealed = !!s.guess!.answer
 		const answered = !!guess || judgedWrong
+		// A rebound team or a thief that types another film of the saga: the saga point and no penalty,
+		// the same as «Solo la saga» gives them in voice mode
+		if (guess && s.kind !== 'turn' && (await this.isSameSaga(guess.id))) {
+			if (this.current !== turn) return
+			this.award(actor, POINTS.saga)
+			this.log(`«${guess.title}» es de la misma saga: ${actor.name} se lleva +${POINTS.saga}.`, 'good')
+			if (s.kind === 'rebound') return this.toPlace(s.owner, 'turn')
+			return this.backToOwner(`${actor.name} acierta la saga. Sigue ${s.teams[s.owner].name}.`)
+		}
+		if (this.current !== turn) return
 		if (answered || s.kind === 'steal') this.fx('wrong', actor.id)
 
 		if (s.kind === 'steal') {
 			this.award(actor, POINTS.stealPenalty)
 			this.log(`Robo fallido de ${actor.name}: ${POINTS.stealPenalty}.`, 'bad')
 			if (revealed) return this.toPlace(s.owner, 'turn') // con el título a la vista ya nadie puede adivinar
-			this.setActor(s.owner, 'turn')
-			this.setGuess(`Robo fallido de ${actor.name}. Sigue ${s.teams[s.owner].name}.`, TRIES_PER_TURN - turn.tries)
-			this.endGuestClock(turn)
-			// The team in turn carries on against its clock, once the curtain is open
-			if (turn.clock?.ready && !turn.clock.held) this.startClock(turn, turn.clock)
-			return this.emit()
+			return this.backToOwner(`Robo fallido de ${actor.name}. Sigue ${s.teams[s.owner].name}.`)
 		}
 		if (s.kind === 'rebound') {
 			if (answered) this.award(actor, POINTS.wrong)
@@ -491,6 +507,18 @@ export class Game {
 		if (!s.opts.rebound || s.teams.length < 2 || revealed) return this.toPlace(s.owner, 'turn')
 		if (this.severalRivals()) return this.offerRebound('rebound', s.owner)
 		this.giveFilmRebound(this.nextTeam(s.owner))
+	}
+
+	/** After a steal that did not take the film, with the title still hidden: the team in turn carries on */
+	private backToOwner(msg: string) {
+		const s = this.snap
+		const turn = this.current!
+		this.setActor(s.owner, 'turn')
+		this.setGuess(msg, TRIES_PER_TURN - turn.tries)
+		this.endGuestClock(turn)
+		// The team in turn carries on against its clock, once the curtain is open
+		if (turn.clock?.ready && !turn.clock.held) this.startClock(turn, turn.clock)
+		this.emit()
 	}
 
 	// ── Rebounds ────────────────────────────────────────────────────────────────
@@ -667,7 +695,7 @@ export class Game {
 	private uncover() {
 		const s = this.snap
 		const { movie } = this.current!
-		s.guess!.answer = { title: movie.title, saga: movie.saga?.name }
+		s.guess!.answer = { title: movie.title, original: originalTitle(movie), saga: movie.saga?.name }
 		this.fx('uncover', s.actor, movie.title) // the title is public from here on
 		this.emit()
 	}
@@ -924,7 +952,7 @@ export class Game {
 		s.kind = 'turn'
 		s.clue = undefined
 		s.frame = { path: main, zoomed: false, pos, n: ++this.frameId }
-		s.reveal = { title: movie.title, year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length }
+		s.reveal = { title: movie.title, original: originalTitle(movie), year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length }
 		this.emit()
 	}
 

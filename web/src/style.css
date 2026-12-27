@@ -127,6 +127,11 @@ button.pick[aria-pressed="true"]::before { content: "✓ "; }
 .seat { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 14px; padding: 8px 10px; background: rgba(13, 21, 36, .7); transition: background .3s, box-shadow .3s, transform .3s; }
 .seat.on { background: color-mix(in srgb, var(--c) 20%, var(--solid)); box-shadow: 0 0 0 2px var(--c), 0 0 34px -8px var(--c); transform: scale(1.02); }
 .token { flex: none; width: 58px; height: 62px; padding: 0; border: 0; background: none; box-shadow: none; animation: bob 3.2s ease-in-out infinite; }
+/* On a phone in the lobby the other teams are buttons to switch to */
+button.seat.switch { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+button.seat.switch small { display: block; color: var(--muted); font-weight: 400; }
+/* The end of the game on a phone: play again within reach of the thumb */
+.end-actions { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
 .seat:nth-child(2n) .token { animation-delay: -1.1s; } .seat:nth-child(3n) .token { animation-delay: -2s; }
 .seat.jump .token { animation: jump .9s cubic-bezier(.2, 1.4, .4, 1); }
 
@@ -237,6 +242,9 @@ button.pick[aria-pressed="true"]::before { content: "✓ "; }
 .msg:empty { display: none; }
 .msg { color: var(--muted); }
 .answer { font-family: var(--display); font-size: 34px; color: var(--amber); letter-spacing: .04em; }
+/* The original title: there for whoever knows the film by it, small enough not to compete with the title */
+.aka { font-size: 12px; color: var(--muted); margin-top: -2px; }
+small.aka { display: block; font-weight: 400; margin-top: 2px; }
 .sugg { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sugg button { width: 100%; text-align: left; font-weight: 500; background: var(--solid); }
 .sugg button:hover { border-color: var(--team); }
@@ -473,3 +481,7 @@ button.stop { font-size: 26px; padding: 20px; animation: stopPulse .9s ease-in-o
 
 /* Home: which version is loaded and the button to fetch the latest */
 .version { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; font-size: 13px; }
+
+/* A button that has just appeared and does not take taps yet (see guard.ts) */
+button.arming { animation: arming var(--arming, 1500ms) linear both; cursor: wait; }
+@keyframes arming { from { opacity: .35; filter: saturate(.3); } 85% { opacity: .6; filter: saturate(.6); } to { opacity: 1; filter: none; } }

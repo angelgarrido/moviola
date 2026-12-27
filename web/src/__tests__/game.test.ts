@@ -142,6 +142,59 @@ describe('rebote de película', () => {
 	})
 })
 
+describe('the saga point when the title is typed by a rebound team or a thief', () => {
+	/** A typed game advanced to a turn whose film is in the test saga (ids divisible by 4) */
+	const sagaTurn = async (options: Partial<Options>) => {
+		const played = await newGame({ lineRebound: false, rounds: 12, ...options })
+		const { game, s } = played
+		while (secret(game).id % 4 !== 0) {
+			await game.command(s.actor, { a: 'giveup' })
+			if (s.kind === 'rebound') await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'slot', i: slotFor(game, s.actor, false) })
+			await game.command(0, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		const scores = s.teams.map((team) => team.score)
+		const sibling = { a: 'guess' as const, id: secret(game).id === 4 ? 8 : 4, title: 'Otra de la saga' }
+		return { ...played, scores, sibling, owner: s.owner, rival: (s.owner + 1) % 2 }
+	}
+
+	it('a rebound team that types another film of the saga gets the saga point, not the penalty', async () => {
+		const { game, s, scores, sibling, owner, rival } = await sagaTurn({ steal: false })
+		await game.command(owner, { a: 'giveup' })
+		expect([s.actor, s.kind]).toEqual([rival, 'rebound'])
+		await game.command(rival, sibling)
+		expect(s.teams[rival].score).toBe(scores[rival] + POINTS.saga)
+		expect(s.teams[owner].score).toBe(scores[owner])
+		// Its one attempt is spent: the team in turn places, as after any rebound
+		expect([s.phase, s.actor, s.kind]).toEqual(['place', owner, 'turn'])
+	})
+
+	it('a thief that types another film of the saga gets the saga point, not the −3, and the turn goes back', async () => {
+		const { game, s, scores, sibling, owner, rival } = await sagaTurn({ rebound: false })
+		const steals = s.teams[rival].steals
+		await game.command(rival, { a: 'steal' })
+		await game.command(rival, sibling)
+		expect(s.teams[rival].score).toBe(scores[rival] + POINTS.saga)
+		expect(s.teams[rival].steals).toBe(steals - 1)
+		expect(s.teams[owner].score).toBe(scores[owner])
+		// The title is still hidden, so the team in turn carries on guessing
+		expect([s.phase, s.actor, s.kind]).toEqual(['guess', owner, 'turn'])
+		expect(JSON.stringify(s)).not.toContain(`"${secret(game).title}"`)
+	})
+
+	it.each([
+		['a rebound team', { steal: false }, POINTS.wrong],
+		['a thief', { rebound: false }, POINTS.stealPenalty],
+	] as const)('a film from another saga is still a plain miss for %s', async (_, options, penalty) => {
+		const { game, s, scores, owner, rival } = await sagaTurn(options)
+		if (penalty === POINTS.wrong) await game.command(owner, { a: 'giveup' })
+		else await game.command(rival, { a: 'steal' })
+		await game.command(rival, { a: 'guess', id: secret(game).id + 1, title: 'Otra cualquiera' })
+		expect(s.teams[rival].score).toBe(scores[rival] + penalty)
+	})
+})
+
 describe('rebote de línea', () => {
 	it('si el dueño coloca mal, el siguiente puede quedársela', async () => {
 		const { game, s } = await newGame({ steal: false })
@@ -411,6 +464,70 @@ describe('pista y fin de partida', () => {
 				await game.command(1, { a: 'ready' })
 			}
 		}
+		expect(s.phase).toBe('end')
+	})
+})
+
+describe('ending the game from a controller', () => {
+	/** A one-round game played to its end */
+	const finishedGame = async () => {
+		const played = await newGame({ steal: false, rebound: false, lineRebound: false, rounds: 1 })
+		const { game, s } = played
+		for (const team of [0, 1]) {
+			await game.command(team, { a: 'giveup' })
+			await game.command(team, { a: 'slot', i: 0 })
+			await game.command(team, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		expect(s.phase).toBe('end')
+		return played
+	}
+
+	it.each([0, 1])('team %i\'s controller starts another game with the same teams and settings', async (team) => {
+		const { game, s } = await finishedGame()
+		const names = s.teams.map((t) => t.name)
+		s.teams[0].score = 7
+		await game.command(team, { a: 'again' })
+		expect(s.phase).toBe('guess')
+		expect(s.turn).toBe(0)
+		expect(s.teams.map((t) => t.name)).toEqual(names)
+		expect(s.teams.map((t) => [t.score, t.timeline.length])).toEqual([[0, 1], [0, 1]])
+		expect(s.opts.rounds).toBe(1)
+	})
+
+	it('a controller sends everyone back to the lobby to change teams or settings', async () => {
+		const { game, s } = await finishedGame()
+		await game.command(1, { a: 'setup' })
+		expect(s.phase).toBe('lobby')
+		expect(s.reveal).toBeUndefined()
+		expect(s.teams).toHaveLength(2)
+	})
+
+	it.each(['again', 'setup'] as const)('«%s» does nothing while a game is being played', async (order) => {
+		const { game, s } = await newGame()
+		const before = [s.phase, s.turn, s.actor]
+		await game.command(0, { a: order })
+		await game.command(1, { a: order })
+		expect([s.phase, s.turn, s.actor]).toEqual(before)
+	})
+
+	it.each(['again', 'setup'] as const)('«%s» does nothing in the lobby', async (order) => {
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		await game.command(0, { a: order })
+		expect(game.snap.phase).toBe('lobby')
+	})
+
+	it('only game buttons work at the end: any other order is ignored', async () => {
+		const { game, s } = await finishedGame()
+		await game.command(0, { a: 'next' })
+		await game.command(0, { a: 'steal' })
+		await game.command(0, { a: 'rename', name: 'Otro' })
+		expect(s.phase).toBe('end')
+	})
+
+	it('a team that does not exist cannot restart the game', async () => {
+		const { game, s } = await finishedGame()
+		await game.command(7, { a: 'again' })
 		expect(s.phase).toBe('end')
 	})
 })
@@ -819,6 +936,54 @@ describe('time to answer', () => {
 		await clock.advance(15000)
 		expect([s.kind, s.timer?.total, s.timer?.running]).toEqual(['rebound', 15000, true])
 		expect([s.unveil?.elapsed, s.unveil?.running]).toEqual([15000, false])
+	})
+})
+
+describe('the original title next to the title', () => {
+	/** Demo films where the Spanish title and the original one are the same, as with a Spanish film */
+	const sameTitles: typeof demoTmdb = async (path, params) => {
+		const data = await demoTmdb(path, params)
+		if (path === '/discover/movie') return { ...data, results: data.results.map((m: any) => ({ ...m, original_title: ` ${m.title.toUpperCase()} ` })) }
+		return data
+	}
+
+	it('the reveal carries the original title when it is a different one', async () => {
+		const { game, s } = await newGame({ steal: false, lineRebound: false })
+		const { title, original } = secret(game) as unknown as { title: string; original: string }
+		expect(original).not.toBe(title)
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.phase).toBe('reveal')
+		expect(s.reveal?.original).toBe(original)
+	})
+
+	it('the uncovered answer carries it too, in voice mode', async () => {
+		const { game, s } = await newGame({ aloud: true })
+		const { original } = secret(game) as unknown as { original: string }
+		await game.command(0, { a: 'know' })
+		await game.command(1, { a: 'uncover' })
+		expect(s.guess?.answer?.original).toBe(original)
+	})
+
+	it('never shows it before the title itself is out', async () => {
+		const { game, s, snapshots } = await newGame({ aloud: true })
+		const { original } = secret(game) as unknown as { original: string }
+		await game.command(0, { a: 'open' })
+		await game.command(0, { a: 'know' })
+		for (const snapshot of snapshots) expect(JSON.stringify(snapshot)).not.toContain(original)
+		expect(JSON.stringify(s)).not.toContain(original)
+	})
+
+	it('is left out when it is the same title, whatever the capitals or the spaces around it', async () => {
+		const { game, s } = await newGame({ aloud: true, steal: false, lineRebound: false }, 2, { tmdb: sameTitles })
+		await game.command(0, { a: 'know' })
+		await game.command(1, { a: 'uncover' })
+		expect(s.guess?.answer).toBeDefined()
+		expect(s.guess?.answer?.original).toBeUndefined()
+		await game.command(1, { a: 'judge', v: 'right' })
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.phase).toBe('reveal')
+		expect(s.reveal?.original).toBeUndefined()
 	})
 })
 
