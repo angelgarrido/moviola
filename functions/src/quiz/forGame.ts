@@ -1,7 +1,7 @@
 // What the screen gets of a stored question for the lightning round: only questions that work as
-// options on the phones (never a free-text answer), and only questions about a film, because the screen
-// names the film above each question. The screen builds the options; the answer travels with them but
-// only ever to the screen.
+// options on the phones (never a free-text answer), and only questions about a film. The screen names
+// that film above the question, except when the film is the answer (a quote, the plot in emojis). The
+// screen builds the options; the answer travels with them but only ever to the screen.
 
 import { AnswerType, type Question, QuestionKind } from './model.js'
 import { voteFactor } from './ranking.js'
@@ -16,6 +16,8 @@ export type GameAnswer =
 	| { kind: 'figure'; value: number }
 	/** Two truths and a lie, asked as «¿Cuál es la mentira?» with the three statements as options */
 	| { kind: 'lie'; lie: string; truths: string[] }
+	/** The film itself is the answer: the screen puts its title among other films' (or these stored ones) */
+	| { kind: 'film'; wrong: string[] }
 
 export interface GameQuestion {
 	id: string
@@ -25,6 +27,10 @@ export interface GameQuestion {
 	/** How likely it is to be picked: the votes so far (there is no stored interest score yet) */
 	weight: number
 	answer: GameAnswer
+	/** A quote's line as players hear it and, when known, in the film's own language; never who says it */
+	quote?: { line: string; original?: string }
+	/** The plot in emojis */
+	emojis?: string
 }
 
 /** Years cinema can have; a number outside them is never a year */
@@ -40,7 +46,9 @@ function isYear(value: number, text: string, answerType?: AnswerType): boolean {
 	return answerType === AnswerType.Year || ASKS_FOR_DATE.test(plain(text))
 }
 
-function playable(q: Question, answerType?: AnswerType): { text: string; answer: GameAnswer } | null {
+type Playable = Pick<GameQuestion, 'text' | 'answer' | 'quote' | 'emojis'>
+
+function playable(q: Question, answerType?: AnswerType): Playable | null {
 	const body = q.body
 	switch (body.kind) {
 		case QuestionKind.Choice:
@@ -57,6 +65,15 @@ function playable(q: Question, answerType?: AnswerType): { text: string; answer:
 			if (!Number.isFinite(body.answer) || body.answer < 0) return null
 			if (isYear(body.answer, body.text, answerType)) return { text: body.text, answer: { kind: 'year', year: body.answer } }
 			return { text: body.text, answer: { kind: 'figure', value: body.answer } }
+		case QuestionKind.Quote:
+			// The speaker stays out: a character's name often gives the film away
+			return {
+				text: '¿De qué película es esta frase?',
+				quote: { line: body.quote, ...(body.original ? { original: body.original } : {}) },
+				answer: { kind: 'film', wrong: body.options },
+			}
+		case QuestionKind.Emoji:
+			return { text: '¿Qué película cuentan estos emojis?', emojis: body.emojis, answer: { kind: 'film', wrong: body.options } }
 		default:
 			return null
 	}

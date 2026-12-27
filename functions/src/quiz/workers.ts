@@ -8,6 +8,7 @@ import type { SQSBatchResponse, SQSEvent } from 'aws-lambda'
 import { Resource } from 'sst'
 import { type CollectJob, collectEntity, type WriteJob } from './collect.js'
 import { dynamoStore } from './dynamoStore.js'
+import { emojiEntity } from './emoji.js'
 import { anthropicProvider } from './llm/anthropic.js'
 import { promptLoader } from './prompts.js'
 import type { RouterDeps } from './router.js'
@@ -87,10 +88,14 @@ export const collect = (event: SQSEvent) =>
 
 export const write = (event: SQSEvent) =>
 	eachRecord(event, async (job) => {
-		const summary = await writeEntity(job as WriteJob, { store, router: routerDeps(), now: () => new Date(), newId: randomUUID })
+		const deps = { store, router: routerDeps(), now: () => new Date(), newId: randomUUID }
+		const summary = await writeEntity(job as WriteJob, deps)
 		// Retried, so new facts are never dropped because one call failed
 		if (summary.outcome === 'failed') throw new Error('Writing questions failed; see the llm log lines above')
-		return summary
+		// Once per film, after its story facts are in. Only logged when it fails: retrying the message would
+		// run the write step again for nothing, and the next write for the film tries again.
+		const emoji = await emojiEntity(job as WriteJob, deps)
+		return { ...summary, emoji: emoji.outcome }
 	})
 
 /** Every night: films that waited for the day's cap go back in the queue, as many as today's cap allows */

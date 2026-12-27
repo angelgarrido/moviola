@@ -54,9 +54,18 @@ export const joinRoom = (room: string, invite: string): Promise<Session> =>
 export const fetchInvite = (session: Session): Promise<string> =>
 	DEMO ? Promise.resolve(demoInvite(demoRandom)) : post<{ invite: string }>(`rooms/${encodeURIComponent(session.room)}/invite`, {}, session.token).then((data) => data.invite)
 
-/** Demo mode: two made-up bank questions per film, so the lightning round and the votes can be tried without a server */
+/** Demo mode: made-up bank questions per film, so the lightning round and the votes can be tried without a server */
 const demoBank = (films: number[]): BankQuestion[] =>
 	films.flatMap((film) => [
+		{
+			id: `demo-${film}-q`,
+			film,
+			text: '¿De qué película es esta frase?',
+			weight: 1,
+			quote: { line: 'Nunca subestimes a un hombre con un plan y un paraguas.', original: 'Never underestimate a man with a plan and an umbrella.' },
+			answer: { kind: 'film' as const, wrong: [] },
+		},
+		{ id: `demo-${film}-e`, film, text: '¿Qué película cuentan estos emojis?', weight: 1, emojis: '🕵️🌂🚂💎', answer: { kind: 'film' as const, wrong: [] } },
 		{ id: `demo-${film}-tf`, film, text: 'En el rodaje se usaron más de cien decorados.', weight: 1, answer: { kind: 'true-false' as const, value: film % 2 === 0 } },
 		{ id: `demo-${film}-c`, film, text: '¿Qué animal aparece en la primera escena?', weight: 1, answer: { kind: 'choice' as const, right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
 	])

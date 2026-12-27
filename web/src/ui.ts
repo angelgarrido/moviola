@@ -314,7 +314,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				return `<span class="blitz-team" style="--c:${team.color}">${esc(team.name)} ${mark}</span>`
 			})
 			.join('')
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		// A quote shows the line as dubbed, the original smaller below; emojis show big, as the clue itself
+		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
+		const emojis = q.emojis ? `<p class="blitz-emojis" aria-label="Emojis">${esc(q.emojis)}</p>` : ''
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p>${quote}${emojis}<ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */

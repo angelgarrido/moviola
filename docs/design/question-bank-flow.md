@@ -35,6 +35,7 @@ flowchart TD
         S --> WR["Write · Opus<br/>questions following each plan"]
         WR --> CC["Code checks<br/>format, limits, options,<br/>kinds the plan asked for,<br/>never the film's name when<br/>the film is the answer"]
         CC --> CK["Check · Opus<br/>one verdict per question"]
+        CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film"]
     end
 
     F --> P
@@ -92,6 +93,10 @@ The facts worth 3 or more are ranked by worth and spread across topics; the best
 
 Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, only the kinds the plan asked for, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
 
+Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags) and stored as a guess-the-film question.
+
+The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes` (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
+
 ### 6. In the game (coming)
 
 The screen will ask for the questions about the films in its pool, draw them weighted by their score (interest, topic, freshness, number of sources, votes), and show the source at the reveal. After each question the phones vote «Me gusta», «No me gusta» or «Incorrecta»; two «Incorrecta» or a run of dislikes hide a question, and after five plays the share of right answers replaces the estimated difficulty.
@@ -103,6 +108,8 @@ The screen will ask for the questions about the films in its pool, draw them wei
 | Search | Opus, with web search on the allowed sites | Only the result addresses are kept |
 | Extract | Opus | Reads long pages and rewrites facts in our own words; a Haiku candidate once measured |
 | Quote | Opus | Chooses famous lines; code checks they are verbatim |
+| Dub | Opus | Picks the Spanish line that matches a famous original one; a loose translation needs judgement, and code checks it is verbatim |
+| Emoji | Opus | Creative: a plot in pictures, guessable but not obvious; one short call per film |
 | Plan | **Haiku** | Short classification; a fortieth of Opus's price |
 | Write | Opus | The question's wording and believable wrong options need judgement |
 | Check | Opus | A second, independent opinion |

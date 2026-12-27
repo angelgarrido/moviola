@@ -130,6 +130,43 @@ describe('bank questions in the lightning round', () => {
 		expect(built.question.options.every((option) => option.endsWith(' de dólares'))).toBe(true)
 	})
 
+	describe('when the film is the answer (a quote, the plot in emojis)', () => {
+		const quote = bank(
+			{ kind: 'film', wrong: [] },
+			{ text: '¿De qué película es esta frase?', quote: { line: 'Francamente, querida, me importa un bledo.', original: "Frankly, my dear, I don't give a damn." } },
+		)
+
+		it('never names the film above it; the options are its title and three other films in the game', () => {
+			const built = fromBank(quote, film(1), seeded(2), films)!
+			expect(built.question).toEqual({
+				kind: 'bank',
+				bank: 'q1',
+				text: '¿De qué película es esta frase?',
+				quote: { line: 'Francamente, querida, me importa un bledo.', original: "Frankly, my dear, I don't give a damn." },
+				options: built.question.options,
+			})
+			expect(built.question.options[built.answer]).toBe('Película 1')
+			expect(new Set(built.question.options).size).toBe(4)
+			expect(built.question.options.every((option) => films.some((f) => f.title === option))).toBe(true)
+		})
+
+		it('shows the emojis', () => {
+			const built = fromBank(bank({ kind: 'film', wrong: [] }, { text: '¿Qué película cuentan estos emojis?', emojis: '🦈🏊🚤' }), film(1), seeded(2), films)!
+			expect(built.question).toMatchObject({ emojis: '🦈🏊🚤', text: '¿Qué película cuentan estos emojis?' })
+			expect(built.question).not.toHaveProperty('film')
+		})
+
+		it('with too few other films, takes the wrong options it brought', () => {
+			const built = fromBank(bank({ kind: 'film', wrong: ['Rebeca', 'Laura', 'Casablanca'] }), film(1), seeded(3), [film(1), film(2)])!
+			expect([...built.question.options].sort()).toEqual(['Casablanca', 'Laura', 'Película 1', 'Rebeca'])
+			expect(built.question.options[built.answer]).toBe('Película 1')
+		})
+
+		it('is skipped when there are not three other titles in all', () => {
+			expect(fromBank(quote, film(1), seeded(1), [film(1), film(2)])).toBeNull()
+		})
+	})
+
 	it.each([
 		['too few wrong options', { kind: 'choice', right: 'Sí', wrong: ['No', 'Sí'] }],
 		['an answer kind it does not know', { kind: 'truths' }],

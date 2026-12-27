@@ -2158,6 +2158,38 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(new Set(seen.map((q) => q.text)).size).toBe(5)
 	})
 
+	it('a famous quote from the bank shows the line, not the film, and its options are the films in the game; the summary names it', async () => {
+		const line = { line: 'Francamente, querida, me importa un bledo.', original: "Frankly, my dear, I don't give a damn." }
+		const bank = fakeBank((film) => [{ id: `f${film}`, film, text: '¿De qué película es esta frase?', weight: 1, quote: line, answer: { kind: 'film', wrong: [] } }])
+		const { game, s, time, toRound, answerOf, films } = await bankGame(bank.deps)
+		await toRound()
+		while (!s.lightning!.question.bank) {
+			await game.command(0, { a: 'pick', i: 0 })
+			await game.command(1, { a: 'pick', i: 0 })
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		const q = s.lightning!.question
+		const film = films().find((f) => `f${f.id}` === q.bank)!
+		expect(q).toMatchObject({ text: '¿De qué película es esta frase?', quote: line })
+		expect(q.film).toBeUndefined()
+		expect([...q.options].sort()).toEqual(
+			films()
+				.map((f) => f.title)
+				.sort(),
+		)
+		expect(q.options[answerOf()]).toBe(film.title)
+		expect(JSON.stringify(s.lightning)).not.toMatch(/"answer"|"right"|"weight"/)
+		await game.command(0, { a: 'pick', i: answerOf() })
+		await game.command(1, { a: 'pick', i: (answerOf() + 1) % 4 })
+		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0] })
+		while (!s.lightning!.done) {
+			await game.command(0, { a: 'pick', i: 0 })
+			await game.command(1, { a: 'pick', i: 0 })
+			await time.advance(LIGHTNING_VOTE_MS)
+		}
+		expect(s.lightning!.done!.bank).toContainEqual({ id: q.bank, text: q.text, film: expect.objectContaining({ title: film.title }) })
+	})
+
 	it('a true-or-false from the bank has two options, and a pick beyond them is ignored', async () => {
 		const bank = fakeBank((film) => [{ id: `t${film}`, film, text: `¿Verdad ${film}?`, weight: 1, answer: { kind: 'true-false', value: false } }])
 		const { game, s, time, toRound, answerOf } = await bankGame(bank.deps)

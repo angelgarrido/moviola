@@ -4,7 +4,7 @@
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, pickWeighted, soundtrackClue } from './clues'
-import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, pickBank } from './lightning'
+import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, type LightningQuestion, pickBank } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
@@ -1225,7 +1225,7 @@ export class Game {
 		const out: Built[] = []
 		for (const q of candidates) {
 			const film = this.films.find((f) => f.id === q.film)
-			const built = film && fromBank(q, film, this.deps.random)
+			const built = film && fromBank(q, film, this.deps.random, this.films)
 			if (built) out.push(built)
 			if (out.length >= BANK_PER_ROUND) break
 		}
@@ -1318,7 +1318,17 @@ export class Game {
 		const fastest = Number.isFinite(quickest) ? only(scorers, quickest) : null
 		if (bonus !== null) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
 		if (fastest !== null) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
-		const bank = blitz.questions.flatMap(({ question }) => (question.bank ? [{ id: question.bank, text: question.text, ...(question.film ? { film: question.film } : {}) }] : []))
+		// A question whose answer was the film didn't name it while asked; the summary does, now that it's over
+		const filmOf = (question: LightningQuestion) => {
+			if (question.film) return question.film
+			const id = this.bankPool.find((q) => q.id === question.bank)?.film
+			const film = this.films.find((f) => f.id === id)
+			return film && { title: film.title, ...(film.poster ? { poster: film.poster } : {}) }
+		}
+		const bank = blitz.questions.flatMap(({ question }) => {
+			const film = question.bank ? filmOf(question) : undefined
+			return question.bank ? [{ id: question.bank, text: question.text, ...(film ? { film } : {}) }] : []
+		})
 		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
 		this.emit()
 		void this.deps.sleep(bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS).then(() => {

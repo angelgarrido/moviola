@@ -143,8 +143,19 @@ export interface Snapshot {
 	lightning?: {
 		index: number
 		total: number
-		/** `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed */
-		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[]; bank?: string }
+		/**
+		 * `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed.
+		 * `quote` and `emojis`: what a question whose answer is a film shows instead of naming it.
+		 */
+		question: {
+			kind: string
+			text: string
+			film?: { title: string; poster?: string }
+			quote?: { line: string; original?: string }
+			emojis?: string
+			options: string[]
+			bank?: string
+		}
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
 		/** `bank`: the round's bank questions again, to vote on while the summary is up */

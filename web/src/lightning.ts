@@ -21,8 +21,12 @@ export interface LightningFilm {
 export interface LightningQuestion {
 	kind: LightningKind | 'bank'
 	text: string
-	/** Shown above the question, so it is clear which film it is about; absent when several films are */
+	/** Shown above the question, so it is clear which film it is about; absent when several films are, or when the film is the answer */
 	film?: { title: string; poster?: string }
+	/** A famous line, big: as Spanish audiences heard it, and the original below when known */
+	quote?: { line: string; original?: string }
+	/** The plot in emojis, big */
+	emojis?: string
 	/** Two (a true-or-false) or four options */
 	options: string[]
 	/** The bank question's id, so the phones can vote on it; only on questions from the bank */
@@ -45,6 +49,10 @@ export interface BankQuestion {
 		| { kind: 'year'; year: number }
 		| { kind: 'figure'; value: number }
 		| { kind: 'lie'; lie: string; truths: string[] }
+		/** The film is the answer; `wrong` are stored titles, used only when the game has too few other films */
+		| { kind: 'film'; wrong: string[] }
+	quote?: { line: string; original?: string }
+	emojis?: string
 }
 
 export const LIGHTNING_QUESTIONS = 5
@@ -214,8 +222,18 @@ export function figureOptions(value: number, text: string, random: () => number)
 	return { options, answer: options.indexOf(right) }
 }
 
-/** A bank question as the round plays it, under its film's title and poster; null when it can't be played */
-export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number): Built | null {
+/**
+ * A bank question as the round plays it, under its film's title and poster; null when it can't be played.
+ * When the film is the answer, no title goes above it, and the wrong options are other films in the
+ * game (`films`), which the players have seen, or else the ones the question brought.
+ */
+export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[] = []): Built | null {
+	if (q.answer?.kind === 'film') {
+		const others = [...new Set(films.map((other) => other.title).filter((title) => plain(title) !== plain(film.title)))]
+		const built = choice(film.title, others.length >= 3 ? others : q.answer.wrong, random)
+		const shown = { ...(q.quote ? { quote: q.quote } : {}), ...(q.emojis ? { emojis: q.emojis } : {}) }
+		return built && { question: { kind: 'bank', bank: q.id, text: q.text, ...shown, options: built.options }, answer: built.answer }
+	}
 	const ask = (options: string[], answer: number): Built => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
 	switch (q.answer?.kind) {
 		case 'choice': {
