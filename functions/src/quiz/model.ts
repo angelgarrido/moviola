@@ -74,6 +74,8 @@ export interface Question {
 	/** The model and prompt version that wrote it, so a bad prompt's questions can be found and hidden */
 	model?: string
 	prompt?: string
+	/** The facts it was written from, so a game never asks two questions from the same fact */
+	facts?: string[]
 	createdAt: string
 	shown: number
 	asked: number

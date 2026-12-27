@@ -62,7 +62,7 @@ describe('collecting facts and quotes for a film', () => {
 		expect(fetched).not.toContain('https://bekia.es/cine/jaws')
 		expect(fetched.some((url) => url.includes('imdb'))).toBe(false)
 
-		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v1.md' })])
+		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v2.md' })])
 		expect(store.data.questions).toEqual([expect.objectContaining({
 			about: 'film:578', topic: Topic.Quote, lang: 'es', status: 'active',
 			body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', answer: 'Tiburón', options: [] },
@@ -139,10 +139,50 @@ describe('collecting facts and quotes for a film', () => {
 		expect(await collectEntity({ entity, trigger: 'game' }, deps)).toEqual({ outcome: 'unknown' })
 	})
 
-	it('reads at most ten pages per run', async () => {
+	it('reads at most eight fact pages per run, keeping the other two for quotes', async () => {
 		const urls = Array.from({ length: 15 }, (_, i) => `https://www.hola.com/cine/p${i}`)
 		for (const url of urls) PAGES[url] = { status: 200, body: `<p>${'Dato. '.repeat(60)}</p>` }
 		const { deps } = setup({ search: urls })
-		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ pages: 10 })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ pages: 8 })
+	})
+})
+
+describe('how a run spends its pages and its budget', () => {
+	const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `https://www.hola.com/cine/${prefix}${i}`)
+
+	it('keeps two pages for quotes, however many fact pages the searches find', async () => {
+		const factUrls = many('q', 12)
+		for (const url of factUrls) PAGES[url] = { status: 200, body: `<p>${'Dato. '.repeat(60)}</p>` }
+		const { deps, fetched } = setup()
+		const provider = deps.router.providers.anthropic!
+		provider.search = async (request) => (/frases|quotes/.test(request.query) ? ['https://es.wikiquote.org/wiki/Tibur%C3%B3n'] : factUrls).map((url) => ({ url, title: '' }))
+		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		expect(fetched).toContain('https://es.wikiquote.org/wiki/Tibur%C3%B3n')
+		expect(summary).toMatchObject({ pages: 9, quotes: 1 }) // 8 fact pages and the one quote page
+	})
+
+	it('stops reading fact pages once the film has enough new facts, and keeps at most eight per page', async () => {
+		const urls = many('r', 10)
+		for (const url of urls) PAGES[url] = { status: 200, body: `<p>${'Dato. '.repeat(60)}</p>` }
+		const store = memoryStore()
+		let page = 0
+		const provider = scriptedProvider({
+			byPrompt: () => ({ facts: Array.from({ length: 12 }, (_, i) => ({ ...FACT, statement: `Dato ${page} número ${i} sobre el rodaje.`, interest: (i % 5) + 1 })) }),
+			search: () => urls.map((url) => ({ url, title: '' })),
+		})
+		const { deps } = setup()
+		const counted: CollectDeps = { ...deps, store, router: { ...deps.router, providers: { anthropic: { ...provider, complete: async (request) => { page++; return provider.complete(request) } } } } }
+		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, counted)
+		expect(summary).toMatchObject({ pages: 4, facts: 32 })
+		// The eight kept from a page are its most interesting: none of its three rated 1
+		const firstPage = store.data.facts.filter((f) => f.statement.startsWith('Dato 1 '))
+		expect(firstPage).toHaveLength(8)
+		expect(firstPage.some((f) => f.interest === 1)).toBe(false)
+	})
+
+	it('reports what the run spent: tokens per model and searches', async () => {
+		const { deps } = setup()
+		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		expect(summary).toMatchObject({ usage: { searches: 7, models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } } })
 	})
 })

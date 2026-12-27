@@ -24,11 +24,11 @@ async function setup(verdicts: unknown[]) {
 describe('writing and checking questions for a film', () => {
 	it('stores the questions the check passes, linked to the film, its fact\'s sources and the prompt that wrote them', async () => {
 		const { store, provider, deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: false, reason: 'demasiado fácil' }])
-		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toEqual({ outcome: 'done', written: 2, passed: 1, rejected: 1, dropped: 0 })
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ outcome: 'done', written: 2, passed: 1, rejected: 1, dropped: 0, reasons: ['demasiado fácil'] })
 		expect(store.data.questions).toEqual([expect.objectContaining({
 			id: 'q1', about: 'film:578', related: ['person:488'], lang: 'es', topic: Topic.Production, difficulty: 'medium', status: 'active', createdBy: 'pipeline',
 			body: { kind: QuestionKind.Choice, text: choice.text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] },
-			sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], refersTo: '1975', model: 'claude-opus-5-5', prompt: 'write.v1.md',
+			sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], refersTo: '1975', model: 'claude-opus-5-5', prompt: 'write.v2.md', facts: ['f1'],
 			shown: 0, likes: 0, dislikes: 0, wrong: 0,
 		})])
 		// The check sees each question with its answer and the fact it came from
@@ -64,5 +64,22 @@ describe('how a question reads for the check', () => {
 		['a music clip', { kind: QuestionKind.Audio, track: { provider: 'itunes', id: '1', title: 'Tema', artist: 'J. Williams' }, answer: 'F', options: [] }, 'Tema (J. Williams)\nRespuesta: F'],
 	])('%s', (_, body, text) => {
 		expect(describeBody(body as never)).toBe(text)
+	})
+})
+
+describe('which facts the write step uses', () => {
+	it('writes from the best ten facts only, and reports what it spent', async () => {
+		const { store, provider, deps } = await setup([{ question: 0, ok: true, reason: '' }, { question: 1, ok: true, reason: '' }])
+		const ids: string[] = []
+		for (let i = 0; i < 14; i++) {
+			const id = `x${i}`
+			ids.push(id)
+			await store.putFact({ id, entity: 'film:578', about: 'film:578', statement: `Dato ${i}.`, topic: Topic.Trivia, interest: i < 4 ? 2 : 4, refersTo: '', timeSensitive: false, citesSite: '', sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }], model: 'm', prompt: 'p', createdAt: '' })
+		}
+		const summary = await writeEntity({ entity: 'film:578', facts: ids }, deps)
+		const listed = provider.requests[0].user.split('\n').filter((line) => /^\d+\. /.test(line))
+		expect(listed).toHaveLength(10)
+		expect(listed.some((line) => /Dato [0-3]\./.test(line))).toBe(false) // the four rated 2 are left for later
+		expect(summary).toMatchObject({ usage: { models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } } })
 	})
 })

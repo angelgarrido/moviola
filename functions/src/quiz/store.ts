@@ -2,6 +2,7 @@
 // production (dynamoStore.ts); an in-memory one in the tests.
 
 import type { Fact } from './outputs.js'
+import type { Usage } from './usage.js'
 import { EntityKind, type Question, type Source } from './model.js'
 
 /** Something questions can be about; its id is `<kind>:<canonical id>` (a TMDB id for films) */
@@ -30,6 +31,9 @@ export interface RunItem {
 	lastRunAt?: string
 	pagesRead: number
 	factsFound: number
+	/** What the last run spent, and its estimated cost in dollars (tokens only) */
+	usage?: Usage
+	costUsd?: number
 }
 
 export interface FactItem extends Fact {

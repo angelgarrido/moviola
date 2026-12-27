@@ -24,8 +24,8 @@ const profile = <C, O>(p: TaskProfile<C, O>) => p
 const OPUS = 'claude-opus-5-5'
 
 export const TASKS = {
-	[QuizTask.Extract]: profile({ provider: LlmProviderCode.Anthropic, model: OPUS, effort: 'medium', maxOutputTokens: 16000, timeoutMs: 120_000, prompt: 'extract.v1.md', schema: EXTRACT_SCHEMA, parse: (json, entities: string[]) => parseExtract(json, entities) }),
-	[QuizTask.Write]: profile({ provider: LlmProviderCode.Anthropic, model: OPUS, effort: 'high', maxOutputTokens: 16000, timeoutMs: 180_000, prompt: 'write.v1.md', schema: WRITE_SCHEMA, parse: (json, factCount: number) => parseWrite(json, factCount) }),
+	[QuizTask.Extract]: profile({ provider: LlmProviderCode.Anthropic, model: OPUS, effort: 'medium', maxOutputTokens: 16000, timeoutMs: 120_000, prompt: 'extract.v2.md', schema: EXTRACT_SCHEMA, parse: (json, entities: string[]) => parseExtract(json, entities) }),
+	[QuizTask.Write]: profile({ provider: LlmProviderCode.Anthropic, model: OPUS, effort: 'high', maxOutputTokens: 16000, timeoutMs: 180_000, prompt: 'write.v2.md', schema: WRITE_SCHEMA, parse: (json, factCount: number) => parseWrite(json, factCount) }),
 	[QuizTask.Check]: profile({ provider: LlmProviderCode.Anthropic, model: OPUS, effort: 'medium', maxOutputTokens: 8000, timeoutMs: 120_000, prompt: 'check.v1.md', schema: CHECK_SCHEMA, parse: (json, questionCount: number) => parseCheck(json, questionCount) }),
 	[QuizTask.Quote]: profile({ provider: LlmProviderCode.Anthropic, model: OPUS, effort: 'medium', maxOutputTokens: 8000, timeoutMs: 120_000, prompt: 'quote.v1.md', schema: QUOTE_SCHEMA, parse: (json, context: { page: string; entities: string[] }) => parseQuotes(json, context.page, context.entities) }),
 }
