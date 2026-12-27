@@ -10,6 +10,7 @@ import { CLUE_KINDS } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
 import { MOTION, confetti, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
+import { TapGuard } from './guard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { REVEAL_DONE, beat, mosaicCells, revealShare } from './tempo'
@@ -373,6 +374,19 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	// ── Controles ───────────────────────────────────────────────────────────────
 
+	const tapGuard = new TapGuard()
+
+	/** A button that does not take taps yet looks it: dim, and coming up to full as its wait runs out */
+	function showGuarded() {
+		const now = performance.now()
+		for (const button of root.querySelectorAll<HTMLElement>('#controls button[data-act]')) {
+			const left = tapGuard.left(button.dataset.act ?? '', button.dataset.team ?? '', now)
+			if (!left) continue
+			button.classList.add('arming')
+			button.style.setProperty('--arming', `${Math.round(left)}ms`)
+		}
+	}
+
 	const actButton = (team: number, act: string, label: string, cls = 'ghost', extra = '') => `<button class="${cls}" data-act="${act}" data-team="${team}" ${extra}>${label}</button>`
 
 	/** A rebound up for grabs: one big button for each team this device plays for, except the one that missed */
@@ -505,7 +519,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		// On a phone, the first thing to read is what your team should do now
 		const step = ctx.role === 'pad' && !s.error ? padStep(s, ctx.team) : null
 		if (step) html = `<p class="step ${step.tone}">${esc(step.text)}</p>${html}`
+		tapGuard.shown(html, performance.now())
 		const repainted = setHtml('controls', html)
+		if (repainted) showGuarded()
 		const msg = root.querySelector('#msg')
 		if (msg) msg.textContent = s.guess?.msg ?? ''
 		if (repainted && ctx.role !== 'viewer') root.querySelector<HTMLInputElement>('#guess:not([disabled])')?.focus({ preventScroll: true })
@@ -728,6 +744,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const data = button.dataset
 		if (data.act) {
 			const team = Number(data.team)
+			// A button that has just appeared where another one was: the tap was meant for the old one
+			if (tapGuard.blocks(data.act, team, performance.now())) return
 			const cmd = (data.act === 'guess' ? { a: 'guess', id: Number(data.id), title: data.title ?? '' }
 				: data.act === 'slot' || data.act === 'aim' ? { a: data.act, i: Number(data.i) }
 				: data.act === 'judge' ? { a: 'judge', v: data.v }
