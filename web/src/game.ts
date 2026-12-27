@@ -159,6 +159,8 @@ export class Game {
 	private frameId = 0
 	/** Counts rebound offers, so a countdown only closes the offer it was started for */
 	private offerId = 0
+	/** Goes up when a game is ended, so a film still on its way to the old game is dropped */
+	private gameId = 0
 
 	constructor(private readonly deps: Deps, room: string) {
 		this.snap = { v: 0, room, phase: 'lobby', opts: defaultOptions(), teams: [], turn: 0, owner: 0, actor: 0, kind: 'turn' }
@@ -315,18 +317,23 @@ export class Game {
 		s.phase = 'loading'
 		s.error = undefined
 		this.emit()
+		const game = this.gameId
 		try {
 			for (const team of s.teams) team.timeline.push(toCard(await this.draw())) // each team starts with one card on its timeline
 		} catch (error) {
+			if (this.gameId !== game) return
 			s.phase = 'lobby'
 			return this.fail(messageOf(error))
 		}
+		if (this.gameId !== game) return
 		await this.startTurn()
 	}
 
+	/** From the end of a game, or from the middle of one when the screen ends it */
 	backToLobby() {
 		this.current = null
-		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined })
+		this.gameId++
+		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, offer: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined })
 		this.emit()
 	}
 
@@ -392,6 +399,7 @@ export class Game {
 		Object.assign(s, { phase: 'loading', owner: s.turn % s.teams.length, kind: 'turn', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined })
 		s.actor = s.owner
 		this.emit()
+		const game = this.gameId
 		try {
 			const movie = await this.draw()
 			const { main, extra, detail } = await this.loadFrames(movie)
@@ -403,8 +411,10 @@ export class Game {
 			// The poster brings its own 15 seconds; any other kind gets the time chosen in the lobby
 			const answerMs = (s.opts.answerTime ?? 0) * 1000
 			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
+			if (this.gameId !== game) return
 			this.current = { movie, clue, main, extra, pos: `${15 + r() * 70}% ${15 + r() * 70}%`, tries: 0, hintUsed: false, opened: false, sagaHit: false, clock, guest: null, placeClock: null, ownerPoints: 0, busy: false, log: [] }
 		} catch (error) {
+			if (this.gameId !== game) return
 			return this.fail(messageOf(error))
 		}
 		s.phase = 'guess'

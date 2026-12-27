@@ -133,6 +133,16 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	// ── Cabecera ────────────────────────────────────────────────────────────────
 
+	/** The TV asks before ending a game: one stray tap must not throw away everyone's scores */
+	let confirmingEnd = false
+
+	function endGameHtml(inGame: boolean) {
+		if (!ctx.host || !inGame) return ''
+		if (!confirmingEnd) return '<button class="ghost small" data-ui="endGame">Terminar partida</button>'
+		return `<span class="confirm-end">¿Terminar la partida? Se pierden los puntos.
+			<button class="primary small" data-ui="endGameYes">Sí, terminar</button><button class="ghost small" data-ui="endGameNo">Seguir jugando</button></span>`
+	}
+
 	function renderMarquee(s: Snapshot) {
 		const actor = s.teams[s.actor]
 		const inGame = s.phase !== 'lobby' && s.phase !== 'end'
@@ -140,6 +150,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const kicker = myTurn ? '¡Os toca!' : (KICKER[`${s.phase}:${s.kind}`] ?? '')
 		const me = ctx.role === 'pad' && ctx.team != null ? s.teams[ctx.team] : null
 		const round = inGame ? `Ronda ${Math.floor(s.turn / s.teams.length) + 1} de ${s.opts.rounds} · ` : ''
+		if (!inGame) confirmingEnd = false
 		setHtml('marquee', `
 			<img class="brand" src="/logo.svg" alt="Moviola">
 			${s.phase === 'rebound' ? '<div class="turn"><span class="kicker">¡Rebote!</span><span class="who">¿Quién lo pide?</span></div>'
@@ -151,6 +162,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${ctx.changeTeam ? `<button class="ghost small" data-ui="changeTeam">${ctx.role === 'viewer' ? 'Elegir equipo' : 'Cambiar de equipo'}</button>` : ''}
 				${ctx.role === 'host' ? `<button class="ghost small" data-ui="sound">${isMuted() ? 'Activar sonido' : 'Silenciar'}</button>` : ''}
 				${ctx.role === 'host' && 'requestFullscreen' in document.documentElement ? '<button class="ghost small" data-ui="fullscreen">Pantalla completa</button>' : ''}
+				${endGameHtml(inGame)}
 			</div>`)
 	}
 
@@ -775,6 +787,14 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return void done.catch(() => {})
 		}
 		if (!host) return
+		if (data.ui === 'endGame' || data.ui === 'endGameNo') {
+			confirmingEnd = data.ui === 'endGame'
+			return renderMarquee(snap)
+		}
+		if (data.ui === 'endGameYes') {
+			confirmingEnd = false
+			return host.backToLobby()
+		}
 		if (data.ui === 'adjust') host.adjustScore(Number(data.team), Number(data.delta))
 		if (data.ui === 'avatar') host.cycleAvatar(Number(data.team))
 		if (data.ui === 'addTeam') host.addTeam()

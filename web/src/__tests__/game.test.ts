@@ -1608,6 +1608,55 @@ describe('renaming a team from its controller', () => {
 	})
 })
 
+describe('ending a game from the screen', () => {
+	it('mid-turn goes back to the lobby with the same teams, and the running clock no longer counts', async () => {
+		const clock = manualClock()
+		const { game, s } = await newGame({ answerTime: 30, steal: false }, 2, { sleep: clock.sleep, now: clock.now })
+		await clock.advance(POSTER_LEAD_MS + 5000)
+		const teams = s.teams.map((team) => team.name)
+		game.backToLobby()
+		expect(s.phase).toBe('lobby')
+		expect(s.teams.map((team) => team.name)).toEqual(teams)
+		expect([s.frame, s.clue, s.guess, s.timer, s.offer, s.place, s.reveal]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+		await clock.advance(60000)
+		expect(s.phase).toBe('lobby')
+		expect(s.teams.map((team) => team.score)).toEqual([0, 0])
+	})
+
+	it('during a rebound offer drops the offer, and its countdown does nothing later', async () => {
+		const time = steppedTime()
+		const { game, s } = await newGame({}, 3, time)
+		await game.command(0, { a: 'giveup' })
+		expect(s.phase).toBe('rebound')
+		game.backToLobby()
+		expect([s.phase, s.offer]).toEqual(['lobby', undefined])
+		await time.advance(REBOUND_OFFER_MS)
+		expect([s.phase, s.place]).toEqual(['lobby', undefined])
+	})
+
+	it('while the next film is loading, the film arriving late does not start the turn', async () => {
+		let release: () => void = () => {}
+		let hold = false
+		const slowTmdb: Tmdb = async (path, params) => {
+			if (hold && path.startsWith('/movie/')) await new Promise<void>((resolve) => { release = resolve })
+			return demoTmdb(path, params)
+		}
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false }, 2, { tmdb: slowTmdb })
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'skip' })
+		await game.command(0, { a: 'next' })
+		expect(s.phase).toBe('pass')
+		hold = true
+		const loading = game.command(s.actor, { a: 'ready' })
+		await Promise.resolve()
+		expect(s.phase).toBe('loading')
+		game.backToLobby()
+		release()
+		await loading
+		expect([s.phase, s.frame, s.guess]).toEqual(['lobby', undefined, undefined])
+	})
+})
+
 describe('old browsers', () => {
 	// LG TVs run an old Chromium (webOS 5 to 23: Chrome 79 to 94), without `structuredClone` (Chrome 98)
 	// or `Array.prototype.at` (Chrome 92). The screen runs the engine, so a whole turn must work without them.
