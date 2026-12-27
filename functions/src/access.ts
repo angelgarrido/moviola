@@ -4,6 +4,7 @@
 // a room can only be created by whoever knows the host code, and each role's room token only
 // reaches the TMDB routes, with the parameters, that the game uses from that role.
 import { timingSafeEqual } from 'node:crypto'
+import type { BankFilm } from './audio/bank.js'
 import type { Role } from './token.js'
 
 /** True only for the exact code. Compared in constant time, and an empty expected code matches nothing. */
@@ -66,4 +67,27 @@ export function tmdbRequest(role: Role, path: string, query: URLSearchParams): T
 		if (!route.params.includes(param)) return { ok: false, status: 400, error: `Parámetro no permitido: ${param}` }
 	}
 	return { ok: true, query: query.toString() }
+}
+
+export type SoundtrackDecision = { ok: true; film: BankFilm } | { ok: false; status: 400 | 403; error: string }
+
+const SOUNDTRACK_PARAMS = ['id', 'title', 'original', 'year']
+const MAX_TITLE = 200
+
+/**
+ * Whether `role` may look up a film's soundtrack, and for which film. Only the screen plays music, and
+ * the lookup takes a film, not a free search term, so a token can't turn it into a general iTunes proxy.
+ * The TMDB id files the track in the question bank under that film.
+ */
+export function soundtrackRequest(role: Role, query: URLSearchParams): SoundtrackDecision {
+	if (role !== 'host') return { ok: false, status: 403, error: 'Este mando no puede pedir eso.' }
+	for (const param of query.keys()) {
+		if (!SOUNDTRACK_PARAMS.includes(param)) return { ok: false, status: 400, error: `Parámetro no permitido: ${param}` }
+	}
+	const title = query.get('title')?.trim() ?? ''
+	const original = query.get('original')?.trim() ?? ''
+	const year = query.get('year') ?? ''
+	const id = query.get('id') ?? ''
+	if (!/^[1-9]\d{0,9}$/.test(id) || !title || title.length > MAX_TITLE || original.length > MAX_TITLE || !/^\d{4}$/.test(year)) return { ok: false, status: 400, error: 'Película no válida' }
+	return { ok: true, film: { id: Number(id), title, ...(original ? { original } : {}), year: Number(year) } }
 }

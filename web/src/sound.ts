@@ -49,6 +49,35 @@ export function playSound(kind: SoundKind, seed = 0) {
 	if (buffer) playRecording(audio, buffer, start, recording.volume)
 }
 
+// ── Soundtrack clips ────────────────────────────────────────────────────────
+// A soundtrack turn plays a provider's preview, streamed and never stored, as
+// its terms ask. One at a time: a new clip, or `stopClip`, ends the one playing.
+
+export const DEMO_CLIP = 'demo:tune'
+let clip: HTMLAudioElement | null = null
+
+export function playClip(url: string) {
+	stopClip()
+	if (muted) return
+	if (url === DEMO_CLIP) return playDemoTune()
+	clip = new Audio(url)
+	clip.volume = 0.8
+	void clip.play().catch(() => {}) // no tap on the page yet: the question goes on in silence
+}
+
+export function stopClip() {
+	clip?.pause()
+	clip = null
+}
+
+/** Demo mode has no provider: a few synthesised bars stand in for the clip, so it works offline */
+function playDemoTune() {
+	if (!audio || audio.state !== 'running') return
+	const start = audio.currentTime + 0.05
+	const notes = [392, 523, 659, 784, 659, 523, 587, 494, 392, 440, 523, 392]
+	notes.forEach((freq, i) => voice(audio!, start + i * 0.45, freq, 0.42, { type: 'sawtooth', volume: 0.12, filter: 2400, voices: 3, detune: 8 }))
+}
+
 // ── Recordings ──────────────────────────────────────────────────────────────
 // A few moments sound better with a real recording than synthesised (a crowd, applause, a
 // projector). They are optional files in `web/public/sounds/` (see docs/brand/sounds.md): each one

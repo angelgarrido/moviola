@@ -4,7 +4,7 @@
 
 import { htmlToText } from './html.js'
 import type { LlmProviderCode } from './llm/provider.js'
-import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionKind, QuestionStatus, type Source, Topic } from './model.js'
+import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, type Source, Topic } from './model.js'
 import { WORTH_WRITING } from './outputs.js'
 import { queriesFor } from './queries.js'
 import { siteAllowsAi } from './robots.js'
@@ -281,6 +281,8 @@ async function quotesFrom(film: EntityItem, text: string, source: Source, deps: 
 			about: film.id,
 			related: film.related,
 			lang,
+			category: QuestionCategory.Cinema,
+			type: QuestionType.Quote,
 			topic: Topic.Quote,
 			difficulty: quoteDifficulty(found.fame),
 			timeSensitive: false,

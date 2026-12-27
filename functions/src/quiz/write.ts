@@ -4,7 +4,7 @@
 // their plan, so nothing is planned or written twice.
 
 import type { WriteJob } from './collect.js'
-import { CreatedBy, Domain, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus } from './model.js'
+import { CreatedBy, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
 import { WORTH_WRITING } from './outputs.js'
 import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
@@ -154,6 +154,8 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 			about: entity.id,
 			related: entity.related,
 			lang: 'es',
+			category: QuestionCategory.Cinema,
+			type: QuestionType.Trivia,
 			topic: fact.topic,
 			difficulty: q.difficulty,
 			body: q.body,

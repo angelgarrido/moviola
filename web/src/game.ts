@@ -3,10 +3,10 @@
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, pickWeighted } from './clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, pickWeighted, soundtrackClue } from './clues'
 import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, pickBank } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, Team, Tmdb, Tone } from './types'
+import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1, lightningFastest: 1 }
@@ -51,6 +51,8 @@ export interface Deps {
 	/** Movies already played on this screen, in this game or earlier ones. A `Set` will do. */
 	played: PlayedMovies
 	onChange: (snapshot: Snapshot) => void
+	/** A clip from the film's soundtrack, or null. Without it no turn is a soundtrack turn. */
+	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
 }
@@ -577,7 +579,9 @@ export class Game {
 		try {
 			const movie = await this.draw()
 			const { main, extra, detail } = await this.loadFrames(movie)
-			const picked = this.pickClue(detail, movie)
+			let { kind, clue: picked } = this.pickClue(detail, movie)
+			// The soundtrack needs a lookup; without a clip the turn takes one of the other kinds
+			if (kind === 'soundtrack') picked = (await this.soundtrackLevels(movie, detail)) ?? this.pickClue(detail, movie, 'soundtrack').clue
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
 			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
@@ -1452,17 +1456,35 @@ export class Game {
 		return { main: paths[0], extra: paths.slice(1, 6), detail }
 	}
 
-	/** One of the chosen clue kinds that this film has material for; null means the frame */
-	private pickClue(detail: unknown, movie: Movie): Clue[] | null {
+	/**
+	 * One of the chosen clue kinds that this film has material for; a null clue means the frame. The
+	 * soundtrack comes back without its levels: whether there is a clip is only known after a lookup.
+	 */
+	private pickClue(detail: unknown, movie: Movie, without?: ClueKind): { kind: ClueKind; clue: Clue[] | null } {
 		const chosen = this.snap.opts.clues?.length ? this.snap.opts.clues : ['frame' as const]
 		const options: { kind: ClueKind; clue: Clue[] | null }[] = []
 		for (const kind of chosen) {
+			if (kind === without) continue
+			if (kind === 'soundtrack') {
+				if (this.deps.soundtrack) options.push({ kind, clue: null })
+				continue
+			}
 			const clue = kind === 'frame' ? null : buildClue(kind, detail, movie)
 			if (kind === 'frame' || clue) options.push({ kind, clue })
 		}
 		// With nothing to choose from there is no draw, so a frames-only game uses no extra randomness
-		if (options.length < 2) return options[0]?.clue ?? null
-		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random()).clue
+		if (options.length < 2) return options[0] ?? { kind: 'frame', clue: null }
+		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random())
+	}
+
+	/** The soundtrack turn's levels, or null when no clip is found or the lookup fails */
+	private async soundtrackLevels(movie: Movie, detail: unknown): Promise<Clue[] | null> {
+		try {
+			const clip = await this.deps.soundtrack!({ id: movie.id, title: movie.title, original: movie.original, year: movie.year })
+			return clip ? soundtrackClue(clip, detail, movie) : null
+		} catch {
+			return null
+		}
 	}
 
 	// ── Utilidades de estado ────────────────────────────────────────────────────

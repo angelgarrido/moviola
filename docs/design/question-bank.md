@@ -45,7 +45,9 @@ Shared with La Gira (`model.ts`). Each kind carries what it needs, and `validate
 | `true-false` | a statement, true or false | «"Alien" se rodó en Pinewood.» |
 | `truths` | a subject, two truths, one lie | Dos verdades y una mentira |
 | `quote` | the line, who says it, the film and 3 wrong films | «Siempre nos quedará París.» |
-| `audio` | a track (provider, id, title, artist), the film and 3 wrong films | A clip of the theme |
+| `audio` | a track (provider, id, title, artist; album, preview and store links when kept from a lookup), the film and 0 or 3 wrong films | A clip of the theme |
+
+Besides its kind (the body's shape), every stored question has a **category** and a **type** within it, so a game can ask for one sort of question whatever its shape. Categories (`QuestionCategory`): `cinema` for everything in Moviola, `music` for La Gira. Types (`QuestionType`): `trivia` (written from facts), `quote` (collected lines), `soundtrack` (kept iTunes tracks), with room for `title`, `emoji-plot`, `actor-photo`, `frame`, `higher-lower`, `odd-one-out` and `match-character`. Both are required on new items; `readQuestion` reads an older item without them as `cinema`, and `quote`, `soundtrack` or `trivia` by its body (ADR 0008). They overlap with `domain` and `topic` for now; those stay as they are.
 
 Limits: question 200 characters, answer and option 80, quote 240, a fact or a truth 160. An option never repeats the answer, ignoring case and accents.
 
@@ -95,6 +97,19 @@ The search step is Claude's web search tool limited to the allowed sites; only t
 ## Soundtrack
 
 No LLM. An audio provider port ([0016](../adr/0016-audio-provider-port.md)) finds the soundtrack of a film (its album, by title and year) and gives a playable preview. iTunes first (its search needs no key and returns 30-second previews), Deezer as the second implementation (La Gira already uses it); Spotify no longer gives previews to new apps, so it waits. A soundtrack question stores the provider and the track, never the audio, and is skipped if its preview stops working.
+
+**Built.** A soundtrack turn: a clue kind (`soundtrack` in `web/src/clues.ts`) next to the frame, poster, cast, characters and synopsis, not a lightning-round question (it broke the round's quick rhythm). The TV plays the clip and the team guesses the film with the usual commands, points and timeline.
+
+- **Levels** (`soundtrackClue`): 1, the clip alone; 2, the clip again plus «Música de <composer>» (the track's artist, with the title masked; the genres when there is none); 3, also «Con <lead> y <second lead>». Never the album year (the timeline asks for the year) nor the track name (it may be the film's). The store link is not in the snapshot either: its address names the album, so the film.
+- **Lookup while the turn loads.** `startTurn` already awaits the film's details; when the draw picks `soundtrack` it also awaits `Deps.soundtrack`. No clip, or a failure, and it draws again among the other kinds (or the frame), as with a kind without material.
+
+- **Route.** `GET /soundtrack?id=&title=&original=&year=` (`id` is the TMDB id) on the API, for the screen's token only (`soundtrackRequest` in `functions/src/access.ts`): it takes a film, not a search term, so it is no open iTunes proxy. It runs on the server so the screen's CSP only adds the preview host to `media-src` (`https://audio-ssl.itunes.apple.com`), not the search API to `connect-src`.
+- **Port.** `functions/src/audio/port.ts` (`AudioProvider`, `SoundtrackTrack`: provider, id, title, artist, album, preview, link); iTunes in `itunes.ts`, chosen in `api.ts`.
+- **Choosing the track** (`itunesSelect.ts`, pure): search songs for «<original title> soundtrack», then «<title> soundtrack»; keep songs whose album starts with the film's title and says soundtrack, motion picture, original score or banda sonora; drop any song named after the film (it would give the answer away); prefer an album from the film's year or the next. Nothing found, or iTunes failing, means no question.
+- **Kept in the bank** (`functions/src/audio/bank.ts`). The route looks in the bank first: an active question of type `soundtrack` about `film:<id>` with a preview is returned without calling iTunes. Otherwise it asks iTunes and stores what it finds as an `audio` question (category `cinema`, type `soundtrack`, topic `soundtrack`, purpose guess-film, answer the Spanish title, no options: the game takes the others from its pool), with the track's provider, id, title, artist, album, preview link and store link as its source. A bank that can't be read or written still lets the turn play. The API is linked to the `Data` table for this.
+- **Playback.** Only the screen plays the clip, after the tap that unlocks sound, again at each level, and stops when the clue goes. Demo mode plays a synthesised tune.
+- **Apple's terms.** Previews are streamed, never stored (the bank keeps which track, not the audio); the screen shows «Vista previa cortesía de iTunes». The link to the track is kept in the bank but not shown yet (see above). Apple also asks for its store badge next to previews; that badge (an official asset) isn't added yet.
+- **Not yet.** Sagas, a second provider (Deezer), refreshing a kept preview link that stops working (a lookup by track id), and showing the store link at the reveal.
 
 ## In the game
 

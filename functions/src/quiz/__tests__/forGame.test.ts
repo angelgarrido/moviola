@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { forGame, gameQuestions } from '../forGame'
-import { AnswerType, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionKind, QuestionStatus, Topic } from '../model'
+import { AnswerType, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import type { FactItem } from '../store'
 import { memoryStore } from './fakes'
 
 const question = (body: QuestionBody, about = 'film:603', counts: Partial<Question> = {}): Question => ({
 	id: 'q1',
 	domain: Domain.Film,
+	category: QuestionCategory.Cinema,
+	type: QuestionType.Trivia,
 	about,
 	related: [],
 	lang: 'es',

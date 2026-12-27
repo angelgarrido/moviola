@@ -6,8 +6,9 @@ import { domain, topicPrefix } from './stage.js'
 
 // Only the sources the page uses. The screen keeps the host code in localStorage, so a script that
 // got in some other way must not be able to run or send it anywhere. Inline styles stay: the UI
-// sets colours through `style` attributes. CloudFront adds it to every response.
-const contentSecurityPolicy = $interpolate`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://image.tmdb.org; media-src 'self'; frame-src https://www.youtube-nocookie.com; connect-src 'self' ${api.url} wss://${realtime.endpoint}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
+// sets colours through `style` attributes. CloudFront adds it to every response. Media also comes
+// from Apple's preview host, for the lightning round's soundtrack clips (the API only returns those).
+const contentSecurityPolicy = $interpolate`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://audio-ssl.itunes.apple.com; frame-src https://www.youtube-nocookie.com; connect-src 'self' ${api.url} wss://${realtime.endpoint}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
 
 export const web = new sst.aws.StaticSite('Web', {
 	path: 'web',

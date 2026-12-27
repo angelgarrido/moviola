@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { CreatedBy, Difficulty, Domain, type Question, QuestionKind, QuestionStatus, Topic } from '../model'
+import { CreatedBy, Difficulty, Domain, type Question, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import { applyVotes, parseVotes, voteUpdate } from '../votes'
 import { memoryStore } from './fakes'
 
 const question = (id: string, counts: Partial<Question> = {}): Question => ({
 	id,
 	domain: Domain.Film,
+	category: QuestionCategory.Cinema,
+	type: QuestionType.Trivia,
 	about: 'film:603',
 	related: [],
 	lang: 'es',

@@ -86,6 +86,8 @@ describe('collecting facts and quotes for a film', () => {
 		expect(store.data.questions).toEqual([
 			expect.objectContaining({
 				about: 'film:578',
+				category: 'cinema',
+				type: 'quote',
 				topic: Topic.Quote,
 				lang: 'es',
 				status: 'active',

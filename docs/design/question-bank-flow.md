@@ -115,7 +115,7 @@ Every call goes through the task registry (`tasks.ts`): a worker names the task,
 | --- | --- | --- |
 | Entity | A film, person or saga: TMDB id, name, year, related entities | What questions are about |
 | Fact | Statement, topic, interest, year, sources, plan, used | Raw material, planned once, written once |
-| Question | Body, answer, options, purpose, difficulty, sources, fact, model and prompt, votes | What the game plays |
+| Question | Category (`cinema`, or `music` for La Gira) and type within it (`trivia`, `quote`, `soundtrack`, more later), body, answer, options, purpose, difficulty, sources, fact, model and prompt, votes. Items stored before category and type existed read as cinema, and quote, soundtrack or trivia by their body (ADR 0008) | What the game plays |
 | Source | Every page looked at: address, site, outcome (never the text) | Never read a page twice |
 | Run | Per film: last outcome, pages read, facts found, tokens, cost, exhausted mark | What happened and what it cost |
 

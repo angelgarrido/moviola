@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, firstSentence, maskTitle, pickWeighted } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, firstSentence, maskTitle, pickWeighted, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -57,16 +57,19 @@ describe('firstSentence', () => {
 	})
 })
 
+/** The kinds built from the film's details alone: not the frame, nor the soundtrack, which needs a clip (`soundtrackClue`) */
+const FROM_DETAILS = CLUE_KINDS.filter((kind) => kind.id !== 'frame' && kind.id !== 'soundtrack')
+
 describe('buildClue', () => {
 	it('gives three levels for every kind, from hardest to easiest', () => {
-		for (const { id } of CLUE_KINDS.filter((kind) => kind.id !== 'frame')) {
+		for (const { id } of FROM_DETAILS) {
 			const levels = buildClue(id, detail, movie)
 			expect(levels, id).toHaveLength(3)
 			expect(levels!.every((level) => level.kind === id)).toBe(true)
 		}
 	})
 
-	it.each(CLUE_KINDS.filter((kind) => kind.id !== 'frame').map((kind) => kind.id))('never shows the title in a %s clue', (kind) => {
+	it.each(FROM_DETAILS.map((kind) => kind.id))('never shows the title in a %s clue', (kind) => {
 		const text = JSON.stringify(buildClue(kind, detail, movie))
 		expect(text).not.toContain('El Faro Rojo')
 		expect(text).not.toContain('The Red Lighthouse')
@@ -184,11 +187,43 @@ describe('buildClue', () => {
 	})
 })
 
+describe('soundtrackClue', () => {
+	const clip = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes', composer: 'Lola Compositora' }
+
+	it('plays the clip alone, then names the composer, then the two leads too', () => {
+		const audio = { url: clip.url, by: 'iTunes' }
+		expect(soundtrackClue(clip, detail, movie)).toEqual([
+			{ kind: 'soundtrack', audio, extra: [] },
+			{ kind: 'soundtrack', audio, extra: ['Música de Lola Compositora'] },
+			{ kind: 'soundtrack', audio, extra: ['Música de Lola Compositora', 'Con Ana Uno y Luis Dos'] },
+		])
+	})
+
+	it('gives the genres instead when the composer is unknown or is named after the film', () => {
+		for (const composer of [undefined, 'El Faro Rojo']) {
+			const levels = soundtrackClue({ ...clip, composer }, detail, movie)
+			expect(levels[1].kind === 'soundtrack' && levels[1].extra).toEqual(['Misterio, Drama'])
+		}
+	})
+
+	it("hides the title in the composer's name, and never carries the year", () => {
+		const text = JSON.stringify(soundtrackClue({ ...clip, composer: 'The Red Lighthouse Orchestra' }, detail, movie))
+		expect(text).toContain('Música de ███ Orchestra')
+		expect(text).not.toContain('Red Lighthouse')
+		expect(text).not.toContain('1987')
+	})
+
+	it('still has three levels for a film with no details', () => {
+		const levels = soundtrackClue(clip, undefined, movie)
+		expect(levels.map((level) => level.kind === 'soundtrack' && level.extra)).toEqual([[], ['Música de Lola Compositora'], ['Música de Lola Compositora']])
+	})
+})
+
 describe('how often each kind comes up', () => {
 	const all = ['frame', 'poster', 'cast', 'characters', 'synopsis'] as const
 
 	it('weighs the frame most, then the poster, then the synopsis, then the cast and the characters', () => {
-		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2 })
+		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1 })
 	})
 
 	it.each([
