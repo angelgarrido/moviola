@@ -18,6 +18,8 @@ const HINT_FRAME_MS = 1000
 export const POSTER_MS = 15000
 /** How long a rebound stays on offer when several teams could take it. Fixed, so it ends even with «Sin límite». */
 export const REBOUND_OFFER_MS = 10000
+/** How long the reveal and the clapperboard wait before their button presses itself */
+export const AUTO_PRESS_MS = 3000
 const POSTER_STEP_MS = POSTER_MS / 3
 /** The screens open the curtain and count 3-2-1 first: the clock waits for them */
 export const POSTER_LEAD_MS = 2000
@@ -159,6 +161,8 @@ export class Game {
 	private frameId = 0
 	/** Counts rebound offers, so a countdown only closes the offer it was started for */
 	private offerId = 0
+	/** Counts auto-press countdowns, so one only presses the button it was started for */
+	private autoPressId = 0
 	/** Goes up when a game is ended, so a film still on its way to the old game is dropped */
 	private gameId = 0
 
@@ -291,6 +295,8 @@ export class Game {
 			// An offer's countdown died with the old page: it starts again, whole
 			if (this.snap.phase === 'rebound' && this.snap.offer) this.armOffer()
 		}
+		// Same for the auto-press, unless a team had asked to wait
+		if ((this.snap.phase === 'reveal' || this.snap.phase === 'pass') && !this.snap.autoPress?.paused) this.armAutoPress()
 		this.emit()
 		return true
 	}
@@ -333,7 +339,7 @@ export class Game {
 	backToLobby() {
 		this.current = null
 		this.gameId++
-		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, offer: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined })
+		Object.assign(this.snap, { phase: 'lobby', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, offer: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined, autoPress: undefined })
 		this.emit()
 	}
 
@@ -356,6 +362,7 @@ export class Game {
 			return cmd.a === 'again' ? this.start() : this.backToLobby()
 		}
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
+		if ((s.phase === 'reveal' || s.phase === 'pass') && cmd.a === 'wait') return this.holdAutoPress()
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
 		if (s.phase === 'pass' && cmd.a === 'ready' && teamId === s.actor) return this.startTurn()
 		if (s.phase === 'loading' && cmd.a === 'ready' && s.error) return this.startTurn() // reintento tras un error
@@ -397,7 +404,7 @@ export class Game {
 	private async startTurn() {
 		const s = this.snap
 		this.current = null
-		Object.assign(s, { phase: 'loading', owner: s.turn % s.teams.length, kind: 'turn', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined })
+		Object.assign(s, { phase: 'loading', owner: s.turn % s.teams.length, kind: 'turn', frame: undefined, clue: undefined, timer: undefined, unveil: undefined, guess: undefined, place: undefined, reveal: undefined, trailer: undefined, error: undefined, autoPress: undefined })
 		s.actor = s.owner
 		this.emit()
 		const game = this.gameId
@@ -967,6 +974,7 @@ export class Game {
 		s.clue = undefined
 		s.frame = { path: main, zoomed: false, pos, n: ++this.frameId }
 		s.reveal = { title: movie.title, original: originalTitle(movie), year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length }
+		this.armAutoPress()
 		this.emit()
 	}
 
@@ -974,7 +982,7 @@ export class Game {
 		const s = this.snap
 		s.turn++
 		if (s.turn >= s.opts.rounds * s.teams.length) {
-			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined })
+			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 			this.current = null
 			this.fx('end')
 			return this.emit()
@@ -983,6 +991,32 @@ export class Game {
 		Object.assign(s, { phase: 'pass', owner: s.turn % s.teams.length, kind: 'turn', frame: undefined, clue: undefined, reveal: undefined })
 		s.actor = s.owner
 		this.current = null
+		this.armAutoPress()
+		this.emit()
+	}
+
+	/**
+	 * Presses the reveal's or the clapperboard's button after a short wait: the room watches the TV and
+	 * forgets the phone. Pressing the button, or a newer countdown, leaves this one behind.
+	 */
+	private armAutoPress() {
+		const s = this.snap
+		const id = ++this.autoPressId
+		const { phase, turn } = s
+		s.autoPress = { total: AUTO_PRESS_MS, paused: false }
+		void this.deps.sleep(AUTO_PRESS_MS).then(() => {
+			if (this.autoPressId !== id || s.phase !== phase || s.turn !== turn || s.autoPress?.paused !== false) return
+			if (phase === 'reveal') this.next()
+			else void this.startTurn()
+		})
+	}
+
+	/** A team isn't ready: the countdown stops, and only the button goes on */
+	private holdAutoPress() {
+		const auto = this.snap.autoPress
+		if (!auto || auto.paused) return
+		this.autoPressId++
+		auto.paused = true
 		this.emit()
 	}
 
