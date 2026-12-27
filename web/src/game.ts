@@ -334,6 +334,11 @@ export class Game {
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)
 			return
 		}
+		if (cmd.a === 'again' || cmd.a === 'setup') {
+			// With the game over nobody has the turn, so any team's controller may do what the screen's buttons do
+			if (s.phase !== 'end') return
+			return cmd.a === 'again' ? this.start() : this.backToLobby()
+		}
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
 		if (s.phase === 'pass' && cmd.a === 'ready' && teamId === s.actor) return this.startTurn()

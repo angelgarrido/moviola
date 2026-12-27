@@ -149,6 +149,9 @@ export type Command =
 	| { a: 'slot'; i: number }
 	| { a: 'next' }
 	| { a: 'ready' }
+	/** End of the game only, from any team's controller: play another game, or go back to the lobby */
+	| { a: 'again' }
+	| { a: 'setup' }
 	/** Lobby only: a controller renames its own team */
 	| { a: 'rename'; name: string }
 

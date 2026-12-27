@@ -25,8 +25,8 @@ export interface UiContext {
 	/** Solo en la pantalla: acciones de sala de espera y corrección del marcador */
 	host?: Game
 	joinUrl?: string
-	/** Controllers and viewers: go back to the team picker */
-	changeTeam?: () => void
+	/** Controllers and viewers: play for `team` instead, or go back to the team picker when none is given */
+	changeTeam?: (team?: number) => void
 }
 
 const esc = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -572,10 +572,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A controller names its own team here; `data-keep` stops a repaint from eating the typing
 			const naming = me ? `<label class="team-name" style="--c:${me.color}">El nombre de vuestro equipo
 				<input class="name" data-keep="1" data-ui="name" data-team="${me.id}" value="${esc(me.name)}" maxlength="28"></label>` : ''
+			// The other teams are buttons: one tap moves this phone there, for whoever picked the wrong one
+			const others = ctx.changeTeam ? s.teams.filter((team) => team.id !== me?.id).map((team) => `<button class="seat switch" data-ui="switchTeam" data-team="${team.id}" style="--c:${team.color}">
+				<span class="token">${chr(team, 'happy')}</span><span class="who"><b>${esc(team.name)}</b><small>Tocad para ${me ? 'cambiaros' : 'jugar'} aquí</small></span></button>`).join('') : ''
 			return `<div class="panel"><h2>Sala ${esc(s.room)}</h2>
 				<p>${me ? `Sois <b style="color:${me.color}">${esc(me.name)}</b>. ` : ''}Esperando a que empiece la partida en la pantalla…</p>
 				${naming}
-				<div class="seats">${teams}</div></div>`
+				${others ? `<p class="muted">${me ? '¿No es vuestro equipo?' : 'Para jugar, elegid equipo:'}</p><div class="seats">${others}</div>` : `<div class="seats">${teams}</div>`}</div>`
 		}
 		// Two steps, so the QR code and the teams come once the game is set up and not all at once
 		if (lobbyStep === 'config') {
@@ -628,6 +631,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const title = sorted.length < 2 ? 'Fin de la partida' : tie ? '¡Empate!' : `Gana ${esc(sorted[0].name)}`
 		return `<div class="panel end">
 			<h2 class="winner" style="color:${tie ? 'inherit' : sorted[0].color}">${title}</h2>
+			${ctx.role === 'pad' && ctx.team != null ? `<div class="end-actions">${actButton(ctx.team, 'again', 'Jugar otra', 'primary wide big')}${actButton(ctx.team, 'setup', 'Cambiar equipos o ajustes', 'ghost wide')}</div>` : ''}
 			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
 			<h2>Líneas de tiempo</h2>
 			${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
@@ -758,6 +762,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return renderMarquee(snap)
 		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
+		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
 			lobbyStep = data.step === 'teams' ? 'teams' : 'config'
 			return void setHtml('full', lobbyHtml(snap))
