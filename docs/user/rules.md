@@ -38,11 +38,12 @@
 
 ### Pruebas
 
-- Pruebas: además del fotograma, el turno puede ser de póster oculto, reparto, personajes o sinopsis. En la sala de espera se elige cuáles entran y en cada turno sale una al azar, con más peso para unas que para otras: fotograma 4, póster oculto 3, sinopsis 2, reparto 1 y personajes 1 (con todas elegidas, más o menos un 36 %, un 27 %, un 18 % y un 9 % cada una de las dos últimas). Valen lo mismo: 3 puntos sin ayuda, 2 con «Más pista» y 1 con «Última pista». Si la película no tiene material para una prueba, sale otra o el fotograma.
+- Pruebas: además del fotograma, el turno puede ser de póster oculto, reparto, personajes, sinopsis o banda sonora. En la sala de espera se elige cuáles entran y en cada turno sale una al azar, con más peso para unas que para otras: fotograma 4, póster oculto 3, sinopsis 2, reparto 1, personajes 1 y banda sonora 1 (con todas elegidas, más o menos un 33 %, un 25 %, un 17 % y un 8 % cada una de las tres últimas). Valen lo mismo: 3 puntos sin ayuda, 2 con «Más pista» y 1 con «Última pista». Si la película no tiene material para una prueba, sale otra o el fotograma.
   - Póster oculto, contra reloj: el cartel sin texto se va descubriendo solo durante 15 segundos (desenfoque, píxeles, casillas que se levantan o un foco que se mueve; cambia cada turno). El descubrimiento va al ritmo del reloj: se nota desde el primer segundo y el cartel queda entero un poco antes de que se acabe el tiempo. Vale 3 los primeros 5 segundos, después 2 y después 1; no tiene «Más pista» ni «Última pista». «¡Lo sé! ¡Para!» (o «¡Para!» si se escribe) y el robo paran el reloj y fijan lo que vale. Después de pararlo, ya no se puede robar. Si se acaba el tiempo, cuenta como «No lo sé». El reloj espera a que se abra el telón.
   - Reparto: primero tres secundarios, después dos más y al final el protagonista. Si solo ponen la voz (películas de animación o papeles de voz), la foto lleva la marca «Voz».
   - Personajes: primero dos personajes secundarios; después los géneros y quién la dirige (nunca la década, que daría pistas para la línea de tiempo), y al final el personaje protagonista. Se saltan los vacíos y los que hacen de sí mismos.
   - Sinopsis: la primera frase; después entera, y al final los géneros y el protagonista. El título se tapa en los textos.
+  - Banda sonora: la tele pone 30 segundos de la música de la película (nunca una canción que se llame como ella). Con «Más pista» vuelve a sonar y sale quién firma la música (o los géneros, si no se sabe); con «Última pista», además, los dos protagonistas. Nunca el año ni el título. Solo suena en la tele, no en los móviles. Si no se encuentra la música de esa película, el turno es de otra prueba. Ya no forma parte de la ronda relámpago.
 
 ### Línea del tiempo
 

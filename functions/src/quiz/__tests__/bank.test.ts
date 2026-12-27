@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { questionsForFilms } from '../bank'
-import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionKind, QuestionStatus, Topic } from '../model'
+import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import { clock, memoryStore } from './fakes'
 
 const question = (id: string, about: string, status = QuestionStatus.Active): Question => ({
@@ -9,6 +9,8 @@ const question = (id: string, about: string, status = QuestionStatus.Active): Qu
 	about,
 	related: [],
 	lang: 'es',
+	category: QuestionCategory.Cinema,
+	type: QuestionType.Trivia,
 	topic: Topic.Trivia,
 	difficulty: Difficulty.Medium,
 	timeSensitive: false,

@@ -46,6 +46,20 @@ export enum Topic {
 	Soundtrack = 'soundtrack',
 }
 
+/** The broad field a question belongs to: everything in Moviola is cinema; music is for La Gira */
+export enum QuestionCategory {
+	Cinema = 'cinema',
+	Music = 'music',
+}
+
+/** What sort of question it is within its category, so a game can ask for one sort (a soundtrack turn, a quote) */
+export enum QuestionType {
+	Trivia = 'trivia',
+	Quote = 'quote',
+	Soundtrack = 'soundtrack',
+	// Room for more: 'title', 'emoji-plot', 'actor-photo', 'frame', 'higher-lower', 'odd-one-out', 'match-character'
+}
+
 export enum Difficulty {
 	Easy = 'easy',
 	Medium = 'medium',
@@ -93,6 +107,11 @@ export interface AudioTrack {
 	id: string
 	title: string
 	artist: string
+	album?: string
+	/** The provider's streamed clip: a link to play, never the audio itself (Apple's terms: stream only) */
+	preview?: string
+	/** The track's page on the provider, which its terms ask to link to */
+	link?: string
 }
 
 /** What a question shows and what answers it, by kind */
@@ -118,6 +137,8 @@ export interface Question {
 	about: string
 	related: string[]
 	lang: string
+	category: QuestionCategory
+	type: QuestionType
 	topic: Topic
 	difficulty: Difficulty
 	body: QuestionBody
@@ -142,6 +163,15 @@ export interface Question {
 	likes: number
 	dislikes: number
 	wrong: number
+}
+
+/**
+ * A question as read from the store. Items stored before `category` and `type` existed lack them
+ * (ADR 0008: readers cope with the old shape): they were all cinema, and their type follows the body.
+ */
+export function readQuestion(stored: Question): Question {
+	const fallback = stored.body?.kind === QuestionKind.Quote ? QuestionType.Quote : stored.body?.kind === QuestionKind.Audio ? QuestionType.Soundtrack : QuestionType.Trivia
+	return { ...stored, category: stored.category ?? QuestionCategory.Cinema, type: stored.type ?? fallback }
 }
 
 /** Longest texts, in characters, so a question fits the TV and a phone */

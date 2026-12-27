@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CATEGORIES } from '../../../web/src/categories'
-import { sameSecret, tmdbRequest } from '../access'
+import { sameSecret, soundtrackRequest, tmdbRequest } from '../access'
 
 const query = (params: Record<string, string | number | boolean>) => new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))
 
@@ -68,5 +68,29 @@ describe('tmdbRequest', () => {
 			const result = tmdbRequest('host', 'discover/movie', query({ ...base, ...category.params }))
 			expect(result.ok, `${category.name}: ${JSON.stringify(result)}`).toBe(true)
 		}
+	})
+})
+
+describe('soundtrackRequest', () => {
+	it('lets the screen ask for a film by TMDB id, title, original title and year', () => {
+		expect(soundtrackRequest('host', query({ id: '578', title: 'Tiburón', original: 'Jaws', year: '1975' }))).toEqual({ ok: true, film: { id: 578, title: 'Tiburón', original: 'Jaws', year: 1975 } })
+		expect(soundtrackRequest('host', query({ id: '348', title: 'Alien', year: '1979' }))).toEqual({ ok: true, film: { id: 348, title: 'Alien', year: 1979 } })
+	})
+
+	it.each(['pad', 'viewer'] as const)('refuses a %s token: only the screen plays the soundtrack', (role) => {
+		expect(soundtrackRequest(role, query({ id: '348', title: 'Alien', year: '1979' }))).toEqual({ ok: false, status: 403, error: 'Este mando no puede pedir eso.' })
+	})
+
+	it.each([
+		['no film id', { title: 'Alien', year: '1979' }],
+		['a film id that is not one', { id: '34x', title: 'Alien', year: '1979' }],
+		['no title', { id: '348', year: '1979' }],
+		['an empty title', { id: '348', title: ' ', year: '1979' }],
+		['a title too long', { id: '348', title: 'x'.repeat(201), year: '1979' }],
+		['no year', { id: '348', title: 'Alien' }],
+		['a year that is not one', { id: '348', title: 'Alien', year: '79a' }],
+		['an unknown parameter', { id: '348', title: 'Alien', year: '1979', term: 'anything' }],
+	])('refuses %s', (_, params) => {
+		expect(soundtrackRequest('host', query(params))).toMatchObject({ ok: false, status: 400 })
 	})
 })

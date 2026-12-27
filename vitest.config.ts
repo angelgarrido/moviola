@@ -36,6 +36,8 @@ export default defineConfig({
 				'web/src/spatial.ts',
 				'web/src/lightning.ts',
 				'functions/src/access.ts',
+				'functions/src/audio/itunesSelect.ts',
+				'functions/src/audio/bank.ts',
 				'functions/src/token.ts',
 				'functions/src/topics.ts',
 				'functions/src/quiz/model.ts',

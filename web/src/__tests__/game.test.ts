@@ -1220,6 +1220,81 @@ describe('huecos de la línea de tiempo', () => {
 	})
 })
 
+describe('soundtrack turns («Banda sonora»)', () => {
+	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes', composer: 'Lola Compositora' }
+
+	/** A game whose lookup records what it was asked for and answers `answer` */
+	async function soundtrackGame(answer: () => Promise<typeof CLIP | null>, options: Partial<Options> = {}, random?: () => number) {
+		const asked: { id: number; title: string; year: number }[] = []
+		const soundtrack: Deps['soundtrack'] = (film) => {
+			asked.push(film)
+			return answer()
+		}
+		const game = await newGame({ clues: ['soundtrack'], ...options }, 2, { soundtrack, ...(random ? { random } : {}) })
+		return { ...game, asked }
+	}
+
+	it("plays the film's clip on the screen, looked up by the film while the turn loads", async () => {
+		const { game, s, asked } = await soundtrackGame(async () => CLIP)
+		const film = secret(game)
+		expect(asked).toEqual([expect.objectContaining({ id: film.id, title: film.title, year: film.year })])
+		expect(s.phase).toBe('guess')
+		expect(s.clue).toEqual({ kind: 'soundtrack', audio: { url: CLIP.url, by: 'iTunes' }, extra: [] })
+		expect(s.frame).toBeUndefined()
+	})
+
+	it('gives the composer with «Más pista» and the leads too with the last clue, for 3, 2 and 1 points', async () => {
+		const { game, s } = await soundtrackGame(async () => CLIP)
+		expect([s.guess!.canOpen, s.guess!.canHint]).toEqual([true, true])
+		await game.command(0, { a: 'open' })
+		expect((s.clue as { extra: string[] }).extra).toEqual(['Música de Lola Compositora'])
+		await game.command(0, { a: 'hint' })
+		expect((s.clue as { extra: string[] }).extra).toEqual(['Música de Lola Compositora', expect.stringMatching(/^Con /)])
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams.map((t) => t.score)).toEqual([POINTS.hinted + POINTS.placed, 0])
+	})
+
+	it('never publishes the title or the year before the reveal', async () => {
+		const { game, snapshots } = await soundtrackGame(async () => CLIP)
+		const { title, year } = secret(game)
+		await game.command(0, { a: 'open' })
+		await game.command(0, { a: 'hint' })
+		for (const snapshot of snapshots) {
+			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
+			expect(JSON.stringify(snapshot.clue ?? {})).not.toContain(String(year))
+		}
+	})
+
+	it.each([
+		['finds nothing', async () => null],
+		[
+			'fails',
+			async () => {
+				throw new Error('offline')
+			},
+		],
+	])('picks another kind when the lookup %s', async (_, answer) => {
+		// A draw this low picks the soundtrack, the first kind listed
+		const { s, asked } = await soundtrackGame(answer, { clues: ['soundtrack', 'synopsis'] }, () => 0.01)
+		expect(asked).toHaveLength(1)
+		expect(s.phase).toBe('guess')
+		expect(s.clue?.kind).toBe('synopsis')
+	})
+
+	it('falls back to the frame when the soundtrack was the only kind', async () => {
+		const { s } = await soundtrackGame(async () => null)
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+
+	it('is never chosen on a screen without a lookup', async () => {
+		const { s } = await newGame({ clues: ['soundtrack'] })
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+})
+
 describe('quiz clues', () => {
 	const QUIZ_KINDS: ClueKind[] = ['poster', 'cast', 'characters', 'synopsis']
 
@@ -1350,7 +1425,7 @@ describe('quiz clues', () => {
 
 	it('offers every kind by default', async () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis'])
+		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack'])
 	})
 })
 

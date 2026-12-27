@@ -83,6 +83,8 @@ describe('writing and checking questions for a film', () => {
 			expect.objectContaining({
 				id: 'q1',
 				about: 'film:578',
+				category: 'cinema',
+				type: 'trivia',
 				related: ['person:488'],
 				lang: 'es',
 				topic: Topic.Production,

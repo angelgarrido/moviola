@@ -2,7 +2,8 @@
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
 import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
-import type { Role, Tmdb } from './types'
+import { DEMO_CLIP } from './sound'
+import type { Role, SoundtrackClip, Tmdb } from './types'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
 export const DEMO = !API_URL || new URLSearchParams(location.search).has('demo')
@@ -63,6 +64,26 @@ export function makeTmdb(token: string): Tmdb {
 		}
 		if (!response.ok) throw new Error(`TMDB ha respondido con el error ${response.status}. Prueba otra vez en un momento.`)
 		return response.json()
+	}
+}
+
+/**
+ * A clip from the film's soundtrack, looked up by the API (only the screen's token may), or null when
+ * there is none or anything fails: the turn then takes another kind of clue. The server keeps each
+ * film's track in the question bank, so it asks iTunes only once per film.
+ */
+export function makeSoundtrack(token: string): (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null> {
+	if (DEMO) return async () => ({ url: DEMO_CLIP, by: 'la demo', composer: 'la orquesta de la demo' })
+	return async (film) => {
+		const query = new URLSearchParams({ id: String(film.id), title: film.title, year: String(film.year), ...(film.original ? { original: film.original } : {}) })
+		try {
+			const response = await fetch(`${API_URL}/soundtrack?${query}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) })
+			if (!response.ok) return null
+			const { track } = await response.json()
+			return track?.previewUrl ? { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}) } : null
+		} catch {
+			return null
+		}
 	}
 }
 

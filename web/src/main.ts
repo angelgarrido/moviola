@@ -2,7 +2,7 @@
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
-import { ApiError, createRoom, DEMO, fetchInvite, joinRoom, makeTmdb, type Session } from './api'
+import { ApiError, createRoom, DEMO, fetchInvite, joinRoom, makeSoundtrack, makeTmdb, type Session } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
 import { deviceName, joinMessage } from './device'
@@ -12,7 +12,7 @@ import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } fro
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
 import { readSavedHost, readSavedPad } from './session'
-import { unlockSound } from './sound'
+import { playClip, stopClip, unlockSound } from './sound'
 import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
 import type { Options, PadMessage, Snapshot } from './types'
@@ -189,14 +189,36 @@ async function host(session: Session, saved?: unknown) {
 
 	// Saving starts once the game exists: its constructor already publishes while it sets up its teams
 	let save: (() => void) | null = null
+	// A soundtrack turn's clip plays on the screen only: again with each new level, and it stops when the clue goes
+	let clipKey = ''
+	const playTurnClip = (snapshot: Snapshot) => {
+		const clue = snapshot.clue?.kind === 'soundtrack' ? snapshot.clue : undefined
+		const key = clue ? `${snapshot.turn}:${clue.extra.length}:${clue.audio.url}` : ''
+		if (key === clipKey) return
+		clipKey = key
+		if (clue) playClip(clue.audio.url)
+		else stopClip()
+	}
 	const publish = (snapshot: Snapshot) => {
 		ui?.update(snapshot)
+		playTurnClip(snapshot)
 		channel?.publish(snapshot)
 		if (snapshot.phase === 'lobby') saveOptions(snapshot.opts)
 		save?.()
 	}
 	const tmdb = DEMO ? makeTmdb(session.token) : cachedDiscover(makeTmdb(session.token), browserStorage())
-	const game = new Game({ tmdb, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => performance.now(), random: Math.random, played: playedMovies(), onChange: publish }, session.room)
+	const game = new Game(
+		{
+			tmdb,
+			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+			now: () => performance.now(),
+			random: Math.random,
+			played: playedMovies(),
+			onChange: publish,
+			soundtrack: makeSoundtrack(session.token),
+		},
+		session.room,
+	)
 	save = () => saveHost(session, game.save())
 	game.setOptions(loadOptions())
 	// Back from a reload: the same room, scores, turn and movie

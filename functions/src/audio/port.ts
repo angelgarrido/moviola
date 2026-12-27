@@ -1,0 +1,26 @@
+// The audio provider port (ADR 0016): find a track from a film's soundtrack and give a playable
+// preview. Each provider is one implementation behind it; the game only ever sees a `SoundtrackTrack`.
+
+export interface SoundtrackFilm {
+	title: string
+	/** The title in the film's own language: music stores list most soundtracks under it */
+	original?: string
+	year: number
+}
+
+/** What a question stores and plays: which provider and track, never the audio itself */
+export interface SoundtrackTrack {
+	provider: 'itunes'
+	id: string
+	title: string
+	artist: string
+	album: string
+	/** A short clip (iTunes: 30 s), streamed from the provider */
+	previewUrl: string
+	/** The track's page on the provider, which its terms ask to link to */
+	link: string
+}
+
+export interface AudioProvider {
+	soundtrack(film: SoundtrackFilm): Promise<SoundtrackTrack | null>
+}
