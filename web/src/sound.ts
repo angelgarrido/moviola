@@ -51,7 +51,7 @@ export function playSound(kind: SoundKind, seed = 0) {
 
 // ── Recordings ──────────────────────────────────────────────────────────────
 // A few moments sound better with a real recording than synthesised (a crowd, applause, a
-// projector). They are optional files in `web/public/sounds/` (see docs/sounds.md): each one
+// projector). They are optional files in `web/public/sounds/` (see docs/brand/sounds.md): each one
 // plays under the moment's synthesised sound, and a missing file just leaves the synthesised one.
 
 const RECORDINGS: Partial<Record<SoundKind, { file: string; volume: number }>> = {

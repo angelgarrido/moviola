@@ -1,0 +1,53 @@
+# Reglas
+
+## Empezar rápido
+
+1. Abrid Moviola en la tele y pulsad «Crear partida». La primera vez pide el código de anfitrión.
+2. Elegid los ajustes y pasad a los equipos.
+3. Escanead el QR con el móvil y elegid equipo.
+4. Pulsad «Empezar». ¿La sabéis? «¡Lo sé!» y decidla en voz alta.
+
+## Reglas completas
+
+### Sala de espera y partida
+
+- La sala de espera va en dos pasos: primero los ajustes de la partida y después los equipos, con el QR para unirse.
+- Desde el móvil se elige equipo o mirar, y se puede añadir un equipo más. Cada mando puede cambiar el nombre de su equipo antes de empezar. Si alguien se equivoca de equipo, en la sala de espera basta con tocar el equipo correcto en su móvil; durante la partida está «Cambiar de equipo» arriba.
+- Durante la partida, la pantalla tiene «Terminar partida» junto a «Silenciar» y «Pantalla completa»: pide confirmación y vuelve a la sala de espera con los mismos equipos y mandos. Se pierden los puntos de esa partida.
+- Al acabar la partida, cualquier mando puede pulsar «Jugar otra» (mismos equipos y ajustes) o «Cambiar equipos o ajustes», igual que desde la pantalla.
+- Si la tele enseña una versión antigua: tras un despliegue, la portada tiene el botón «Recargar la última versión»: vacía lo que el navegador tenga guardado y vuelve a pedir la página y sus archivos. El botón sale en todos los stages menos en `prod`. Al lado sale la fecha de la versión cargada, para comparar dos dispositivos de un vistazo.
+
+### Adivinar la película
+
+- La respuesta se dice en voz alta por defecto; escribir el título es la alternativa. En voz alta, el equipo que lo sabe pulsa «¡Lo sé!» y lo dice; después un rival pulsa «Destapar», el título sale en la pantalla y ese rival decide si acertó. Nadie juzga su propia respuesta. Si ningún rival tiene mando, los botones salen en la pantalla.
+- Tiempo para responder (en la sala de espera: 20, 30 o 45 segundos, o sin límite; 30 por defecto): si el equipo no responde a tiempo, cuenta como «No lo sé» y pasa el rebote. El equipo del rebote y el que roba tienen la mitad; si se les acaba, el rebote es «Paso» y el robo cuenta como fallido. «¡Lo sé!» para el reloj, y la moviola lo detiene mientras se ve. El póster oculto tiene sus propios 15 segundos. Colocar en la línea de tiempo también tiene ese tiempo (la mitad en un rebote de línea); si se acaba, cuenta como «No lo sé» al colocar.
+- «No lo sé» nunca resta. Fallar sí: −1 al fallar la película (escribiendo, solo si fallan los dos intentos), −1 al colocar en un hueco equivocado y −3 en un robo fallido.
+- Dificultad del fotograma (en la sala de espera): «Recorte ampliado», por defecto, enseña primero un trozo ampliado del fotograma, y «Abrir plano» lo enseña entero; «Fotograma completo» lo enseña entero desde el principio.
+- Dos intentos para decir la película: 3 puntos a la primera vista, 2 con el plano abierto, 1 tras la moviola. Otra película de la misma saga asegura 1 punto. También para el equipo del rebote y para el que roba: si dicen (o escriben) otra de la saga se llevan ese punto y no la penalización.
+- En cuanto se acaba la adivinanza (se acierte o no), la pantalla muestra el título para que todos sepan qué película era; el año sigue oculto hasta el final, porque es lo que se coloca.
+- Título original: cuando TMDB lo da y es distinto del título en español, sale en pequeño debajo del título al destapar la respuesta y al final del turno, y también en la lista al escribir el título.
+- «Destapar», «Acertó» y «Falló» tardan un segundo y medio en aceptar el toque desde que aparecen, para que nadie destape sin querer al ir a pulsar «¡Robo!» justo cuando roba otro equipo.
+
+### Pruebas
+
+- Pruebas: además del fotograma, el turno puede ser de póster oculto, reparto, personajes o sinopsis. En la sala de espera se elige cuáles entran y en cada turno sale una al azar, con más peso para unas que para otras: fotograma 4, póster oculto 3, sinopsis 2, reparto 1 y personajes 1 (con todas elegidas, más o menos un 36 %, un 27 %, un 18 % y un 9 % cada una de las dos últimas). Valen lo mismo: 3 puntos sin ayuda, 2 con «Más pista» y 1 con «Última pista». Si la película no tiene material para una prueba, sale otra o el fotograma.
+  - Póster oculto, contra reloj: el cartel sin texto se va descubriendo solo durante 15 segundos (desenfoque, píxeles, casillas que se levantan o un foco que se mueve; cambia cada turno). El descubrimiento va al ritmo del reloj: se nota desde el primer segundo y el cartel queda entero un poco antes de que se acabe el tiempo. Vale 3 los primeros 5 segundos, después 2 y después 1; no tiene «Más pista» ni «Última pista». «¡Lo sé! ¡Para!» (o «¡Para!» si se escribe) y el robo paran el reloj y fijan lo que vale. Después de pararlo, ya no se puede robar. Si se acaba el tiempo, cuenta como «No lo sé». El reloj espera a que se abra el telón.
+  - Reparto: primero tres secundarios, después dos más y al final el protagonista. Si solo ponen la voz (películas de animación o papeles de voz), la foto lleva la marca «Voz».
+  - Personajes: primero dos personajes secundarios; después los géneros y quién la dirige (nunca la década, que daría pistas para la línea de tiempo), y al final el personaje protagonista. Se saltan los vacíos y los que hacen de sí mismos.
+  - Sinopsis: la primera frase; después entera, y al final los géneros y el protagonista. El título se tapa en los textos.
+
+### Línea del tiempo
+
+- Línea de tiempo: +2 si la colocas en el hueco correcto por año, y te la quedas; −1 si el hueco es otro; «No lo sé» no suma ni resta. En el móvil se toca un hueco para elegirlo, la pantalla lo enseña a todos para que se pueda discutir y «Colocar aquí» lo confirma.
+
+### Rebotes y robos
+
+- Rebote de película: si el equipo dice «No lo sé» o falla escribiendo, el siguiente tiene un intento por 2 puntos; fallarlo resta 1. Con el título ya destapado no hay rebote.
+- Rebote de línea: si la coloca mal o dice «No lo sé», el siguiente puede colocarla en la suya (+2 y se la queda; fallar no resta).
+- Un rebote, de película o de línea, va a un solo equipo y una sola vez. Con dos equipos pasa solo al otro. Con tres o más hay que pedirlo: sale el botón «¡Rebote!» y se lo lleva el primero que lo pulse; si nadie lo pulsa en 10 segundos, no hay rebote.
+- Robo: mientras otro equipo adivina, cualquiera puede pulsar ¡Robo! (2 por equipo y partida). Si acierta se lleva los puntos de la película y la coloca en su línea; cada fallo, de película o de línea, le resta 3. Durante un robo siguen valiendo los rebotes.
+
+### Películas
+
+- Películas: cada categoría saca las suyas de las más votadas en TMDB, a elegir entre «Muy conocidas» (unas 300), «Conocidas» (unas 1.000, por defecto) y «Para cinéfilos» (unas 3.000). Con «Sin cortos», activado por defecto, se dejan fuera las películas de menos de 30 minutos.
+- Sin repeticiones: la pantalla recuerda las películas ya jugadas y no las repite mientras queden otras en las categorías elegidas. «Olvidar películas jugadas», en la sala de espera, empieza de cero. Las listas de películas de TMDB también se guardan en la pantalla durante 30 días, así que repetir categorías apenas hace peticiones.
