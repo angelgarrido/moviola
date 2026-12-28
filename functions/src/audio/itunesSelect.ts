@@ -123,6 +123,12 @@ function isFilmAlbum(name: string, released: number, film: SoundtrackFilm): bool
 	return otherScript && soundtrack && withFilm
 }
 
+/** Whether a track's name holds the film's title or its album's, even without the article: it would give the answer away */
+export function givesTitleAway(name: string, album: string, film: SoundtrackFilm): boolean {
+	const giveaways = [...plainTitles(film), piece(album)].filter((title) => title.length >= 2).flatMap((title) => [title, title.replace(ARTICLE, '')])
+	return has(name, giveaways)
+}
+
 const yearOf = (result: ItunesSong) => Number(result.releaseDate?.slice(0, 4))
 
 /** The ids of the film's own albums in an album search, the one closest to the film's year first */
@@ -160,14 +166,12 @@ type Candidate = Required<Pick<ItunesSong, 'trackId' | 'trackName' | 'collection
  * ever plays the first (bank.ts).
  */
 export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm, max = 3): SoundtrackTrack[] {
-	const titles = plainTitles(film)
 	const kept: { song: Candidate; name: string }[] = []
 	for (const song of results) {
 		if (song.wrapperType !== 'track' || song.kind !== 'song' || !song.trackId || !song.trackName || !song.collectionName || !song.previewUrl?.startsWith(PREVIEW_HOST)) continue
 		if (!isFilmAlbum(song.collectionName, yearOf(song), film)) continue
 		const name = song.trackName.replace(FROM_NOTE, '').trim()
-		const giveaways = [...titles, piece(song.collectionName)].filter((title) => title.length >= 2).flatMap((title) => [title, title.replace(ARTICLE, '')])
-		if (!name || has(name, giveaways)) continue
+		if (!name || givesTitleAway(name, song.collectionName, film)) continue
 		if (has(`${song.trackName} ${song.collectionName} ${song.artistName ?? ''}`, NOT_ORIGINAL)) continue
 		kept.push({ song: song as Candidate, name })
 	}

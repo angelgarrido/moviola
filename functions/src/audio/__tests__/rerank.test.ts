@@ -42,13 +42,19 @@ describe('re-ranking the kept soundtrack tracks of a film', () => {
 
 	it("keeps a new best track's album cover with it", () => {
 		const covered = { ...SHALLOW, artwork: 'https://is1-ssl.mzstatic.com/image/shallow/300x300bb.jpg' }
-		const change = rerankStored(STAR, kept([BLACK_EYES]), [covered], deps)
+		const change = rerankStored(STAR, kept([BLACK_EYES]), [scored(covered, 6), scored(BLACK_EYES, 4)], deps)
 		expect(change?.question.body).toMatchObject({ track: { id: SHALLOW.id, artwork: covered.artwork } })
 	})
 
-	it('moves a track the lookup no longer offers, as one that now gives the title away', () => {
-		const questions = kept([BLACK_EYES, SHALLOW])
+	it("moves a track that gives the title away under today's rules", () => {
+		const questions = kept([track('1', 'A Star Is Born Overture'), SHALLOW])
 		expect(rerankStored(STAR, questions, [scored(SHALLOW, 4), scored(ALRIGHT, 4)], deps)?.question.id).toBe('q2')
+	})
+
+	// A search holds 25 results: a track missing from one is not a worse track (Forrest Gump's «San Francisco»)
+	it('keeps a track the lookup merely did not find this time', () => {
+		const questions = kept([BLACK_EYES, SHALLOW])
+		expect(rerankStored(STAR, questions, [scored(SHALLOW, 9), scored(ALRIGHT, 4)], deps)).toBeNull()
 	})
 
 	describe('only on a clear win over the track played now', () => {

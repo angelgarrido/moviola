@@ -3,7 +3,7 @@
 // is not the one the game plays, moves it ahead (or keeps it, when it was never kept). Free (no model,
 // no key) and paced to iTunes' limit. A dry run by default: it lists what it would change. It only
 // changes a film when today's best beats the track played now by --margin points (2 by default, see
-// RERANK_MARGIN), or when the track played now is no longer a candidate.
+// RERANK_MARGIN), or when the name of the track played now gives the title away.
 // Run: npm run quiz:soundtracks-rerank -- --stage <dev|prod> [film ids…] [--margin <n>] [--write] [--yes]
 // Writing to prod needs --yes as well.
 
