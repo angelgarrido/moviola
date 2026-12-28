@@ -665,10 +665,11 @@ export class Game {
 		if (s.phase === 'place' && cmd.a === 'skip' && teamId === s.actor) return this.skipPlace()
 		if (s.phase !== 'guess' || !turn || !s.guess || turn.busy || s.guess.hinting) return
 
+		// A «Quiz» turn is always answered with an option on the team's own controls, also aloud: the pick
+		// is final, so there is no «¡Lo sé!», nothing to uncover and no verdict to give
+		if (turn.quiz && (cmd.a === 'know' || cmd.a === 'uncover' || cmd.a === 'judge')) return
 		// Voice mode: the answering team never uncovers or judges its own answer; a rival does
 		if (cmd.a === 'uncover') return this.isRival(teamId) && s.guess.claimed && !s.guess.answer ? this.uncover() : undefined
-		// A «Quiz» turn has no saga to name: only right or wrong
-		if (cmd.a === 'judge' && turn.quiz && cmd.v === 'saga') return
 		if (cmd.a === 'judge') return this.isRival(teamId) && s.guess.answer ? this.judge(cmd.v) : undefined
 		if (cmd.a === 'steal') return this.steal(teamId)
 		if (teamId !== s.actor) return
@@ -678,8 +679,7 @@ export class Game {
 				if (s.opts.aloud || turn.quiz) return
 				return this.isExact(cmd) ? this.onCorrect() : this.onWrong(cmd)
 			case 'pick':
-				// Typing, a «Quiz» turn is answered with an option; aloud it is said and a rival judges it
-				if (!turn.quiz || s.opts.aloud || !Number.isInteger(cmd.i) || cmd.i < 0 || cmd.i >= this.quizOptions()) return
+				if (!turn.quiz || !Number.isInteger(cmd.i) || cmd.i < 0 || cmd.i >= this.quizOptions()) return
 				return this.quizAnswered(cmd.i === turn.quiz.answer, true)
 			case 'giveup':
 				return this.onWrong(null)
@@ -791,7 +791,6 @@ export class Game {
 	private onCorrect() {
 		const s = this.snap
 		const turn = this.current!
-		if (turn.quiz) return this.quizAnswered(true, true)
 		const actor = s.teams[s.actor]
 		this.fx('correct', actor.id)
 		if (s.kind === 'steal') {
@@ -1082,16 +1081,7 @@ export class Game {
 
 	private uncover() {
 		const s = this.snap
-		const { movie, quiz, clue } = this.current!
-		if (quiz && clue?.[0].kind === 'quiz') {
-			// The right option, so the room can judge what the team said
-			const right = clue[0].options[quiz.answer]
-			this.current!.clue = [{ ...clue[0], answer: quiz.answer }]
-			this.showClue()
-			s.guess!.answer = { title: right }
-			this.fx('uncover', s.actor, right)
-			return this.emit()
-		}
+		const { movie } = this.current!
 		s.guess!.answer = { title: movie.title, original: originalTitle(movie), saga: movie.saga?.name }
 		this.fx('uncover', s.actor, movie.title) // the title is public from here on
 		this.emit()

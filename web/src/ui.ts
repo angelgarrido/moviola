@@ -32,6 +32,10 @@ export interface UiContext {
 	changeTeam?: (team?: number) => void
 	/** Phones only: this phone's vote on a bank question of the lightning round */
 	vote?: (question: string, vote: BankVote) => void
+	/** Only on the screen: close the room for everyone, then open a new lobby or go to the home screen */
+	closeRoom?: (next: 'lobby' | 'home') => void
+	/** Only on the screen, on every stage but prod: «Recargar la última versión» */
+	reload?: () => void
 }
 
 const VOTE_BUTTONS: [BankVote, string][] = [
@@ -183,16 +187,27 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	// ── Cabecera ────────────────────────────────────────────────────────────────
 
-	/** The TV asks before ending a game: one stray tap must not throw away everyone's scores */
-	let confirmingEnd = false
+	/**
+	 * The TV asks before ending a game or leaving to the home screen: one stray press must not throw
+	 * away everyone's scores or close the room. In the page, not a browser dialog, so a remote can answer it.
+	 */
+	let confirming: 'end' | 'home' | null = null
 	/** A phone's «ⓘ» details under the header: the room, the settings, the connection, the version */
 	let infoOpen = false
 
-	function endGameHtml(inGame: boolean) {
-		if (!ctx.host || !inGame) return ''
-		if (!confirmingEnd) return '<button class="ghost small" data-ui="endGame">Terminar partida</button>'
-		return `<span class="confirm-end">¿Terminar la partida? Se pierden los puntos.
-			<button class="primary small" data-ui="endGameYes">Sí, terminar</button><button class="ghost small" data-ui="endGameNo">Seguir jugando</button></span>`
+	function hostMenuHtml(inGame: boolean) {
+		if (!ctx.host) return ''
+		if (confirming === 'end') {
+			return `<span class="confirm-end">¿Terminar la partida? Se pierden los puntos y se abre una sala nueva.
+			<button class="primary small" data-ui="endGameYes">Sí, terminar</button><button class="ghost small" data-ui="confirmNo">Seguir jugando</button></span>`
+		}
+		if (confirming === 'home') {
+			return `<span class="confirm-end">¿Salir al inicio? Se cierra la sala${inGame ? ' y se pierden los puntos' : ''}.
+			<button class="primary small" data-ui="homeYes">Sí, salir</button><button class="ghost small" data-ui="confirmNo">${inGame ? 'Seguir jugando' : 'Quedarse'}</button></span>`
+		}
+		return `${inGame ? '<button class="ghost small" data-ui="endGame">Terminar partida</button>' : ''}
+			<button class="ghost small" data-ui="home">Salir al inicio</button>
+			${inGame && ctx.reload ? '<button class="ghost small" data-ui="reload">Recargar la última versión</button>' : ''}`
 	}
 
 	/** What the phone leaves out to fit one screen, for whoever wants to check it */
@@ -218,7 +233,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const kicker = myTurn ? '¡Os toca!' : (KICKER[`${s.phase}:${s.kind}`] ?? '')
 		const me = ctx.role === 'pad' && ctx.team != null ? s.teams[ctx.team] : null
 		const round = inGame ? `<span class="round">Ronda ${Math.floor(s.turn / s.teams.length) + 1} de ${s.opts.rounds}</span>` : ''
-		if (!inGame) confirmingEnd = false
+		if (!inGame && confirming === 'end') confirming = null
 		const info = ctx.role === 'pad' && inGame
 		setHtml(
 			'marquee',
@@ -240,7 +255,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${ctx.role === 'host' && s.phase === 'lobby' ? '<button class="ghost small" data-ui="guide" data-guide-open>¿Cómo se juega?</button>' : ''}
 				${ctx.role === 'host' ? `<button class="ghost small" data-ui="sound">${isMuted() ? 'Activar sonido' : 'Silenciar'}</button>` : ''}
 				${ctx.role === 'host' && 'requestFullscreen' in document.documentElement ? '<button class="ghost small" data-ui="fullscreen">Pantalla completa</button>' : ''}
-				${endGameHtml(inGame)}
+				${hostMenuHtml(inGame)}
 			</div>
 			${info && infoOpen ? padInfoHtml(s, me) : ''}`,
 		)
@@ -705,7 +720,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const typing =
 			options ||
 			`<label>¿Qué película es?<input id="guess" type="text" autocomplete="off" placeholder="Escribe el título y elige de la lista" data-team="${t}" ${busy}></label><ul class="sugg" id="sugg"></ul>`
-		const body = s.opts.aloud ? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}` : `${stop}${typing}`
+		// Aloud too: the options are picked, never said and judged (see `quizAnswered`)
+		const body = quiz ? options : s.opts.aloud ? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}` : `${stop}${typing}`
 		const helps = `${g.canOpen ? actButton(t, 'open', s.clue ? 'Más pista' : 'Abrir plano') : ''}${g.canHint ? actButton(t, 'hint', s.clue ? 'Última pista' : '¡A la moviola!') : ''}${actButton(t, 'giveup', s.kind === 'turn' ? 'No lo sé' : 'Paso', 'ghost', busy)}`
 		return `${body}<p class="msg" id="msg"></p><div class="row">${helps}</div>${steals ? `<div class="steals">${steals}</div>` : ''}`
 	}
@@ -1178,14 +1194,21 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return void done.catch(() => {})
 		}
 		if (!host) return
-		if (data.ui === 'endGame' || data.ui === 'endGameNo') {
-			confirmingEnd = data.ui === 'endGame'
-			return renderMarquee(snap)
+		if (data.ui === 'endGame' || data.ui === 'home' || data.ui === 'confirmNo') {
+			const opener = confirming === 'home' ? 'home' : 'endGame'
+			confirming = data.ui === 'confirmNo' ? null : data.ui === 'home' ? 'home' : 'end'
+			renderMarquee(snap)
+			// The remote lands on the safe answer when asked, and back on the button when it says no
+			const next = confirming ? '[data-ui="confirmNo"]' : `[data-ui="${opener}"]`
+			return root.querySelector<HTMLElement>(next)?.focus({ preventScroll: true })
 		}
-		if (data.ui === 'endGameYes') {
-			confirmingEnd = false
-			return host.backToLobby()
+		if (data.ui === 'endGameYes' || data.ui === 'homeYes') {
+			confirming = null
+			// Ends the game first, so its votes are counted, then closes the room
+			host.backToLobby()
+			return ctx.closeRoom?.(data.ui === 'endGameYes' ? 'lobby' : 'home')
 		}
+		if (data.ui === 'reload') return ctx.reload?.()
 		if (data.ui === 'adjust') host.adjustScore(Number(data.team), Number(data.delta))
 		if (data.ui === 'avatar') host.cycleAvatar(Number(data.team))
 		if (data.ui === 'addTeam') host.addTeam()

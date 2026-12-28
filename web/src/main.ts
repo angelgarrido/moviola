@@ -27,7 +27,7 @@ import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
-import { readSavedHost, readSavedPad } from './session'
+import { closedSnapshot, readSavedHost, readSavedPad, startupPlan } from './session'
 import { playClip, stopClip, unlockSound } from './sound'
 import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
@@ -49,6 +49,10 @@ const PLAYED_LIMIT = 3000
 const BANK_SEEN_KEY = 'moviolaBankSeen'
 const BANK_SEEN_LIMIT = 300
 const HEARTBEAT_MS = 4000
+/** Set by a TV that closed its room for a new one, so the next page load opens a fresh room */
+const FRESH_ROOM_KEY = 'moviolaFreshRoom'
+/** Time for the closing snapshot to leave before the channel is shut */
+const CLOSE_FLUSH_MS = 600
 const PAD_HELLO_MS = 15000
 const PAD_TIMEOUT_MS = 40000
 const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -237,7 +241,10 @@ async function host(session: Session, saved?: unknown) {
 		if (clue) playClip(clue.audio.url)
 		else stopClip()
 	}
+	// Once the room is closed nothing more goes out, and nothing is saved for a reload to resume
+	let closing = false
 	const publish = (snapshot: Snapshot) => {
+		if (closing) return
 		ui?.update(snapshot)
 		playTurnClip(snapshot)
 		channel?.publish(snapshot)
@@ -307,18 +314,43 @@ async function host(session: Session, saved?: unknown) {
 
 	app.innerHTML = ''
 	// The QR and the typed code appear once the first invite arrives
-	ui = createUi(app, { role: 'host', team: null, host: game, search: makeTmdb(session.token), act: (team, cmd) => void game.command(team, cmd) })
+	/**
+	 * Rooms are signed tokens with no server state, so closing one means the screen stops: a last
+	 * `closed` snapshot tells the phones, then no heartbeat, no channel and no saved game. The page then
+	 * loads again, as a new room (`FRESH_ROOM_KEY`) or as the home screen.
+	 */
+	const closeRoom = async (next: 'lobby' | 'home') => {
+		if (closing) return
+		closing = true
+		clearInterval(heartbeat)
+		forgetHost()
+		channel?.publish(closedSnapshot(game.snap))
+		await new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS))
+		channel?.close()
+		if (next === 'lobby') markFreshRoom()
+		location.replace(withParams({}))
+	}
+	const reload = offersReload(import.meta.env.VITE_STAGE) ? () => void reloadLatest(browserReloadEnv()) : undefined
+	ui = createUi(app, {
+		role: 'host',
+		team: null,
+		host: game,
+		search: makeTmdb(session.token),
+		act: (team, cmd) => void game.command(team, cmd),
+		closeRoom: (next) => void closeRoom(next),
+		reload,
+	})
 	channel = openChannel(session, onPadMessage, (status) => ui?.setStatus(status))
 	ui.update(clone(game.snap))
 	keepInviteFresh(session, (invite) => ui?.setJoin(withParams({ sala: session.room, inv: invite }), formatJoinCode(session.room, invite)))
 
 	// El latido repara mensajes perdidos y pone al día a los espectadores, que no pueden pedir el estado
-	setInterval(() => {
+	const heartbeat = setInterval(() => {
 		countPads()
 		channel?.publish(clone(game.snap))
 	}, HEARTBEAT_MS)
 	addEventListener('beforeunload', (event) => {
-		if (game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault()
+		if (!closing && game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault()
 	})
 }
 
@@ -477,6 +509,35 @@ function forgetHost() {
 	}
 }
 
+function markFreshRoom() {
+	try {
+		sessionStorage.setItem(FRESH_ROOM_KEY, '1')
+	} catch {
+		// without storage the TV opens on the home screen instead of a new lobby
+	}
+}
+
+/** Whether the TV asked for a new room before this load; asked only once */
+function takeFreshRoom(): boolean {
+	try {
+		const fresh = sessionStorage.getItem(FRESH_ROOM_KEY) === '1'
+		sessionStorage.removeItem(FRESH_ROOM_KEY)
+		return fresh
+	} catch {
+		return false
+	}
+}
+
+/** A new room straight away, with the host code this TV already gave; the home screen if that fails */
+async function hostNewRoom() {
+	showMessage('Nueva partida', 'Abriendo una sala nueva…')
+	try {
+		await host(await createRoom(DEMO ? '' : savedHostCode()))
+	} catch {
+		home()
+	}
+}
+
 function savedHost() {
 	try {
 		return readSavedHost(sessionStorage.getItem(HOST_KEY))
@@ -576,6 +637,7 @@ async function join(room: string, invite: string | undefined) {
 		session,
 		(snapshot: Snapshot) => {
 			if (!snapshot || snapshot.room !== room) return
+			if (snapshot.closed) return roomClosed()
 			latest = snapshot
 			if (ui) return ui.update(snapshot)
 			if (choice !== undefined && (choice === null || snapshot.teams[choice])) return startUi()
@@ -587,14 +649,29 @@ async function join(room: string, invite: string | undefined) {
 		},
 	)
 
-	setInterval(hello, PAD_HELLO_MS)
+	/** The screen closed the room: this phone stops and forgets it, so a reload doesn't try to go back */
+	function roomClosed() {
+		clearInterval(helloTimer)
+		channel.close()
+		ui = null
+		try {
+			sessionStorage.removeItem(PAD_SESSION_KEY)
+			sessionStorage.removeItem(teamKey)
+		} catch {
+			// nothing stored, nothing to forget
+		}
+		showMessage('La partida ha terminado', 'La tele ha cerrado la sala. Para jugar otra, escanea el QR nuevo que sale en ella.', { label: 'Volver al inicio', href: withParams({}) })
+	}
+
+	const helloTimer = setInterval(hello, PAD_HELLO_MS)
 	setTimeout(() => {
 		if (!latest) showMessage('No encuentro esa sala', `Comprueba el código ${room} y que la pantalla tenga la partida abierta.`, { label: 'Volver', href: withParams({}) })
 	}, 8000)
 }
 
 const room = params.get('sala')?.trim().toUpperCase()
-const resumed = room ? null : savedHost()
-if (room) void join(room, params.get('inv')?.trim().toUpperCase())
-else if (resumed) void host(resumed.session, resumed.game)
+const plan = startupPlan(room, room ? null : savedHost(), !room && takeFreshRoom())
+if (plan.kind === 'join') void join(plan.room, params.get('inv')?.trim().toUpperCase())
+else if (plan.kind === 'newRoom') void hostNewRoom()
+else if (plan.kind === 'resume') void host(plan.saved.session, plan.saved.game)
 else home()
