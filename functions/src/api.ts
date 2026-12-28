@@ -7,7 +7,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
 import { sameSecret, soundtrackRequest, tmdbRequest } from './access.js'
-import { findSoundtrack } from './audio/bank.js'
+import { findSoundtrack, type SoundtrackOutcome } from './audio/bank.js'
 import { itunes } from './audio/itunes.js'
 import type { AudioProvider } from './audio/port.js'
 import { bankQuestions, bankVotes } from './quiz/bankRoute.js'
@@ -30,6 +30,9 @@ const bank: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'> = {
 	putQuestion: async (question) => openTable().putQuestion(question),
 	addVotes: async (about, votes) => openTable().addVotes(about, votes),
 }
+
+/** A structured log line: what a lookup found, never a token or anything about the players */
+const logLine = (fields: Record<string, unknown>) => console.log(JSON.stringify(fields))
 
 const json = (statusCode: number, body: unknown, headers: Record<string, string> = {}): APIGatewayProxyResultV2 => ({
 	statusCode,
@@ -116,7 +119,14 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		if (claims.role !== 'host') return json(403, { error: 'Solo la pantalla puede pedir preguntas.' })
 		const films = bodyOf(event.body).films
 		if (!Array.isArray(films) || films.length > MAX_BANK_FILMS) return json(400, { error: 'Lista de películas no válida' })
-		return json(200, await bankQuestions(films.filter((id): id is number => Number.isInteger(id) && id > 0)))
+		const ids = films.filter((id): id is number => Number.isInteger(id) && id > 0)
+		// One line per lookup, so the logs show whether the «Emojis» turns find anything in the bank
+		const found = await bankQuestions(ids).catch((error) => {
+			logLine({ route: 'quiz/questions', films: ids.length, outcome: 'error', error: error instanceof Error ? error.message : String(error) })
+			throw error
+		})
+		logLine({ route: 'quiz/questions', films: ids.length, questions: found.questions.length, emojis: found.emojis.length, outcome: found.emojis.length ? 'bank-hit' : 'none' })
+		return json(200, found)
 	}
 
 	// The phones' votes on the round's bank questions, counted by the screen: phones never call the API
@@ -140,7 +150,12 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		if (!allowed.ok) return json(allowed.status, { error: allowed.error })
 		// The bank first, iTunes only for a film it has no track for. No track, or a failure, and the
 		// screen picks another kind of clue for the turn.
-		const track = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date() }).catch(() => null)
+		const film = allowed.film.id
+		const report = (outcome: SoundtrackOutcome) => logLine({ route: 'soundtrack', film, ...outcome })
+		const track = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), report }).catch((error) => {
+			report({ outcome: 'error', error: error instanceof Error ? error.message : String(error) })
+			return null
+		})
 		return json(200, { track }, { 'cache-control': 'private, max-age=3600' })
 	}
 

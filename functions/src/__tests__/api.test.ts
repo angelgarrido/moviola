@@ -13,7 +13,7 @@ vi.mock('../quiz/dynamoStore', async () => {
 })
 
 // The bank is tested on its own (quiz/__tests__); here only who may reach it and what it is given
-const bankMock = vi.hoisted(() => ({ questionsForFilms: vi.fn(async () => ({ questions: [{ id: 'q1' }], queued: 1 })), votes: vi.fn(async () => {}) }))
+const bankMock = vi.hoisted(() => ({ questionsForFilms: vi.fn(async () => ({ questions: [{ id: 'q1' }], emojis: [] as unknown[], queued: 1 })), votes: vi.fn(async () => {}) }))
 vi.mock('../quiz/bankRoute', () => ({ bankQuestions: bankMock.questionsForFilms, bankVotes: bankMock.votes }))
 
 import { handler } from '../api'
@@ -191,8 +191,31 @@ describe('the question bank', () => {
 	it('gives the screen the questions about its films, passing only whole TMDB ids', async () => {
 		const { status, data } = await call('POST', '/quiz/questions', { token: await hostToken(), body: { films: [578, 603, 'x', 1.5] } })
 		expect(status).toBe(200)
-		expect(data).toEqual({ questions: [{ id: 'q1' }], queued: 1 })
+		expect(data).toEqual({ questions: [{ id: 'q1' }], emojis: [], queued: 1 })
 		expect(bankMock.questionsForFilms).toHaveBeenCalledWith([578, 603])
+	})
+
+	it.each([
+		['bank-hit', [{ id: 'e1', film: 578, emojis: '🦈🩸' }]],
+		['none', []],
+	])('logs one line per lookup with whether the bank had emojis (%s), and no token', async (outcome, emojis) => {
+		bankMock.questionsForFilms.mockImplementationOnce(async () => ({ questions: [{ id: 'q1' }], emojis, queued: 0 }) as never)
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		const token = await hostToken()
+		await call('POST', '/quiz/questions', { token, body: { films: [578] } })
+		expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ route: 'quiz/questions', films: 1, questions: 1, emojis: emojis.length, outcome }])
+		expect(JSON.stringify(log.mock.calls)).not.toContain(token)
+		log.mockRestore()
+	})
+
+	it('logs a failed lookup as an error before failing the request', async () => {
+		bankMock.questionsForFilms.mockImplementationOnce(async () => {
+			throw new Error('throttled')
+		})
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		await expect(call('POST', '/quiz/questions', { token: await hostToken(), body: { films: [578] } })).rejects.toThrow('throttled')
+		expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ route: 'quiz/questions', films: 1, outcome: 'error', error: 'throttled' }])
+		log.mockRestore()
 	})
 
 	it.each([
@@ -277,6 +300,21 @@ describe('the soundtrack lookup', () => {
 		})
 		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'id=1&title=Otra&year=1979' })
 		expect({ status, track: data.track }).toEqual({ status: 200, track: null })
+	})
+
+	it.each([
+		['a track from the bank', 'id=348&title=Alien&year=1979', null, { outcome: 'bank-hit' }],
+		['iTunes refusing the lookup', 'id=2&title=Otra&year=1979', 403, { outcome: 'error', error: 'iTunes answered 403' }],
+		['no track anywhere', 'id=3&title=Otra&year=1979', 200, { outcome: 'none' }],
+	])('logs one line per lookup for %s, with the film and no token', async (_, query, itunesStatus, outcome) => {
+		if (itunesStatus) fetchMock.mockImplementation(async () => new Response(JSON.stringify({ results: [] }), { status: itunesStatus }))
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		const token = await hostToken()
+		await call('GET', '/soundtrack', { token, query })
+		expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ route: 'soundtrack', film: Number(new URLSearchParams(query).get('id')), ...outcome }])
+		expect(JSON.stringify(log.mock.calls)).not.toContain(token)
+		log.mockRestore()
+		fetchMock.mockImplementation(async () => new Response(JSON.stringify({ results: [] }), { status: 200 }))
 	})
 
 	it('refuses a controller, and a request without a token, without calling iTunes', async () => {

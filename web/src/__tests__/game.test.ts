@@ -1378,6 +1378,44 @@ describe('emoji turns («Emojis»)', () => {
 	})
 })
 
+describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)', () => {
+	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes' }
+	const PLOT = '🦈🩸🏖️👥'
+
+	/** Both lookups recorded; a draw of 0.01 picks the first kind listed, 0.99 the last */
+	async function lookedUpGame(clip: typeof CLIP | null, plot: string | null, draw: number) {
+		const asked: string[] = []
+		const soundtrack: Deps['soundtrack'] = async () => {
+			asked.push('soundtrack')
+			return clip
+		}
+		const emojis: Deps['emojis'] = async () => {
+			asked.push('emoji')
+			return plot
+		}
+		const game = await newGame({ clues: ['soundtrack', 'emoji'] }, 2, { soundtrack, emojis, random: () => draw })
+		return { ...game, asked }
+	}
+
+	it.each([
+		['the soundtrack', 'has no clip', null, PLOT, 0.01, ['soundtrack', 'emoji'], 'emoji'],
+		['the emojis', 'have no plot', CLIP, null, 0.99, ['emoji', 'soundtrack'], 'soundtrack'],
+	] as const)('when %s %s, the turn looks up the other kind instead of showing a frame', async (_, __, clip, plot, draw, lookups, kind) => {
+		const { s, asked } = await lookedUpGame(clip, plot, draw)
+		expect(asked).toEqual(lookups)
+		expect(s.phase).toBe('guess')
+		expect(s.clue?.kind).toBe(kind)
+		expect(s.frame).toBeUndefined()
+	})
+
+	it('falls back to the frame only when neither lookup finds anything, asking each once', async () => {
+		const { s, asked } = await lookedUpGame(null, null, 0.01)
+		expect(asked).toEqual(['soundtrack', 'emoji'])
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+})
+
 describe('quiz clues', () => {
 	const QUIZ_KINDS: ClueKind[] = ['poster', 'cast', 'characters', 'synopsis']
 

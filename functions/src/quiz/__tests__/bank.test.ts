@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { questionsForFilms } from '../bank'
+import { emojiPlots } from '../forGame'
 import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import { clock, memoryStore } from './fakes'
 
@@ -28,6 +29,19 @@ const question = (id: string, about: string, status = QuestionStatus.Active): Qu
 })
 
 describe('the questions a game gets, and the films it queues', () => {
+	it("finds a film's emoji plot by its TMDB id, filed under the film entity as the emoji step stores it", async () => {
+		const store = memoryStore({ targets: { film: 1 } })
+		await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', related: ['person:488'], tmdbId: 578 })
+		await store.putQuestion({
+			...question('e1', 'film:578'),
+			related: ['person:488'],
+			type: QuestionType.EmojiPlot,
+			body: { kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] },
+		})
+		const { questions } = await questionsForFilms([578], { store, queueCollect: async () => {}, now: clock() })
+		expect(emojiPlots(questions)).toEqual([{ id: 'e1', film: 578, emojis: '🦈🩸🏖️👥' }])
+	})
+
 	it('returns the active questions about the films and their related entities, and queues films below their target', async () => {
 		const store = memoryStore({ targets: { film: 2 } })
 		await store.putEntity({ id: 'film:1', kind: EntityKind.Film, name: 'A', related: ['person:9'], tmdbId: 1 })
