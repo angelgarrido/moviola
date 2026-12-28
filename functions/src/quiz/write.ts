@@ -1,11 +1,12 @@
 // The write step, for one entity: plan the unused facts (is each worth a question, for what purpose, in
-// which kinds), write questions from the most worthwhile ones following their plans, have a second call
-// check each question, and store what passes. Facts written from are marked used; planned facts keep
+// which kinds), write questions from the most worthwhile ones guided by their plans, have a second call
+// check each question, and store what passes. A plan's kinds are a suggestion: the writer may pick another
+// playable kind that fits the fact better, and the check judges whether the kind fits. Facts written from are marked used; planned facts keep
 // their plan, so nothing is planned or written twice.
 
 import type { WriteJob } from './collect.js'
-import { CreatedBy, Domain, EntityKind, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
-import { WORTH_WRITING } from './outputs.js'
+import { AnswerType, CreatedBy, Domain, EntityKind, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
+import { type FactPlan, WORTH_WRITING } from './outputs.js'
 import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
 import type { BankStore, EntityItem, FactItem } from './store.js'
@@ -29,7 +30,22 @@ export interface WriteDeps {
 
 export type WriteSummary =
 	| { outcome: 'nothing' | 'failed' }
-	| { outcome: 'done'; planned: number; skipped: number; written: number; passed: number; rejected: number; dropped: number; reasons: string[]; usage: Usage; costUsd: number }
+	| {
+			outcome: 'done'
+			planned: number
+			skipped: number
+			written: number
+			passed: number
+			rejected: number
+			dropped: number
+			reasons: string[]
+			/** Check rejections per question kind, to see whether some kinds fail more */
+			rejectedByKind: Partial<Record<QuestionKind, number>>
+			/** Questions in a kind their plan did not suggest, and how many of them the check rejected */
+			offPlan: { written: number; rejected: number }
+			usage: Usage
+			costUsd: number
+	  }
 
 /** How a question reads for the check: its text, its answer and its options */
 export function describeBody(body: QuestionBody): string {
@@ -94,6 +110,15 @@ function namesPerson(body: QuestionBody, entity: EntityItem): boolean {
 	return [entity.name, surname].some((name) => text.includes(` ${normalise(name)} `))
 }
 
+/**
+ * Only a year may be a `number` question: a figure is always `choice` (see `figuresAsChoice` in
+ * outputs.ts). Since plan kinds are only a suggestion, code holds this here too: a `number` is kept when
+ * the answer is a year, or when the plan itself asked for one (the plan already turned figures away).
+ */
+function numberAllowed(plan: Pick<FactPlan, 'answerType' | 'kinds'>): boolean {
+	return plan.answerType === AnswerType.Year || plan.kinds.includes(QuestionKind.Number)
+}
+
 export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<WriteSummary> {
 	const entity = await deps.store.entity(job.entity)
 	if (!entity) return { outcome: 'nothing' }
@@ -126,10 +151,19 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	const worthwhile = unused.filter((fact) => fact.plan && fact.plan.worth >= WORTH_WRITING)
 	const skipped = toPlan.filter((fact) => fact.plan && fact.plan.worth < WORTH_WRITING).length
 	const facts = selectFacts(worthwhile, WRITE_FACTS, (fact) => fact.plan!.worth)
-	const done = (counts: { written: number; passed: number; dropped: number; reasons: string[] }) => ({
+	const done = (counts: {
+		written: number
+		passed: number
+		dropped: number
+		reasons: string[]
+		rejectedByKind?: Partial<Record<QuestionKind, number>>
+		offPlan?: { written: number; rejected: number }
+	}) => ({
 		outcome: 'done' as const,
 		planned,
 		skipped,
+		rejectedByKind: {},
+		offPlan: { written: 0, rejected: 0 },
 		...counts,
 		rejected: counts.written - counts.passed,
 		usage,
@@ -137,7 +171,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	})
 	if (!facts.length) return done({ written: 0, passed: 0, dropped: 0, reasons: [] })
 
-	// 2. Write, following each fact's plan
+	// 2. Write, guided by each fact's plan
 	const factList = facts
 		.map(
 			(fact, i) =>
@@ -147,12 +181,12 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	const written = await runTask(QuizTask.Write, { lang: 'español', entity: titleOf(entity), facts: factList }, deps.router, facts.length)
 	if (!written.ok) return { outcome: 'failed' }
 	usage = addUsage(usage, written)
-	// Code holds the plan: the kinds it asked for, never the film's name when the film is the answer, and
-	// always the person's name when the question is about a person
+	// Code holds what the plan can't leave to the writer: only years as `number`, never the film's name
+	// when the film is the answer, and always the person's name when the question is about a person
 	const questions = written.output.questions.filter((q) => {
 		const plan = facts[q.fact].plan!
 		const purpose = purposeFor(entity, plan.purpose)
-		if (!plan.kinds.includes(q.body.kind)) return false
+		if (q.body.kind === QuestionKind.Number && !numberAllowed(plan)) return false
 		if (purpose === QuestionPurpose.GuessFilm) return !namesFilm(q.body, entity)
 		if (purpose === QuestionPurpose.AboutPerson) return namesPerson(q.body, entity)
 		return true
@@ -203,9 +237,18 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		await deps.store.putQuestion(question)
 		passed++
 	}
+	const rejectedByKind: Partial<Record<QuestionKind, number>> = {}
+	const offPlan = { written: 0, rejected: 0 }
+	for (const [i, q] of questions.entries()) {
+		const suggested = facts[q.fact].plan!.kinds.includes(q.body.kind)
+		if (!suggested) offPlan.written++
+		if (verdicts[i].ok) continue
+		rejectedByKind[q.body.kind] = (rejectedByKind[q.body.kind] ?? 0) + 1
+		if (!suggested) offPlan.rejected++
+	}
 	const reasons = verdicts
 		.filter((verdict) => !verdict.ok)
 		.map((verdict) => verdict.reason)
 		.slice(0, REASONS_LOGGED)
-	return done({ written: questions.length, passed, dropped, reasons })
+	return done({ written: questions.length, passed, dropped, reasons, rejectedByKind, offPlan })
 }
