@@ -12,6 +12,7 @@ import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
 import { attentionKey, padStep, tvLine } from './narrate'
+import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { beat, clockTicks, REVEAL_DONE } from './tempo'
@@ -64,7 +65,7 @@ const SKELETON = `
 			<div class="curtain left"></div><div class="curtain right"></div>
 			<div class="leader" id="leader" hidden><span id="leaderNumber"></span></div>
 			<div class="burn" id="burn" hidden></div>
-		</div><div class="timebar" id="timebar" hidden><i></i></div></div>
+		</div><div class="phone-card" id="phoneCard" hidden></div><div class="timebar" id="timebar" hidden><i></i></div></div>
 	</section>
 	<aside class="side">
 		<section class="seats" id="seats"></section>
@@ -315,8 +316,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	/** The letter on each option, so the room can say «la B» across the sofa */
 	const LETTERS = ['A', 'B', 'C', 'D']
 
-	/** On the screen: the question big, the film it is about above it, A–D below, and who has answered */
-	function lightningStageHtml(s: Snapshot) {
+	/**
+	 * On the screen: the question big, the film it is about above it, A–D below, and who has answered.
+	 * On a phone's card (`phone`) only the film and the question: the options are its buttons below,
+	 * and the picture goes with them.
+	 */
+	function lightningStageHtml(s: Snapshot, phone = false) {
 		const l = s.lightning!
 		if (l.done) {
 			const rows = s.teams
@@ -353,6 +358,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
 		// A quote shows the line as dubbed, the original smaller below
 		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
+		if (phone) return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p>${hintHtml(q.hint)}${quote}</div>`
 		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${hintHtml(q.hint)}${quote}<ol class="blitz-options${l.reveal ? ' revealing' : ''}">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
@@ -390,7 +396,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const l = s.lightning!
 		const playing = ctx.role === 'pad' ? s.teams.filter((team) => team.id === ctx.team) : s.teams.filter(mine)
 		if (!playing.length) return '<p class="muted">Ronda relámpago: los equipos responden en sus móviles.</p>'
-		if (l.done) return `<p class="status">Fin de la ronda relámpago.</p>`
+		// A phone's card above already shows the summary
+		if (l.done) return ctx.role === 'pad' ? '' : `<p class="status">Fin de la ronda relámpago.</p>`
 		return playing
 			.map((team) => {
 				const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
@@ -407,12 +414,14 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				// Small on a phone too, for whoever sits far from the TV
 				const picture =
 					ctx.role === 'pad' && l.question.image ? `<img class="blitz-pad-img" alt="" src="${esc(imageUrl(l.question.image.path, l.question.image.shape === 'frame' ? 'w780' : 'w185'))}">` : ''
-				return `${label}${picture}${hintHtml(l.question.hint)}${picksHtml(team.id, l.question.options)}`
+				// On a phone the hint is in the card above, with the question
+				return `${label}${picture}${ctx.role === 'pad' ? '' : hintHtml(l.question.hint)}${picksHtml(team.id, l.question.options)}`
 			})
 			.join('')
 	}
 
-	function clueHtml(clue: Clue) {
+	/** A clue as the screen shows it; on a phone's card (`phone`) a «Quiz» question leaves its options to the buttons */
+	function clueHtml(clue: Clue, phone = false) {
 		const kicker = `<p class="clue-kind">${esc(CLUE_KINDS.find((kind) => kind.id === clue.kind)?.name ?? '')}</p>`
 		if (clue.kind === 'poster') {
 			const src = esc(imageUrl(clue.path, 'w780'))
@@ -430,6 +439,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (clue.kind === 'quiz') {
 			// Like a lightning question: the film above, A–D below, the right one lit once it is answered
 			const poster = clue.film.poster ? `<img alt="" src="${esc(imageUrl(clue.film.poster, 'w185'))}">` : ''
+			if (phone) return `${kicker}<div class="blitz blitz-quiz"><p class="blitz-film">${poster}${esc(clue.film.title)}</p><p class="clue-text">${esc(clue.text)}</p></div>`
 			const options = clue.options.map((option, i) => `<li class="blitz-opt${clue.answer == null ? '' : i === clue.answer ? ' right' : ' dim'}"><span>${LETTERS[i]}</span>${esc(option)}</li>`).join('')
 			return `${kicker}<div class="blitz blitz-quiz"><p class="blitz-film">${poster}${esc(clue.film.title)}</p><p class="clue-text">${esc(clue.text)}</p><ol class="blitz-options${clue.answer == null ? '' : ' revealing'}">${options}</ol></div>`
 		}
@@ -549,6 +559,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			clue.innerHTML = clueMarkup
 		}
 		clue.hidden = !clueMarkup
+		if (ctx.role === 'pad') renderPhoneCard(s)
 		syncClocks(s)
 
 		const key = s.trailer ? `${s.trailer.key}:${s.trailer.start}` : ''
@@ -561,7 +572,20 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 	}
 
-	// ── Butacas (marcador) ──────────────────────────────────────────────────────
+	/** A phone swaps the TV's 16:9 copy for a card that wraps when the stage is words (see `phoneStage`) */
+	function renderPhoneCard(s: Snapshot) {
+		const stage = phoneStage(s)
+		const card = $('phoneCard')
+		const markup = stage !== 'card' ? '' : s.phase === 'lightning' && s.lightning ? lightningStageHtml(s, true) : s.clue ? clueHtml(s.clue, true) : ''
+		if (card.dataset.html !== markup) {
+			card.dataset.html = markup
+			card.innerHTML = markup
+		}
+		card.hidden = !markup
+		$('screen').hidden = stage !== 'screen'
+	}
+
+	// ── Butacas (marcador)──────────────────────────────────────────────────────
 
 	function renderSeats(s: Snapshot) {
 		const html = s.teams
