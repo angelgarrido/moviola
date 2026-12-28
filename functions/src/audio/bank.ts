@@ -85,8 +85,8 @@ export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
 export type SoundtrackOutcome = { outcome: 'bank-hit' | 'provider-hit' | 'none' } | { outcome: 'error'; error: string }
 
 /**
- * A track for the film's turn: from the bank when it has some, else from the provider, keeping all it
- * finds. A track played from the bank counts as shown, for the bank's numbers.
+ * A track for the film's turn, with the id of the bank question it is stored as (null when it couldn't
+ * be kept): from the bank when it has some, else from the provider, keeping all it finds. A track played from the bank counts as shown, for the bank's numbers.
  * The bank only saves calls: a bank that can't be read or written still lets the turn play.
  */
 export async function findSoundtrack(
@@ -98,7 +98,7 @@ export async function findSoundtrack(
 		now: () => Date
 		report?: (outcome: SoundtrackOutcome) => void
 	},
-): Promise<SoundtrackTrack | null> {
+): Promise<{ track: SoundtrackTrack; question: string | null } | null> {
 	const about = `film:${film.id}`
 	const kept = await deps.store.questions(about).then(
 		(questions) => pickStoredTrack(storedTracks(questions)),
@@ -107,14 +107,20 @@ export async function findSoundtrack(
 	if (kept) {
 		await deps.store.addVotes(about, { id: kept.id, film: film.id, shown: 1, likes: 0, dislikes: 0, wrong: 0 }).catch(() => null)
 		deps.report?.({ outcome: 'bank-hit' })
-		return kept.track
+		return { track: kept.track, question: kept.id }
 	}
 	let failure: string | null = null
 	const tracks = await deps.audio.soundtracks(film).catch((error): SoundtrackTrack[] => {
 		failure = error instanceof Error ? error.message : String(error)
 		return []
 	})
-	for (const track of tracks) await deps.store.putQuestion(soundtrackQuestion(film, track, deps)).catch(() => false)
+	// The first track's question id, when it was kept: the one the game plays, and votes on
+	let question: string | null = null
+	for (const [i, track] of tracks.entries()) {
+		const stored = soundtrackQuestion(film, track, deps)
+		const kept = await deps.store.putQuestion(stored).catch(() => false)
+		if (i === 0 && kept) question = stored.id
+	}
 	deps.report?.(failure !== null ? { outcome: 'error', error: failure } : { outcome: tracks.length ? 'provider-hit' : 'none' })
-	return tracks[0] ?? null
+	return tracks[0] ? { track: tracks[0], question } : null
 }

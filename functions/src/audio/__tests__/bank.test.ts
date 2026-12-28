@@ -101,10 +101,12 @@ describe("finding a film's soundtrack", () => {
 		const store = memoryStore()
 		const { audio, calls } = provider([THEME, TRACK, FUGUE])
 		const ids = counted()
-		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(THEME)
+		const found = await findSoundtrack(JAWS, { store, audio, ...ids })
 		expect(calls).toEqual([JAWS])
 		const again = counted()
 		expect(store.data.questions).toEqual([soundtrackQuestion(JAWS, THEME, again), soundtrackQuestion(JAWS, TRACK, again), soundtrackQuestion(JAWS, FUGUE, again)])
+		// The bank question it is now, so the game's votes on the turn reach it
+		expect(found).toEqual({ track: THEME, question: store.data.questions[0].id })
 	})
 
 	it('always plays the most iconic kept track, never the harder ones, and counts that it was shown', async () => {
@@ -114,8 +116,9 @@ describe("finding a film's soundtrack", () => {
 		await store.putQuestion({ ...soundtrackQuestion(JAWS, THEME, ids), shown: 4 })
 		await store.putQuestion({ ...soundtrackQuestion(JAWS, FUGUE, ids), shown: 0 })
 		const { audio, calls } = provider([])
-		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(THEME)
-		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(THEME)
+		const theme = store.data.questions[1].id
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual({ track: THEME, question: theme })
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual({ track: THEME, question: theme })
 		expect(store.data.questions.map((q) => q.shown)).toEqual([1, 6, 0])
 		expect(calls).toEqual([])
 	})
@@ -140,7 +143,7 @@ describe("finding a film's soundtrack", () => {
 		const store = memoryStore()
 		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
 		const { audio, calls } = provider([])
-		expect(await findSoundtrack(JAWS, { store, audio, ...deps })).toEqual(TRACK)
+		expect(await findSoundtrack(JAWS, { store, audio, ...deps })).toEqual({ track: TRACK, question: store.data.questions[0].id })
 		expect(calls).toEqual([])
 		expect(store.data.questions).toHaveLength(1)
 	})
@@ -163,7 +166,8 @@ describe("finding a film's soundtrack", () => {
 				throw new Error('no table')
 			},
 		}
-		expect(await findSoundtrack(JAWS, { store: { ...broken, addVotes: broken.questions }, audio: provider([TRACK]).audio, ...deps })).toEqual(TRACK)
+		// Not kept, so there is no bank question to vote on
+		expect(await findSoundtrack(JAWS, { store: { ...broken, addVotes: broken.questions }, audio: provider([TRACK]).audio, ...deps })).toEqual({ track: TRACK, question: null })
 	})
 
 	it.each([
@@ -183,6 +187,6 @@ describe("finding a film's soundtrack", () => {
 		const store = memoryStore()
 		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
 		const failing = { ...store, addVotes: async () => Promise.reject(new Error('throttled')) }
-		expect(await findSoundtrack(JAWS, { store: failing, audio: provider([]).audio, ...deps })).toEqual(TRACK)
+		expect(await findSoundtrack(JAWS, { store: failing, audio: provider([]).audio, ...deps })).toEqual({ track: TRACK, question: store.data.questions[0].id })
 	})
 })

@@ -172,11 +172,12 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		// screen picks another kind of clue for the turn.
 		const film = allowed.film.id
 		const report = (outcome: SoundtrackOutcome) => logLine({ route: 'soundtrack', film, ...outcome })
-		const track = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), report }).catch((error) => {
+		const found = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), report }).catch((error) => {
 			report({ outcome: 'error', error: error instanceof Error ? error.message : String(error) })
 			return null
 		})
-		return json(200, { track }, { 'cache-control': 'private, max-age=3600' })
+		// `question`: the bank id of the track, so the screen can send the players' votes on the turn
+		return json(200, { track: found?.track ?? null, question: found?.question ?? null }, { 'cache-control': 'private, max-age=3600' })
 	}
 
 	return json(404, { error: 'No encontrado' })

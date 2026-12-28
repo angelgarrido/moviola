@@ -1,20 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { demoTmdb } from '../demo'
-import {
-	AUTO_PRESS_MS,
-	type Deps,
-	defaultOptions,
-	Game,
-	LIGHTNING_ASK_MS,
-	LIGHTNING_END_MS,
-	LIGHTNING_SHOW_MS,
-	LIGHTNING_VOTE_END_MS,
-	LIGHTNING_VOTE_MS,
-	lineItems,
-	POINTS,
-	POSTER_LEAD_MS,
-	REBOUND_OFFER_MS,
-} from '../game'
+import { AUTO_PRESS_MS, type Deps, defaultOptions, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, lineItems, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS } from '../game'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
 import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
@@ -1317,7 +1303,7 @@ describe('emoji turns («Emojis»)', () => {
 		const asked: number[] = []
 		const emojis: Deps['emojis'] = (film) => {
 			asked.push(film.id)
-			return answer()
+			return answer().then((plot) => (plot ? { id: `e${film.id}`, emojis: plot } : null))
 		}
 		const game = await newGame({ clues: ['emoji'], ...options }, 2, { emojis, ...(random ? { random } : {}) })
 		return { ...game, asked }
@@ -1398,7 +1384,7 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 		}
 		const emojis: Deps['emojis'] = async (film) => {
 			asked.push(film.id)
-			return film.id === listed ? PLOT : null
+			return film.id === listed ? { id: `e${film.id}`, emojis: PLOT } : null
 		}
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.01, played: new Set(), onChange: () => {}, emojis, contentFilms }, 'TEST1')
 		ref = game as unknown as { pool: { id: number }[] }
@@ -1459,7 +1445,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 	}
 
 	async function listedGame(listed: number[], options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
-		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? PLOT : null)
+		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? { id: `e${film.id}`, emojis: PLOT } : null)
 		const contentFilms: Deps['contentFilms'] = async () => ({ emoji: listed, quiz: [], curiosities: [] })
 		return newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false, clues: ['emoji'], ...options }, 2, { tmdb: catalog(10), emojis, contentFilms, ...deps })
 	}
@@ -1513,7 +1499,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 			asked.push(cats)
 			return { emoji: [305, 410, 515, 601], quiz: [], curiosities: [] }
 		}
-		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => PLOT })
+		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => ({ id: 'e1', emojis: PLOT }) })
 		await playTurns(game, 8)
 		expect(s.phase).toBe('end')
 		await game.start()
@@ -1534,7 +1520,7 @@ describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)
 		}
 		const emojis: Deps['emojis'] = async () => {
 			asked.push('emoji')
-			return plot
+			return plot ? { id: 'e1', emojis: plot } : null
 		}
 		const game = await newGame({ clues: ['soundtrack', 'emoji'] }, 2, { soundtrack, emojis, random: () => draw })
 		return { ...game, asked }
@@ -2880,6 +2866,10 @@ describe('the lightning round («ronda relámpago»)', () => {
 	})
 })
 
+/** The bank's own items, without the votes on what the game built from TMDB (`tmdb-…`) */
+const bankOnly = <T extends { id: string }>(list: T[] | undefined) => list?.filter((q) => !q.id.startsWith('tmdb-'))
+const bankOnlySent = (sent: unknown[]) => (sent as { id: string }[][]).map((batch) => bankOnly(batch)!)
+
 describe("bank questions in the lightning round, and the phones' votes on them", () => {
 	/** A bank that has, for every film it is asked about, the questions `make` gives */
 	function fakeBank(
@@ -2913,7 +2903,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			await game.command(0, { a: 'pick', i: answerOf() })
 			await game.command(1, { a: 'pick', i: 0 })
 		}
-		const revealMs = () => (s.lightning!.question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS)
+		const revealMs = () => LIGHTNING_SHOW_MS
 		return { game, s, time, finishTurn, toRound, answerOf, films, answerBoth, revealMs }
 	}
 
@@ -3030,12 +3020,6 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		await game.command(0, { a: 'pick', i: answerOf() })
 		await game.command(1, { a: 'pick', i: (answerOf() + 1) % 4 })
 		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0], picks: [answerOf(), (answerOf() + 1) % 4] })
-		while (!s.lightning!.done) {
-			await game.command(0, { a: 'pick', i: 0 })
-			await game.command(1, { a: 'pick', i: 0 })
-			await time.advance(LIGHTNING_VOTE_MS)
-		}
-		expect(s.lightning!.done!.bank).toContainEqual({ id: q.bank, text: q.text, film: expect.objectContaining({ title: film.title }) })
 	})
 
 	it('a true-or-false from the bank has two options, and a pick beyond them is ignored', async () => {
@@ -3074,7 +3058,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 				await answerBoth()
 				await time.advance(revealMs())
 			}
-			await time.advance(LIGHTNING_VOTE_END_MS)
+			await time.advance(LIGHTNING_END_MS)
 		}
 		await toRound()
 		await playRound()
@@ -3118,43 +3102,26 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect((game as any).blitz.questions).toHaveLength(5) // a generated question takes the copy's place
 	})
 
-	it('phones vote once each on a revealed bank question, can change it until the next one, and the screen keeps the anonymous counts for the end of the game', async () => {
+	it('phones cannot vote during the round: the votes are taken on the results screen only', async () => {
 		const bank = fakeBank()
 		const { game, s, time, toRound, answerBoth, revealMs } = await bankGame(bank.deps)
 		await toRound()
 		const banked: string[] = []
 		for (let i = 0; i < 5; i++) {
-			const id = s.lightning!.question.bank
-			if (id) {
-				banked.push(id)
-				game.vote('pad-1', id, 'like') // before the reveal: not yet
-				await answerBoth()
-				game.vote('pad-1', id, 'dislike')
-				game.vote('pad-1', id, 'wrong') // changes its mind: still one vote
-				game.vote('pad-2', id, 'like')
-				await time.advance(revealMs())
-				if (i < 4) game.vote('pad-3', id, 'like') // the next question is up: too late (after the last one, the summary takes votes)
-			} else {
-				game.vote('pad-1', 'generated', 'like')
-				await answerBoth()
-				await time.advance(revealMs())
-			}
+			const id = s.lightning!.question.bank ?? 'generated'
+			if (id !== 'generated') banked.push(id)
+			game.vote('pad-1', id, 'like') // while asked
+			await answerBoth()
+			game.vote('pad-2', id, 'dislike') // once revealed
+			await time.advance(revealMs())
 		}
-		expect(s.lightning!.done?.bank?.map((q) => q.id)).toEqual(banked)
-		game.vote('pad-3', banked[0], 'dislike') // the summary lists them all again
-		game.vote('pad-4', 'c-not-in-round', 'like')
-		expect(bank.sent).toEqual([])
-		await time.advance(LIGHTNING_VOTE_END_MS)
-		expect(bank.sent).toEqual([]) // the results screen takes votes too: counts leave once the game is over
+		expect(s.lightning!.done).toBeDefined()
+		expect(s.lightning!.done).not.toHaveProperty('bank') // the summary no longer lists them to vote on
+		game.vote('pad-3', banked[0], 'wrong') // on the summary
+		await time.advance(LIGHTNING_END_MS)
 		await game.backToLobby()
 		const film = (id: string) => Number(id.slice(1))
-		expect(bank.sent).toEqual([
-			[
-				{ id: banked[0], film: film(banked[0]), shown: 1, likes: 1, dislikes: 1, wrong: 1 },
-				{ id: banked[1], film: film(banked[1]), shown: 1, likes: 1, dislikes: 0, wrong: 1 },
-			],
-		])
-		expect(JSON.stringify(s)).not.toContain('pad-1')
+		expect(bankOnlySent(bank.sent)).toEqual([banked.map((id) => ({ id, film: film(id), shown: 1, likes: 0, dislikes: 0, wrong: 0 }))])
 	})
 
 	describe('the results screen lists the bank questions played, to vote on them', () => {
@@ -3164,7 +3131,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			const { game, s, time, finishTurn, answerBoth, revealMs } = g
 			const played: { id: string; text: string; answer: string }[] = []
 			for (let step = 0; s.phase !== 'end' && step < 200; step++) {
-				if (s.phase === 'lightning' && s.lightning!.done) await time.advance(LIGHTNING_VOTE_END_MS)
+				if (s.phase === 'lightning' && s.lightning!.done) await time.advance(LIGHTNING_END_MS)
 				else if (s.phase === 'lightning') {
 					const q = s.lightning!.question
 					if (q.bank) played.push({ id: q.bank, text: q.text, answer: q.options[g.answerOf()] })
@@ -3180,7 +3147,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		it('lists every bank question of the game, with its right answer and film, and no generated one', async () => {
 			const { s, played, films } = await playToEnd()
 			expect(played).toHaveLength(4)
-			expect(s.bankReview).toEqual(
+			expect(bankOnly(s.bankReview)).toEqual(
 				played.map((q) => ({
 					id: q.id,
 					text: q.text,
@@ -3197,7 +3164,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			const bank = fakeBank((film) => [{ id: `f${film}`, film, text: '¿De qué película es esta frase?', weight: 1, quote: line, answer: { kind: 'film', wrong: [] } }])
 			const { s, played, films } = await playToEnd(bank)
 			expect(played.length).toBeGreaterThan(0)
-			for (const q of s.bankReview!) expect(q.answer).toBe(films().find((f) => `f${f.id}` === q.id)!.title)
+			for (const q of bankOnly(s.bankReview)!) expect(q.answer).toBe(films().find((f) => `f${f.id}` === q.id)!.title)
 		})
 
 		it('takes one vote per phone and question, a later one replaces it, and the totals are live and anonymous', async () => {
@@ -3217,35 +3184,6 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			expect(JSON.stringify(s)).not.toMatch(/pad-/)
 		})
 
-		it("a phone's vote in the round counts once, and its vote on the results screen replaces it", async () => {
-			const bank = fakeBank()
-			const g = await bankGame(bank.deps)
-			const { game, s, time, toRound, answerBoth, revealMs } = g
-			await toRound()
-			while (!s.lightning!.question.bank) {
-				await answerBoth()
-				await time.advance(revealMs())
-			}
-			const id = s.lightning!.question.bank!
-			await answerBoth()
-			game.vote('pad-1', id, 'like')
-			game.vote('pad-2', id, 'dislike')
-			for (let step = 0; s.phase !== 'end' && step < 200; step++) {
-				if (s.phase === 'lightning' && s.lightning!.done) await time.advance(LIGHTNING_VOTE_END_MS)
-				else if (s.phase === 'lightning') {
-					await answerBoth()
-					await time.advance(revealMs())
-				} else if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
-				else await g.finishTurn()
-			}
-			expect(s.bankReview!.find((q) => q.id === id)!.votes).toEqual({ like: 1, wrong: 0, dislike: 1 })
-			game.vote('pad-1', id, 'wrong')
-			expect(s.bankReview!.find((q) => q.id === id)!.votes).toEqual({ like: 0, wrong: 1, dislike: 1 })
-			await game.command(0, { a: 'again' })
-			expect(bank.sent).toHaveLength(1)
-			expect((bank.sent[0] as { id: string }[]).find((c) => c.id === id)).toMatchObject({ shown: 1, likes: 0, wrong: 1, dislikes: 1 })
-		})
-
 		it.each([
 			['«Jugar otra»', (game: Game) => game.command(0, { a: 'again' })],
 			['«Cambiar equipos o ajustes»', (game: Game) => game.command(1, { a: 'setup' })],
@@ -3255,7 +3193,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			expect(bank.sent).toEqual([]) // not at the end of a round, nor on the results screen
 			await close(game)
 			expect(bank.sent).toHaveLength(1)
-			expect(bank.sent[0]).toEqual(played.map((q) => ({ id: q.id, film: Number(q.id.slice(1)), shown: 1, likes: q.id === played[0].id ? 1 : 0, dislikes: 0, wrong: 0 })))
+			expect(bankOnlySent(bank.sent)[0]).toEqual(played.map((q) => ({ id: q.id, film: Number(q.id.slice(1)), shown: 1, likes: q.id === played[0].id ? 1 : 0, dislikes: 0, wrong: 0 })))
 			expect(s.bankReview).toBeUndefined()
 			game.vote('pad-1', played[0].id, 'dislike') // too late
 			await game.backToLobby()
@@ -3272,32 +3210,31 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			}
 			await game.backToLobby()
 			await game.backToLobby()
-			expect(bank.sent).toEqual([[{ id: s.lightning?.question.bank ?? expect.any(String), film: expect.any(Number), shown: 1, likes: 0, dislikes: 0, wrong: 0 }]])
+			expect(bankOnlySent(bank.sent)).toEqual([[{ id: s.lightning?.question.bank ?? expect.any(String), film: expect.any(Number), shown: 1, likes: 0, dislikes: 0, wrong: 0 }]])
 		})
 
-		it('without bank questions the results list nothing and nothing is sent', async () => {
+		it('without bank questions only what the game built from TMDB is listed and sent', async () => {
 			const sent: unknown[] = []
 			const g = await playToEnd({ asked: [], sent, recent: new Set(), deps: { questions: async () => [], votes: (c: unknown) => void sent.push(c), recent: new Set() } })
 			expect(g.played).toEqual([])
-			expect(g.s.bankReview).toBeUndefined()
+			expect(bankOnly(g.s.bankReview)).toEqual([])
 			g.game.vote('pad-1', 'anything', 'like')
 			await g.game.command(0, { a: 'again' })
-			expect(sent).toEqual([])
+			expect(bankOnlySent(sent as { id: string }[][])).toEqual([[]])
 		})
 	})
 
-	it("a bank question's reveal stays up long enough to vote, and so does the summary", async () => {
+	it("a bank question's reveal and the summary take the usual time: nobody votes on them during the round", async () => {
 		const bank = fakeBank()
 		const { s, time, toRound, answerBoth } = await bankGame(bank.deps)
 		await toRound()
 		for (let i = 0; i < 5; i++) {
-			const banked = !!s.lightning!.question.bank
 			await answerBoth()
-			await time.advance((banked ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS) - 1)
+			await time.advance(LIGHTNING_SHOW_MS - 1)
 			expect(s.lightning!.index).toBe(i)
 			await time.advance(1)
 		}
-		await time.advance(LIGHTNING_VOTE_END_MS - 1)
+		await time.advance(LIGHTNING_END_MS - 1)
 		expect(s.phase).toBe('lightning')
 		await time.advance(1)
 		expect(s.phase).toBe('pass')
@@ -3449,5 +3386,262 @@ describe('solo mode («Modo solitario»)', () => {
 			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
 			expect(JSON.stringify(snapshot)).not.toContain(`"year":${year}`)
 		}
+	})
+})
+
+describe('the results screen lists the bank content of the turns too, to vote on it', () => {
+	/** Every turn given up and its card skipped, until the results screen; the films played, in order */
+	async function playTurnsToEnd(game: Game, s: Snapshot) {
+		const played: { id: number; title: string }[] = []
+		for (let step = 0; s.phase !== 'end' && step < 200; step++) {
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+			else {
+				if (played.at(-1)?.id !== secret(game).id) played.push(secret(game))
+				await game.command(s.actor, { a: 'giveup' })
+				await game.command(s.actor, { a: 'skip' })
+				await game.command(s.owner, { a: 'next' })
+			}
+		}
+		expect(s.phase).toBe('end')
+		return played
+	}
+	const cat = (film: number): BankQuestion[] => [
+		{ id: `q${film}`, film, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
+	]
+	const threeCuriosities = (film: number): BankCuriosity[] => [1, 2, 3].map((n) => ({ id: `c${film}-${n}`, film, text: `Curiosidad ${n} de ${film}`, weight: 1 }))
+
+	function turnBank(quiz: (film: number) => BankQuestion[], curiosities: (film: number) => BankCuriosity[]) {
+		const sent: unknown[][] = []
+		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: quiz(film.id), curiosities: curiosities(film.id) })
+		return { sent, deps: { bank, turnQuestions } }
+	}
+
+	it("lists a «Quiz» turn's question with its right option and film, and sends its votes when the results close", async () => {
+		const { sent, deps } = turnBank(cat, () => [])
+		const { game, s } = await newGame({ clues: ['quiz'], rounds: 1 }, 2, deps)
+		const films = await playTurnsToEnd(game, s)
+		expect(s.bankReview).toEqual(
+			films.map((f) => ({ id: `q${f.id}`, text: '¿Qué animal sale?', answer: 'Un gato', film: expect.objectContaining({ title: f.title }), votes: { like: 0, wrong: 0, dislike: 0 } })),
+		)
+		game.vote('pad-1', `q${films[0].id}`, 'wrong')
+		await game.command(0, { a: 'again' })
+		expect(sent).toEqual([films.map((f, i) => ({ id: `q${f.id}`, film: f.id, shown: 1, likes: 0, dislikes: 0, wrong: i === 0 ? 1 : 0 }))])
+	})
+
+	it('lists each curiosity a «Curiosidades» turn showed, with its film as the answer', async () => {
+		const { deps } = turnBank(() => [], threeCuriosities)
+		const { game, s } = await newGame({ clues: ['curiosities'], rounds: 1 }, 1, deps)
+		const films = await playTurnsToEnd(game, s)
+		expect(s.bankReview?.map((q) => q.id).sort()).toEqual(films.flatMap((f) => [1, 2, 3].map((n) => `c${f.id}-${n}`)).sort())
+		for (const q of s.bankReview!) {
+			const film = films.find((f) => q.id.startsWith(`c${f.id}-`))!
+			expect(q).toMatchObject({ text: expect.stringMatching(/^Curiosidad \d de /), answer: film.title, film: { title: film.title } })
+		}
+	})
+
+	it("lists an «Emojis» turn's plot, with its film as the answer", async () => {
+		const sent: unknown[][] = []
+		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
+		const emojis: Deps['emojis'] = async (film) => ({ id: `e${film.id}`, emojis: '🦈🩸🏖️👥' })
+		const { game, s } = await newGame({ clues: ['emoji'], rounds: 1 }, 1, { bank, emojis })
+		const films = await playTurnsToEnd(game, s)
+		expect(s.bankReview).toEqual(films.map((f) => ({ id: `e${f.id}`, text: '🦈🩸🏖️👥', answer: f.title, film: expect.objectContaining({ title: f.title }), votes: { like: 0, wrong: 0, dislike: 0 } })))
+		await game.command(0, { a: 'again' })
+		expect(sent).toEqual([films.map((f) => ({ id: `e${f.id}`, film: f.id, shown: 1, likes: 0, dislikes: 0, wrong: 0 }))])
+	})
+
+	it('a turn without bank content (a frame) is listed as its TMDB kind and film', async () => {
+		const { game, s } = await newGame({ rounds: 1 }, 2)
+		await playTurnsToEnd(game, s)
+		expect(s.bankReview?.map((q) => q.id)).toEqual([expect.stringMatching(/^tmdb-frame-/), expect.stringMatching(/^tmdb-frame-/)])
+	})
+
+	it('sends the counts in batches of at most 20, the most the API takes in one request', async () => {
+		const { sent, deps } = turnBank(() => [], threeCuriosities)
+		const { game, s } = await newGame({ clues: ['curiosities'], rounds: 4 }, 2, deps)
+		await playTurnsToEnd(game, s)
+		expect(s.bankReview).toHaveLength(24)
+		await game.command(0, { a: 'again' })
+		expect(sent.map((batch) => batch.length)).toEqual([20, 4])
+	})
+})
+
+describe('the verdict on the TV after an answer is judged («verdict» effect)', () => {
+	const verdicts = (snapshots: Snapshot[]) => snapshots.flatMap((snap) => (snap.fx ?? []).filter((fx) => fx.kind === 'verdict'))
+
+	it('a lightning answer: one verdict per team that answered, right or wrong, with its points, only at the reveal', async () => {
+		const time = steppedTime()
+		const { game, s, snapshots } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3 }, 3, { ...time })
+		for (let step = 0; s.phase !== 'lightning' && step < 50; step++) {
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+			else {
+				await game.command(s.actor, { a: 'giveup' })
+				await game.command(s.actor, { a: 'skip' })
+				await game.command(s.owner, { a: 'next' })
+			}
+		}
+		expect(s.phase).toBe('lightning')
+		const answer = (game as any).blitz.questions[0].answer as number
+		const before = snapshots.length
+		await game.command(0, { a: 'pick', i: answer })
+		await game.command(1, { a: 'pick', i: (answer + 1) % s.lightning!.question.options.length })
+		expect(verdicts(snapshots.slice(before))).toEqual([]) // answered, not judged yet: a third team can still answer
+		await time.advance(LIGHTNING_ASK_MS) // team 2 never answers
+		expect(s.lightning!.reveal).toBeDefined()
+		expect(verdicts(snapshots.slice(before))).toEqual([
+			{ id: expect.any(Number), kind: 'verdict', team: 0, ok: true, text: `+${POINTS.lightning}` },
+			{ id: expect.any(Number), kind: 'verdict', team: 1, ok: false, text: '0' },
+		])
+	})
+
+	describe('a «Quiz» turn', () => {
+		const quiz = (film: number): BankQuestion[] => [
+			{ id: `q${film}`, film, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
+		]
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: quiz(film.id), curiosities: [] })
+		const right = (s: Snapshot) => (s.clue as Extract<Clue, { kind: 'quiz' }>).options.indexOf('Un gato')
+
+		it.each([
+			['a right pick', true, false, `+${POINTS.clean}`],
+			['a wrong pick', false, false, '0'],
+			['a right pick, aloud', true, true, `+${POINTS.clean}`],
+			['a wrong pick, aloud', false, true, '0'],
+		])('%s shows the verdict for the team in turn, and only once it is picked', async (_, ok, aloud, points) => {
+			const { game, s, snapshots } = await newGame({ clues: ['quiz'], aloud }, 2, { turnQuestions })
+			expect(verdicts(snapshots)).toEqual([])
+			const i = ok ? right(s) : (right(s) + 1) % 4
+			await game.command(0, { a: 'pick', i })
+			expect(verdicts(snapshots)).toEqual([{ id: expect.any(Number), kind: 'verdict', team: 0, ok, text: points }])
+		})
+
+		it('«No lo sé» is no answer: no verdict', async () => {
+			const { game, snapshots } = await newGame({ clues: ['quiz'] }, 2, { turnQuestions })
+			await game.command(0, { a: 'giveup' })
+			expect(verdicts(snapshots)).toEqual([])
+		})
+	})
+})
+
+describe('the results list every question of the game in play order, with its answer and how each team did', () => {
+	/** Gives up every turn (or lets `play` decide it) until the results screen; the films played, in order */
+	async function playOut(game: Game, s: Snapshot, play?: (team: number) => Promise<boolean>, time?: ReturnType<typeof steppedTime>) {
+		const films: { id: number; title: string; year: number }[] = []
+		for (let step = 0; s.phase !== 'end' && step < 400; step++) {
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+			else if (s.phase === 'lightning') {
+				if (s.lightning!.done) await time!.advance(LIGHTNING_END_MS)
+				else if (s.lightning!.reveal) await time!.advance(LIGHTNING_SHOW_MS)
+				else {
+					const answer = (game as any).blitz.questions[s.lightning!.index].answer as number
+					await game.command(0, { a: 'pick', i: answer })
+					await game.command(1, { a: 'pick', i: (answer + 1) % s.lightning!.question.options.length })
+					await time!.advance(LIGHTNING_ASK_MS)
+				}
+			} else if (s.phase === 'reveal') await game.command(s.owner, { a: 'next' })
+			else if (s.phase === 'place') await game.command(s.actor, { a: 'skip' })
+			else if (s.phase === 'loading')
+				await new Promise((resolve) => setTimeout(resolve, 0)) // a solo game loads the next turn at once
+			else {
+				if (films.at(-1)?.id !== secret(game).id) films.push(secret(game))
+				if (!(await play?.(s.actor))) await game.command(s.actor, { a: 'giveup' })
+			}
+		}
+		expect(s.phase).toBe('end')
+		return films
+	}
+
+	it('lists each turn with its kind, the film and year, and the team that got it with its points; nothing before the end', async () => {
+		const { game, s, snapshots } = await newGame({ rounds: 1, steal: false, rebound: false, lineRebound: false }, 2)
+		const films = await playOut(game, s, async (team) => {
+			if (team !== 0) return false
+			await game.command(0, rightGuess(game))
+			await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+			return true
+		})
+		expect(s.played).toEqual([
+			{
+				round: 'turn',
+				kind: 'Fotograma',
+				text: '¿Qué película es?',
+				answer: `${films[0].title} (${films[0].year})`,
+				results: [{ team: 0, ok: true, points: POINTS.clean + POINTS.placed }],
+				votes: [`tmdb-frame-${films[0].id}`],
+			},
+			{ round: 'turn', kind: 'Fotograma', text: '¿Qué película es?', answer: `${films[1].title} (${films[1].year})`, results: [], votes: [`tmdb-frame-${films[1].id}`] },
+		])
+		// A turn built from TMDB is voted on like a bank question, under its kind and film
+		expect(s.bankReview?.map((q) => q.id)).toEqual(films.map((f) => `tmdb-frame-${f.id}`))
+		for (const snap of snapshots.filter((snap) => snap.phase !== 'end')) expect(snap.played).toBeUndefined()
+		await game.command(0, { a: 'again' })
+		expect(s.played).toBeUndefined()
+	})
+
+	it('a wrong answer is listed as wrong with the points it cost', async () => {
+		const { game, s } = await newGame({ rounds: 1, steal: false, rebound: false, lineRebound: false }, 2)
+		await playOut(game, s, async (team) => {
+			for (let i = 0; i < 5 && s.phase === 'guess'; i++) await game.command(team, wrongGuess(game))
+			return s.phase !== 'guess'
+		})
+		expect(s.played?.map((q) => q.results)).toEqual([[{ team: 0, ok: false, points: POINTS.wrong }], [{ team: 1, ok: false, points: POINTS.wrong }]])
+	})
+
+	it('lists the lightning questions where they were played, with every team: right, wrong or no answer', async () => {
+		const time = steppedTime()
+		const { game, s } = await newGame({ rounds: 2, steal: false, rebound: false, lineRebound: false, lightning: 1 }, 3, { ...time })
+		await playOut(game, s, undefined, time)
+		const rounds = s.played!.map((q) => q.round)
+		expect(rounds).toEqual(['turn', 'turn', 'turn', 'lightning', 'lightning', 'lightning', 'lightning', 'lightning', 'turn', 'turn', 'turn'])
+		for (const q of s.played!.filter((q) => q.round === 'lightning')) {
+			expect(q.kind).toBe('Ronda relámpago')
+			expect(q.votes).toEqual([expect.stringMatching(/^tmdb-blitz_[A-Za-z_]+-\d+$/)])
+			expect(q.answer).toEqual(expect.any(String))
+			expect(q.results).toEqual([
+				{ team: 0, ok: true, points: POINTS.lightning },
+				{ team: 1, ok: false, points: 0 },
+				{ team: 2, ok: null, points: 0 },
+			])
+		}
+	})
+
+	it('a soundtrack turn is voted on as its bank track, whose showing the API counted already', async () => {
+		const sent: unknown[][] = []
+		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
+		const soundtrack: Deps['soundtrack'] = async (film) => ({ url: 'demo:tune', by: 'iTunes', composer: 'Alguien', question: `t${film.id}` })
+		const { game, s } = await newGame({ clues: ['soundtrack'], rounds: 1 }, 2, { bank, soundtrack })
+		const films = await playOut(game, s)
+		expect(s.played?.map((q) => [q.kind, q.votes])).toEqual(films.map((f) => ['Banda sonora', [`t${f.id}`]]))
+		game.vote('pad-1', `t${films[0].id}`, 'wrong') // too hard
+		await game.command(0, { a: 'again' })
+		expect(sent).toEqual([films.map((f, i) => ({ id: `t${f.id}`, film: f.id, shown: 0, likes: 0, dislikes: 0, wrong: i === 0 ? 1 : 0 }))])
+	})
+
+	it('a soundtrack track the bank could not keep is voted on as a TMDB turn', async () => {
+		const soundtrack: Deps['soundtrack'] = async () => ({ url: 'demo:tune', by: 'iTunes' })
+		const { game, s } = await newGame({ clues: ['soundtrack'], rounds: 1 }, 2, { soundtrack })
+		const films = await playOut(game, s)
+		expect(s.played?.map((q) => q.votes)).toEqual(films.map((f) => [`tmdb-soundtrack-${f.id}`]))
+	})
+
+	it('a «Quiz» turn lists its question and right option, and the bank ids to vote on', async () => {
+		const quiz = (film: number): BankQuestion[] => [
+			{ id: `q${film}`, film, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
+		]
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: quiz(film.id), curiosities: [] })
+		const { game, s } = await newGame({ clues: ['quiz'], rounds: 1 }, 2, { turnQuestions })
+		const films = await playOut(game, s, async (team) => {
+			await game.command(team, { a: 'pick', i: (s.clue as Extract<Clue, { kind: 'quiz' }>).options.indexOf('Un gato') })
+			return true
+		})
+		expect(s.played).toEqual(
+			films.map((film, i) => ({
+				round: 'turn',
+				kind: 'Quiz',
+				text: '¿Qué animal sale?',
+				answer: `Un gato · ${film.title} (${film.year})`,
+				results: [{ team: i, ok: true, points: POINTS.clean }],
+				votes: [`q${film.id}`],
+			})),
+		)
 	})
 })

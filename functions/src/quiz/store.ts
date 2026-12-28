@@ -150,6 +150,8 @@ export interface BankStore {
 	putQuestion(question: Question): Promise<boolean>
 	/** Adds a round's counts to a stored question, atomically; its counts after, or null when there is no such question */
 	addVotes(about: string, votes: VoteCounts): Promise<Pick<Question, 'shown' | 'likes' | 'dislikes' | 'wrong'> | null>
+	/** Adds the votes on something the game built from TMDB (see `feedbackUpdate`) to its feedback row, atomically */
+	addFeedback(kind: string, film: number, votes: VoteCounts): Promise<void>
 	hideQuestion(about: string, id: string): Promise<void>
 	source(key: string): Promise<SourceItem | null>
 	putSource(source: SourceItem): Promise<void>
