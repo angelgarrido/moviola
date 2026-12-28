@@ -16,8 +16,10 @@ import {
 	parsePlan,
 	parseQuotes,
 	parseWrite,
+	parseYearEvents,
 	QUOTE_SCHEMA,
 	WRITE_SCHEMA,
+	YEAR_EVENTS_SCHEMA,
 } from './outputs.js'
 
 export enum QuizTask {
@@ -30,6 +32,8 @@ export enum QuizTask {
 	Dub = 'dub',
 	/** A film's plot in a few emojis */
 	Emoji = 'emoji',
+	/** A year's notable events, picked from its Wikipedia page, for the hint under a year question */
+	YearEvents = 'yearEvents',
 }
 
 interface TaskProfile<Context, Output> {
@@ -125,6 +129,18 @@ export const TASKS = {
 		prompt: 'emoji.v1.md',
 		schema: EMOJI_SCHEMA,
 		parse: (json, _context: null) => parseEmoji(json),
+	}),
+	// Haiku: it picks and shortens lines that are already on the page, and the code checks them (no year,
+	// no cinema, key words on the page), so a slip is dropped, not kept. About 127 calls in all, once.
+	[QuizTask.YearEvents]: profile({
+		provider: LlmProviderCode.Anthropic,
+		model: HAIKU,
+		effort: 'low',
+		maxOutputTokens: 2000,
+		timeoutMs: 60_000,
+		prompt: 'yearEvents.v1.md',
+		schema: YEAR_EVENTS_SCHEMA,
+		parse: (json, context: { year: number; page: string }) => parseYearEvents(json, context),
 	}),
 }
 

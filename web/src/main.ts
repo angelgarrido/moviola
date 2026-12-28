@@ -11,6 +11,7 @@ import {
 	fetchEmojiPlot,
 	fetchInvite,
 	fetchTurnQuestions,
+	fetchYearHints,
 	joinRoom,
 	makeSoundtrack,
 	makeTmdb,
@@ -379,6 +380,7 @@ function questionBank(session: Session): QuestionBank {
 	}
 	return {
 		questions: (films) => fetchBankQuestions(session, films),
+		yearHints: (years) => fetchYearHints(session, years),
 		votes: (counts) => void sendBankVotes(session, counts).catch(() => {}), // lost votes only cost a little ranking
 		recent: {
 			has: (id) => ids.has(id),

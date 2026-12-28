@@ -8,6 +8,7 @@ import { dynamoStore, scanTurnContent } from './dynamoStore.js'
 import { type ContentFilms, contentFilmIds, curiosities, emojiPlots, type GameCuriosity, type GameEmojiPlot, type GameQuestion, gameQuestions } from './forGame.js'
 import type { BankStore } from './store.js'
 import { applyVotes, type VoteCounts } from './votes.js'
+import { withYearHints } from './yearEvents.js'
 
 let store: BankStore | null = null
 let sqs: SQSClient | null = null
@@ -16,9 +17,15 @@ const bankStore = () => (store ??= dynamoStore(Resource.Data.name))
 
 /**
  * `emojis` and `curiosities`: the films' plots in emojis and the questions to guess them from, for the
- * screen's «Emojis» and «Curiosidades» turns (apart: they are no lightning question)
+ * screen's «Emojis» and «Curiosidades» turns (apart: they are no lightning question).
+ * `yearHints`: the events of the `years` asked for, for the round's generated year questions; the bank's own
+ * year questions carry theirs. A call with no films only reads the hints.
  */
-export async function bankQuestions(tmdbIds: number[]): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; curiosities: GameCuriosity[]; queued: number }> {
+export async function bankQuestions(
+	tmdbIds: number[],
+	years: number[],
+): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; curiosities: GameCuriosity[]; queued: number; yearHints: Record<number, string[]> }> {
+	if (!tmdbIds.length) return { emojis: [], curiosities: [], queued: 0, ...(await withYearHints([], years, bankStore())) }
 	sqs ??= new SQSClient({})
 	const queue = sqs
 	const { questions, queued } = await questionsForFilms(tmdbIds, {
@@ -26,7 +33,8 @@ export async function bankQuestions(tmdbIds: number[]): Promise<{ questions: Gam
 		queueCollect: (job) => queue.send(new SendMessageCommand({ QueueUrl: Resource.QuizCollectQueue.url, MessageBody: JSON.stringify(job) })).then(() => undefined),
 		now: () => new Date(),
 	})
-	return { questions: await gameQuestions(questions, bankStore()), emojis: emojiPlots(questions), curiosities: curiosities(questions), queued }
+	const hinted = await withYearHints(await gameQuestions(questions, bankStore()), years, bankStore())
+	return { ...hinted, emojis: emojiPlots(questions), curiosities: curiosities(questions), queued }
 }
 
 export const bankVotes = (votes: VoteCounts[]) => applyVotes(votes, bankStore())

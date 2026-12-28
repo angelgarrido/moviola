@@ -1891,6 +1891,27 @@ function pagedTmdb(pages: number, requested: number[] = []): Tmdb {
 const startingTitles = (s: Snapshot) => s.teams.flatMap((t) => t.timeline.map((c) => c.title)).sort()
 
 describe('movie variety', () => {
+	it('never plays two films of the same TMDB collection in one game while others are left', async () => {
+		// Half the demo films share one collection, so a few turns would otherwise surely bring two
+		const tmdb: Tmdb = async (path, params = {}) => {
+			const data = await demoTmdb(path, params)
+			const detail = /^\/movie\/(\d+)$/.exec(path)
+			return detail ? { ...data, belongs_to_collection: Number(detail[1]) % 2 ? null : { id: 42, name: 'Saga' } } : data
+		}
+		const { game, s } = await newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false }, 2, { tmdb })
+		const turnFilms: number[] = []
+		for (let turn = 0; turn < 8; turn++) {
+			turnFilms.push(secret(game).id)
+			await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'skip' })
+			await game.command(s.owner, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		expect(s.phase).toBe('end')
+		expect(new Set(turnFilms).size).toBe(8)
+		expect(turnFilms.filter((id) => id % 2 === 0)).toHaveLength(1)
+	})
+
 	it('a new game skips the movies played in earlier games', async () => {
 		const played = new Set<number>()
 		await newGame({}, 2, { tmdb: pagedTmdb(3), played })
@@ -2562,6 +2583,42 @@ describe('the lightning round («ronda relámpago»)', () => {
 		expect(s.phase).not.toBe('lightning')
 	})
 
+	it('after each answer and on the summary, any team can press «Siguiente» instead of waiting', async () => {
+		const { game, s, finishTurn, answerOf } = await lightningGame()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		await game.command(0, { a: 'next' }) // not yet: nobody has answered
+		expect(s.lightning).toMatchObject({ index: 0, answered: [] })
+		expect(s.autoPress).toBeUndefined()
+		for (let i = 0; i < 5; i++) {
+			await game.command(0, { a: 'pick', i: answerOf() })
+			await game.command(1, { a: 'pick', i: answerOf() })
+			// The countdown the phones draw on «Siguiente», then the press skips it
+			expect(s.autoPress).toEqual({ total: LIGHTNING_SHOW_MS, paused: false })
+			await game.command(1, { a: 'next' })
+		}
+		expect(s.lightning!.done).toEqual({ right: [5, 5], bonus: null, fastest: null })
+		expect(s.autoPress).toEqual({ total: LIGHTNING_END_MS, paused: false })
+		await game.command(0, { a: 'next' })
+		expect([s.phase, s.turn, s.owner, s.lightning, s.autoPress]).toEqual(['pass', 2, 0, undefined, { total: AUTO_PRESS_MS, paused: false }]) // the clapperboard's own countdown
+		expect(s.teams.map((t) => t.score)).toEqual([5, 5]) // the summary's points were given once
+	})
+
+	it('a «Siguiente» pressed early leaves no stale wait behind to skip a later question', async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		await game.command(0, { a: 'pick', i: answerOf() })
+		await game.command(1, { a: 'pick', i: answerOf() })
+		await game.command(0, { a: 'next' })
+		expect(s.lightning).toMatchObject({ index: 1, answered: [] })
+		await time.advance(LIGHTNING_SHOW_MS) // when the first reveal's wait would have run out
+		expect(s.lightning).toMatchObject({ index: 1, answered: [] })
+		expect(s.lightning!.reveal).toBeUndefined()
+	})
+
 	it('a screen that reloads during the round skips the rest of it and carries on', async () => {
 		const { game, finishTurn } = await lightningGame()
 		await finishTurn()
@@ -2611,6 +2668,45 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		const revealMs = () => (s.lightning!.question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS)
 		return { game, s, time, finishTurn, toRound, answerOf, films, answerBoth, revealMs }
 	}
+
+	it("asks the bank for the films' years too, and a generated year question shows one of its year's events", async () => {
+		const bank = fakeBank(() => [])
+		const askedYears: number[][] = []
+		const yearHints = async (years: number[]) => {
+			askedYears.push(years)
+			return Object.fromEntries(years.map((year) => [year, ['pasó algo notable']]))
+		}
+		const { s, toRound, films, game } = await bankGame({ ...bank.deps, yearHints })
+		await toRound()
+		expect(askedYears).toEqual([[...new Set((films() as unknown as { year: number }[]).map((film) => film.year))]])
+		const questions = (game as any).blitz.questions as { question: { kind: string; hint?: string } }[]
+		expect(questions.some(({ question }) => question.kind === 'year')).toBe(true)
+		for (const { question } of questions) expect(question.hint).toBe(question.kind === 'year' ? 'pasó algo notable' : undefined)
+		expect(s.lightning).toBeDefined()
+	})
+
+	it('a bank without year hints leaves the round as it was', async () => {
+		const bank = fakeBank()
+		const { s, toRound } = await bankGame(bank.deps)
+		await toRound()
+		expect(s.lightning!.question).not.toHaveProperty('hint')
+	})
+
+	it("a film with many heavy bank questions takes one of the round's bank places, not both", async () => {
+		let favourite: number | null = null
+		const bank = fakeBank((film) => {
+			favourite ??= film // the first film asked about has three questions that weigh far more
+			const choice = { kind: 'choice' as const, right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] }
+			if (film !== favourite) return [{ id: `c${film}`, film, text: `¿Pregunta sobre ${film}?`, weight: 1, answer: choice }]
+			return [1, 2, 3].map((n) => ({ id: `h${film}-${n}`, film, text: `¿Pregunta ${n} sobre ${film}?`, weight: 100, answer: choice }))
+		})
+		const { game, s, toRound } = await bankGame(bank.deps)
+		await toRound()
+		expect(s.phase).toBe('lightning')
+		const banked = ((game as any).blitz.questions as { question: { bank?: string } }[]).flatMap((q) => (q.question.bank ? [q.question.bank] : []))
+		expect(banked).toHaveLength(2)
+		expect(banked.filter((id) => id.startsWith('h'))).toHaveLength(1)
+	})
 
 	it('asks the bank once, during the turn before the round, for the films seen so far', async () => {
 		const bank = fakeBank()
@@ -3064,6 +3160,17 @@ describe('solo mode («Modo solitario»)', () => {
 		}
 		expect(s.lightning!.done).toMatchObject({ right: [rightCount], bonus: null, fastest: null, perfect })
 		expect(s.teams[0].score).toBe(points)
+	})
+
+	it('in a solo lightning round the player moves on with «Siguiente» too', async () => {
+		const { game, s, finishTurn } = await soloGame({ lightning: 1, rounds: 3 })
+		await finishTurn()
+		expect(s.phase).toBe('lightning')
+		await game.command(0, { a: 'pick', i: 0 })
+		expect(s.autoPress).toEqual({ total: LIGHTNING_SHOW_MS, paused: false })
+		await game.command(0, { a: 'next' })
+		expect(s.lightning).toMatchObject({ index: 1, answered: [] })
+		expect(s.lightning!.reveal).toBeUndefined()
 	})
 
 	it('a solo game never puts the title or the year in the snapshot while the player can guess', async () => {

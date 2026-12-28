@@ -196,7 +196,18 @@ describe('the question bank', () => {
 		const { status, data } = await call('POST', '/quiz/questions', { token: await hostToken(), body: { films: [578, 603, 'x', 1.5] } })
 		expect(status).toBe(200)
 		expect(data).toEqual({ questions: [{ id: 'q1' }], emojis: [], queued: 1 })
-		expect(bankMock.questionsForFilms).toHaveBeenCalledWith([578, 603])
+		expect(bankMock.questionsForFilms).toHaveBeenCalledWith([578, 603], [])
+	})
+
+	it('passes on the years the screen wants hints for, alone or with films', async () => {
+		const { status } = await call('POST', '/quiz/questions', { token: await hostToken(), body: { films: [], years: [1989, 1986] } })
+		expect(status).toBe(200)
+		expect(bankMock.questionsForFilms).toHaveBeenCalledWith([], [1989, 1986])
+	})
+
+	it('refuses years that are not years', async () => {
+		expect((await call('POST', '/quiz/questions', { token: await hostToken(), body: { films: [578], years: ['1989'] } })).status).toBe(400)
+		expect(bankMock.questionsForFilms).not.toHaveBeenCalled()
 	})
 
 	it.each([

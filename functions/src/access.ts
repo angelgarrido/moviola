@@ -71,6 +71,20 @@ export function tmdbRequest(role: Role, path: string, query: URLSearchParams): T
 	return { ok: true, query: query.toString() }
 }
 
+/** Years with a page of events (yearEvents.ts) and how many one request may ask for */
+const HINT_YEARS = { first: 1900, last: 2100, max: 100 }
+
+/**
+ * The years the screen asks year hints for (a lightning «¿En qué año…?»), once each; none when it asks
+ * for none, null when the list is not one of whole years. Only the screen reaches the route.
+ */
+export function hintYears(value: unknown): number[] | null {
+	if (value === undefined) return []
+	if (!Array.isArray(value) || value.length > HINT_YEARS.max) return null
+	if (!value.every((year) => Number.isInteger(year) && year >= HINT_YEARS.first && year <= HINT_YEARS.last)) return null
+	return [...new Set(value as number[])]
+}
+
 export type SoundtrackDecision = { ok: true; film: BankFilm } | { ok: false; status: 400 | 403; error: string }
 
 const SOUNDTRACK_PARAMS = ['id', 'title', 'original', 'year']

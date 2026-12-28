@@ -6,7 +6,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
-import { sameSecret, soundtrackRequest, tmdbRequest } from './access.js'
+import { hintYears, sameSecret, soundtrackRequest, tmdbRequest } from './access.js'
 import { findSoundtrack, type SoundtrackOutcome } from './audio/bank.js'
 import { itunes } from './audio/itunes.js'
 import type { AudioProvider } from './audio/port.js'
@@ -51,7 +51,7 @@ function bearer(event: APIGatewayProxyEventV2) {
 }
 
 /** The request's JSON body; anything unreadable counts as an empty one */
-function bodyOf(body: string | undefined): { role?: Role; code?: unknown; invite?: unknown; films?: unknown } {
+function bodyOf(body: string | undefined): { role?: Role; code?: unknown; invite?: unknown; films?: unknown; years?: unknown } {
 	try {
 		const parsed: unknown = JSON.parse(body || '{}')
 		return parsed && typeof parsed === 'object' ? parsed : {}
@@ -117,11 +117,14 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		const claims = bearer(event)
 		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
 		if (claims.role !== 'host') return json(403, { error: 'Solo la pantalla puede pedir preguntas.' })
-		const films = bodyOf(event.body).films
+		const { films, years: askedYears } = bodyOf(event.body)
 		if (!Array.isArray(films) || films.length > MAX_BANK_FILMS) return json(400, { error: 'Lista de películas no válida' })
+		// The years of the lightning round's generated «¿En qué año…?», for a hint each
+		const years = hintYears(askedYears)
+		if (!years) return json(400, { error: 'Lista de años no válida' })
 		const ids = films.filter((id): id is number => Number.isInteger(id) && id > 0)
 		// One line per lookup, so the logs show whether the «Emojis» turns find anything in the bank
-		const found = await bankQuestions(ids).catch((error) => {
+		const found = await bankQuestions(ids, years).catch((error) => {
 			logLine({ route: 'quiz/questions', films: ids.length, outcome: 'error', error: error instanceof Error ? error.message : String(error) })
 			throw error
 		})
