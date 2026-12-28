@@ -466,6 +466,29 @@ describe('lightning questions from the TMDB details', () => {
 		for (const option of question.options) expect(titleOf(option)).toBeDefined()
 	})
 
+	describe('which film a title question asks about', () => {
+		const titled = (i: number, title: string, original: string) => rich(i, { title, original })
+		const literal = [
+			titled(1, 'La chaqueta metálica', 'Full Metal Jacket'),
+			titled(2, 'El padrino', 'The Godfather'),
+			titled(3, 'Solo en casa', 'Home Alone'),
+			titled(4, 'El resplandor', 'The Shining'),
+		]
+		const loose = [titled(5, 'Soñando, soñando… triunfé patinando', 'Ice Princess'), titled(6, 'La jungla de cristal', 'Die Hard')]
+
+		it.each(['spanish', 'original'] as const)('a «%s» question asks only about a film whose Spanish title changed the meaning, when there is one', (kind) => {
+			for (let seed = 1; seed <= 40; seed++) {
+				const [{ film }] = buildLightning([...literal, ...loose], seeded(seed), { kinds: [kind] })
+				expect(['Soñando, soñando… triunfé patinando', 'La jungla de cristal']).toContain(film)
+			}
+		})
+
+		it('still asks about a literal title when every film has one', () => {
+			const [{ film }] = buildLightning(literal, seeded(2), { kinds: ['spanish'] })
+			expect(literal.map((f) => f.title)).toContain(film)
+		})
+	})
+
 	it('«who plays this character» names the character and the film, with actors of that film', () => {
 		const [{ question, answer }] = buildLightning(set, seeded(4), { kinds: ['actor'] })
 		const [, character, title] = /^¿Quién da vida a (.+) en «(.+)»\?$/.exec(question.text)!

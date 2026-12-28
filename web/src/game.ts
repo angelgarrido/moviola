@@ -5,7 +5,7 @@
 import { fitsDeck } from './catalog'
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, pickWeighted, soundtrackClue } from './clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
 import {
 	type BankCuriosity,
 	type BankQuestion,
@@ -22,7 +22,7 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone, TrackInfo } from './types'
+import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone, TrackInfo } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = {
@@ -72,7 +72,6 @@ const POSTER_STEP_MS = POSTER_MS / 3
 /** The screens open the curtain and count 3-2-1 first: the clock waits for them */
 export const POSTER_LEAD_MS = 2000
 const BUSY_RETRY_MS = 100
-const POSTER_EFFECTS: PosterEffect[] = ['blur', 'pixels', 'tiles', 'spotlight']
 const TRAILER_MS = 6200
 
 export interface Deps {
@@ -686,6 +685,8 @@ export class Game {
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)
 			return
 		}
+		// A «next» meant for another phase is a repeat or a late tap: the phase it was for is over
+		if (cmd.a === 'next' && cmd.at !== undefined && cmd.at !== s.phase) return
 		if (cmd.a === 'again' || cmd.a === 'setup') {
 			// With the game over nobody has the turn, so any team's controller may do what the screen's buttons do
 			if (s.phase !== 'end') return
@@ -694,7 +695,8 @@ export class Game {
 		if (s.phase === 'lightning') return cmd.a === 'pick' ? this.pick(teamId, cmd.i) : cmd.a === 'next' ? this.skipLightningWait() : undefined
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
 		if ((s.phase === 'answer' || s.phase === 'reveal' || s.phase === 'pass') && cmd.a === 'wait') return this.holdAutoPress()
-		if (s.phase === 'answer' && cmd.a === 'next') return this.afterAnswer()
+		// Only the team about to place moves on (in solo that is the player): rivals can't rush the card
+		if (s.phase === 'answer' && cmd.a === 'next') return teamId === s.owner ? this.afterAnswer() : undefined
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
 		if (s.phase === 'pass' && cmd.a === 'ready' && teamId === s.actor) return this.startTurn()
 		if (s.phase === 'loading' && cmd.a === 'ready' && s.error) return this.startTurn() // reintento tras un error
@@ -977,6 +979,8 @@ export class Game {
 		const { movie } = turn
 		s.solution = { title: movie.title, original: originalTitle(movie), poster: movie.poster, ...(turn.track ? { track: turn.track } : {}) }
 		if (guessed) return this.toPlace(guessed.team, guessed.kind)
+		// A «Quiz» turn showed the film all along, and its right option is on screen now: no card to add
+		if (turn.quiz) return this.toPlace(s.owner, 'turn')
 		s.phase = 'answer'
 		this.setActor(s.owner, 'turn')
 		this.armAutoPress()

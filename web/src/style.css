@@ -447,10 +447,10 @@ button.team-pick { display: flex; align-items: center; gap: 12px; text-align: le
 /* Timed poster: one 15-second reveal, synced to the screen's clock (--elapsed, negative) and paused
    when a team stops it (--clock). With reduced motion none of this runs and the stepped blur above shows. */
 .clue-poster.timed { position: relative; }
-.fx-pixels canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tiles { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(7, 1fr); }
 .tiles i { background: #1b2740; box-shadow: inset 0 0 0 1px #05070c; }
-.spot { position: absolute; left: 50%; top: 50%; width: 34%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 200vmax rgba(5, 7, 12, .97); }
+/* Opaque around the light: a see-through dark let players read the whole poster from the first second */
+.spot { position: absolute; left: 50%; top: 50%; width: 34%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 200vmax #05070c; }
 /* Under the screen: whoever is answering, how much time is left */
 .timebar { align-self: center; width: min(70%, 560px); height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; flex: none; }
 .timebar i { display: block; height: 100%; background: linear-gradient(90deg, var(--red), var(--amber)); transform-origin: left; }
@@ -460,8 +460,8 @@ button.team-pick { display: flex; align-items: center; gap: 12px; text-align: le
 		animation-delay: calc(var(--d, 0s) + var(--elapsed, 0ms)); animation-play-state: var(--clock, running); }
 	.timebar .go { animation-duration: var(--total, 15s); } /* the bar lasts as long as its own clock */
 	.fx-blur img.go { animation-name: posterBlur; }
-	.fx-pixels img { visibility: hidden; } /* the canvas draws it */
-	.fx-pixels.done img { visibility: visible; } /* time is up: the poster itself */
+	.fx-zoom img.go { animation-name: posterZoom; }
+	.fx-duotone img.go { animation-name: posterDuotone; }
 	.tiles i.go { animation-name: tileOff; animation-duration: .5s; }
 	.spot.go { animation-name: spotWander; }
 	.timebar i.go { animation-name: drain; }
@@ -472,6 +472,19 @@ button.team-pick { display: flex; align-items: center; gap: 12px; text-align: le
 @keyframes posterBlur {
 	0% { filter: blur(40px) saturate(1.3); } 15% { filter: blur(27.8px) saturate(1.25); } 30% { filter: blur(17.8px) saturate(1.2); }
 	45% { filter: blur(10px) saturate(1.1); } 60% { filter: blur(4.4px); } 75% { filter: blur(1.1px); } 90%, 100% { filter: blur(0); }
+}
+/* The zoom-out pulls back by the same factor at every step (7× to the poster's usual 1.12×), from a
+   detail picked per poster (`zoomFocus` in ui.ts) */
+@keyframes posterZoom {
+	0% { transform: scale(7); } 18% { transform: scale(4.9); } 36% { transform: scale(3.4); } 54% { transform: scale(2.4); }
+	72% { transform: scale(1.65); } 90%, 100% { transform: scale(1.12); }
+}
+/* The duotone starts as a blurred black-and-white silhouette (only the shapes), gains its greys and
+   then its colour: hard, then the composition, then the faces and the palette */
+@keyframes posterDuotone {
+	0% { filter: grayscale(1) contrast(16) brightness(.9) blur(12px); } 18% { filter: grayscale(1) contrast(12) blur(7px); }
+	36% { filter: grayscale(1) contrast(7) blur(3.5px); } 54% { filter: grayscale(1) contrast(3) blur(1px); }
+	72% { filter: grayscale(.6) contrast(1.4); } 90%, 100% { filter: none; }
 }
 @keyframes tileOff { to { opacity: 0; transform: scale(.6) rotate(8deg); } }
 /* The spotlight grows by about the same factor at every step, instead of staying small and opening
@@ -570,10 +583,29 @@ html.pad-game .seat .who b { white-space: nowrap; overflow: hidden; text-overflo
 html.pad-game .seat .who small { display: none; }
 html.pad-game .seat .score { font-size: 24px; }
 html.pad-game .panel { min-height: 0; overflow-y: auto; padding: 12px; gap: 10px; }
-/* The question's options are the answer buttons below: the TV's grid of them would only be cut off.
-   Once the answer is out (a «Quiz» turn's reveal), the coloured grid stays. */
-html.pad-game .stage .blitz-options:not(.revealing), html.pad-game .stage .blitz-teams { display: none; }
 html.pad-game button.blitz-pick { padding: 12px 16px; }
+/* When the stage is words (a question, curiosities, the lightning summary) a phone shows them as a card
+   that takes the height its text needs, instead of the TV's 16:9 box that cut them off. The controls
+   below give way and scroll, so the whole question is always there to read. */
+html.pad-game .stage:has(.phone-card:not([hidden])) { flex: none; container-type: normal; }
+html.pad-game .screen-box:has(.phone-card:not([hidden])) { height: auto; min-height: 0; }
+.phone-card { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px;
+	text-align: center; border-radius: 16px; border: 3px solid #05070c; background: radial-gradient(80% 70% at 50% 40%, #16213a, #05070c); box-shadow: 0 0 0 2px var(--team); }
+.phone-card .blitz { gap: 8px; }
+.phone-card .clue-kind { font-size: 14px; margin: 0; }
+.phone-card .blitz-film { font-size: 18px; line-height: 1.1; gap: 10px; text-align: left; text-wrap: balance; overflow-wrap: anywhere; margin: 0; }
+.phone-card .blitz-film img { height: 44px; flex: none; }
+.phone-card .blitz-q, .phone-card .clue-text { font-size: 18px; font-weight: 700; line-height: 1.25; margin: 0; }
+.phone-card .blitz-hint { font-size: 15px; }
+.phone-card .blitz-quote { font-size: 18px; }
+.phone-card .blitz-score { min-width: 100%; }
+.phone-card .blitz-score li { font-size: 16px; align-items: center; text-align: left; }
+.phone-card .blitz-score li span { text-align: right; }
+.phone-card .clue-synopsis { font-size: 16px; font-weight: 500; }
+.phone-card .clue-curiosities li { font-size: 16px; }
+.phone-card .clue-characters li { font-size: 24px; }
+.phone-card .clue-extra { gap: 6px; }
+.phone-card .clue-extra span { font-size: 13px; }
 html.pad-game .step { font-size: 16px; padding: 8px 10px; }
 html.pad-game button.steal { min-height: 88px; }
 html.pad-game button.steal b { font-size: 44px; }

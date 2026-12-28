@@ -31,6 +31,7 @@
 		"quiz:costs": "esbuild scripts/quiz-costs.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-costs.mjs && node scripts/quiz-shell.mjs .sst/quiz-costs.mjs",
 		"quiz:resume": "esbuild scripts/quiz-resume.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-resume.mjs && node scripts/quiz-shell.mjs .sst/quiz-resume.mjs",
 		"quiz:soundtracks": "esbuild scripts/quiz-soundtracks.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks.mjs",
+		"quiz:soundtracks-rerank": "esbuild scripts/quiz-soundtracks-rerank.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks-rerank.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks-rerank.mjs",
 		"remove": "SST_TELEMETRY_DISABLED=1 npx sst remove",
 		"format": "biome format --write .",
 		"lint": "biome lint .",

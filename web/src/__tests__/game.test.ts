@@ -652,9 +652,9 @@ describe('timed hidden poster', () => {
 		expect(s.guess?.worth).toBe(1)
 	})
 
-	it('picks one of the four hiding effects for the turn', async () => {
+	it('picks one of the hiding effects for the turn', async () => {
 		const { s } = await timed()
-		expect(['blur', 'pixels', 'tiles', 'spotlight']).toContain((s.clue as { effect?: string }).effect)
+		expect(['blur', 'tiles', 'spotlight', 'zoom', 'duotone']).toContain((s.clue as { effect?: string }).effect)
 	})
 
 	it('when time runs out it counts as «No lo sé»: no points, and the rebound sees the whole poster', async () => {
@@ -1613,7 +1613,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 		const { game, s, quiz, answer } = await quizGame(undefined, { rebound: true })
 		const wrong = (answer() + 1) % 4
 		await game.command(0, { a: 'pick', i: wrong })
-		expect([s.phase, s.actor]).toEqual(['answer', 0])
+		expect([s.phase, s.actor]).toEqual(['place', 0])
 		expect(s.offer).toBeUndefined()
 		expect(quiz().answer).toBe(answer())
 		expect(s.teams.map((t) => t.score)).toEqual([0, 0])
@@ -1638,7 +1638,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 	it('«No lo sé» scores 0 and goes to the timeline with the answer shown', async () => {
 		const { game, s, quiz, answer } = await quizGame()
 		await game.command(0, { a: 'giveup' })
-		expect([s.phase, s.teams[0].score]).toEqual(['answer', 0])
+		expect([s.phase, s.teams[0].score]).toEqual(['place', 0])
 		expect(quiz().answer).toBe(answer())
 	})
 
@@ -1656,7 +1656,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 		it('a wrong pick scores 0 and offers no rebound', async () => {
 			const { game, s, quiz, answer } = await quizGame(undefined, { aloud: true, rebound: true })
 			await game.command(0, { a: 'pick', i: (answer() + 1) % 4 })
-			expect([s.phase, s.actor, s.offer]).toEqual(['answer', 0, undefined])
+			expect([s.phase, s.actor, s.offer]).toEqual(['place', 0, undefined])
 			expect(quiz().answer).toBe(answer())
 			await game.command(0, { a: 'skip' })
 			expect(s.teams.map((t) => t.score)).toEqual([0, 0])
@@ -3799,8 +3799,6 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 				await time.advance(REBOUND_OFFER_MS)
 			},
 		],
-		['a wrong «Quiz» pick', { clues: ['quiz'] }, 2, (game: Game) => game.command(0, { a: 'pick', i: (quizAnswer(game.snap) + 1) % 4 })],
-		['«No lo sé» on a «Quiz»', { clues: ['quiz'] }, 2, (game: Game) => game.command(0, { a: 'giveup' })],
 	] as [string, Partial<Options>, number, (game: Game, time: Time) => Promise<void>][])('when %s, «Era esta película» shows the film before anyone places it', async (_, options, teams, end) => {
 		const { game, s, snapshots, time } = await timedGame(options, teams)
 		await end(game, time)
@@ -3809,8 +3807,51 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 		expect(s.solution?.title).toBe(title)
 		expect(snapshots.some((snap) => snap.phase === 'place')).toBe(false)
 		expect(JSON.stringify(snapshots)).not.toContain(`"year":${year}`)
-		await game.command(1, { a: 'next' }) // «Continuar», from any phone
+		await game.command(0, { a: 'next', at: 'answer' }) // «Continuar», from the team in turn
 		expect([s.phase, s.actor, s.kind, s.solution?.title]).toEqual(['place', 0, 'turn', title])
+	})
+
+	it.each([
+		['a wrong pick', (game: Game) => game.command(0, { a: 'pick', i: (quizAnswer(game.snap) + 1) % 4 })],
+		['«No lo sé»', (game: Game) => game.command(0, { a: 'giveup' })],
+	] as [string, (game: Game) => Promise<void>][])('a «Quiz» turn after %s goes straight to placing: its clue showed the film all along', async (_, end) => {
+		const { game, s, snapshots } = await timedGame({ clues: ['quiz'] })
+		await end(game)
+		expect(snapshots.some((snap) => snap.phase === 'answer')).toBe(false)
+		expect([s.phase, s.actor, s.solution?.title, (s.clue as Extract<Clue, { kind: 'quiz' }>).answer]).toEqual(['place', 0, secret(game).title, quizAnswer(s)])
+		expect([s.timer?.elapsed, s.timer?.running]).toEqual([0, true])
+	})
+
+	it('a repeated or late «next» meant for an earlier phase is ignored: the reveal is never skipped', async () => {
+		const { game, s } = await timedGame({ rebound: false, answerTime: 0 })
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('place')
+		await game.command(0, { a: 'next', at: 'answer' }) // the same tap, delivered again
+		expect(s.phase).toBe('place')
+		await game.command(0, { a: 'slot', i: 0 })
+		expect(s.phase).toBe('reveal')
+		await game.command(0, { a: 'next', at: 'answer' })
+		await game.command(1, { a: 'next', at: 'place' })
+		expect([s.phase, s.turn]).toEqual(['reveal', 0])
+		await game.command(0, { a: 'next', at: 'reveal' })
+		expect([s.phase, s.turn]).toEqual(['pass', 1])
+	})
+
+	it('only the team in turn presses «Continuar»: a rival cannot rush «Era esta película»', async () => {
+		const { game, s } = await timedGame({ rebound: false })
+		await game.command(0, { a: 'giveup' })
+		await game.command(1, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('answer')
+		await game.command(0, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('place')
+	})
+
+	it('alone, the player presses «Continuar»', async () => {
+		const { game, s } = await timedGame({ rebound: false }, 1)
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('place')
 	})
 
 	it('a right answer goes straight to placing, with the film out', async () => {

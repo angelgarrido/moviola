@@ -80,10 +80,17 @@ const FROM_NOTE = /\s*(\(from\s[^)]*\)|\[from\s[^\]]*\]|-\s+from\s.*$)/gi
 // A track can drop the title's article: "Shawshank Redemption" still gives "The Shawshank Redemption" away
 const ARTICLE = /^(the|a|an|el|la|los|las|il|le|les|der|die|das) /
 
+// A lesser take of a piece, or not a piece at all: what players remember is the plain version
+const LESSER_TAKE = ['reprise', 'demo', 'dialogue', 'instrumental', 'interlude', 'live', 'remix', 'commentary', 'acapella', 'a cappella']
+const LESSER_PENALTY = 3
+
 /** A track's name without its version: "Out to Sea (2025 Mix)" and "Out To Sea - Remastered" are one piece */
 const piece = (name: string) => plain(name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+-\s+.*$/, ''))
 
 const has = (text: string, words: string[]) => words.some((word) => ` ${plain(text)} `.includes(` ${word} `))
+
+/** Whether a track's name says it is a reprise, demo, dialogue or another lesser take of a piece */
+export const isLesserTake = (name: string) => has(name, LESSER_TAKE)
 
 /** Whether a track's name says it is the film's theme, the piece most players recognise first */
 export const isThemeName = (name: string) => has(name, THEME_WORDS)
@@ -140,27 +147,40 @@ type Candidate = Required<Pick<ItunesSong, 'trackId' | 'trackName' | 'collection
  * Up to `max` distinct tracks from the film's own soundtrack albums (see `isFilmAlbum`), best first, or
  * none. A track named after the film or its album, even without the article, is left out: its name
  * would give the answer away (the music itself is the clue). So are karaoke, covers and tributes, and a
- * second version of a piece already taken. A track from an album released the film's year, or the next,
- * ranks above a later reissue, then the main theme above the other pieces, then the album's first two
- * tracks (where a score puts its theme); otherwise iTunes' order, which roughly follows popularity
- * (what a song-driven film's most known song needs). The game only ever plays the first (bank.ts).
+ * second version of a piece already taken. The score, highest first:
+ * - an album released the film's year, or the next, above a later reissue (4);
+ * - a name that says it is the main theme (2);
+ * - a piece the results hold in more than one version or album, which is how a hit shows up (1);
+ * - an album's first two tracks, where a score puts its theme (1), but only on an album by a single
+ *   artist: on a song album («A Star Is Born») track 2 is just a song, and it outranked «Shallow»;
+ * - a reprise, demo, dialogue, instrumental, live take or remix goes down (−3).
+ * Ties keep iTunes' order, which roughly follows popularity. The game only ever plays the first (bank.ts).
  */
 export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm, max = 3): SoundtrackTrack[] {
 	const titles = plainTitles(film)
-	const candidates: { song: Candidate; name: string; score: number }[] = []
+	const kept: { song: Candidate; name: string }[] = []
 	for (const song of results) {
 		if (song.wrapperType !== 'track' || song.kind !== 'song' || !song.trackId || !song.trackName || !song.collectionName || !song.previewUrl?.startsWith(PREVIEW_HOST)) continue
-		const released = yearOf(song)
-		if (!isFilmAlbum(song.collectionName, released, film)) continue
+		if (!isFilmAlbum(song.collectionName, yearOf(song), film)) continue
 		const name = song.trackName.replace(FROM_NOTE, '').trim()
 		const giveaways = [...titles, piece(song.collectionName)].filter((title) => title.length >= 2).flatMap((title) => [title, title.replace(ARTICLE, '')])
 		if (!name || has(name, giveaways)) continue
 		if (has(`${song.trackName} ${song.collectionName} ${song.artistName ?? ''}`, NOT_ORIGINAL)) continue
+		kept.push({ song: song as Candidate, name })
+	}
+	const versions = countBy(kept, ({ name }) => piece(name))
+	const artists = new Map<string, Set<string>>()
+	for (const { song } of kept) artists.set(song.collectionName, (artists.get(song.collectionName) ?? new Set()).add(song.artistName ?? ''))
+	const candidates = kept.map(({ song, name }) => {
+		const released = yearOf(song)
 		const original = released === film.year || released === film.year + 1 ? 4 : 0
 		const theme = isThemeName(name) ? 2 : 0
-		const opening = song.trackNumber === 1 || song.trackNumber === 2 ? 1 : 0
-		candidates.push({ song: song as Candidate, name, score: original + theme + opening })
-	}
+		const known = (versions.get(piece(name)) ?? 0) > 1 ? 1 : 0
+		const score = artists.get(song.collectionName)?.size === 1
+		const opening = score && (song.trackNumber === 1 || song.trackNumber === 2) ? 1 : 0
+		const lesser = isLesserTake(name) ? LESSER_PENALTY : 0
+		return { song, name, score: original + theme + known + opening - lesser }
+	})
 	// A stable sort: equal scores keep iTunes' order
 	candidates.sort((a, b) => b.score - a.score)
 	const taken = new Set<string>()
@@ -182,6 +202,12 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 		})
 	}
 	return tracks
+}
+
+function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
+	const counts = new Map<string, number>()
+	for (const item of items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1)
+	return counts
 }
 
 /** The single best track (the main theme when there is one), or null */

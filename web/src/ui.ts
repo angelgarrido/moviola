@@ -12,9 +12,10 @@ import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
 import { attentionKey, padStep, tvLine } from './narrate'
+import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
-import { beat, clockTicks, mosaicCells, REVEAL_DONE, revealShare } from './tempo'
+import { beat, clockTicks, REVEAL_DONE } from './tempo'
 import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb, TrackInfo } from './types'
 
 export interface UiContext {
@@ -64,7 +65,7 @@ const SKELETON = `
 			<div class="curtain left"></div><div class="curtain right"></div>
 			<div class="leader" id="leader" hidden><span id="leaderNumber"></span></div>
 			<div class="burn" id="burn" hidden></div>
-		</div><div class="timebar" id="timebar" hidden><i></i></div></div>
+		</div><div class="phone-card" id="phoneCard" hidden></div><div class="timebar" id="timebar" hidden><i></i></div></div>
 	</section>
 	<aside class="side">
 		<section class="seats" id="seats"></section>
@@ -289,6 +290,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	const TILE_LIFT_SECONDS = 0.5
 
 	/** Covers that lift one by one, in an order every screen agrees on because it comes from the poster's path */
+	/**
+	 * Where the zoom-out starts, picked from the poster's path so every screen zooms on the same spot.
+	 * In the middle band, away from the edges where a poster puts its credits and the detail is often bare.
+	 */
+	function zoomFocus(path: string) {
+		const seed = [...path].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7)
+		return `${30 + (seed % 41)}% ${25 + ((seed >>> 8) % 41)}%`
+	}
+
 	function tilesHtml(path: string) {
 		const COUNT = 35
 		let seed = [...path].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7)
@@ -306,8 +316,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	/** The letter on each option, so the room can say «la B» across the sofa */
 	const LETTERS = ['A', 'B', 'C', 'D']
 
-	/** On the screen: the question big, the film it is about above it, A–D below, and who has answered */
-	function lightningStageHtml(s: Snapshot) {
+	/**
+	 * On the screen: the question big, the film it is about above it, A–D below, and who has answered.
+	 * On a phone's card (`phone`) only the film and the question: the options are its buttons below,
+	 * and the picture goes with them.
+	 */
+	function lightningStageHtml(s: Snapshot, phone = false) {
 		const l = s.lightning!
 		if (l.done) {
 			const rows = s.teams
@@ -344,6 +358,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
 		// A quote shows the line as dubbed, the original smaller below
 		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
+		if (phone) return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}<p class="blitz-q">${esc(q.text)}</p>${hintHtml(q.hint)}${quote}</div>`
 		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${hintHtml(q.hint)}${quote}<ol class="blitz-options${l.reveal ? ' revealing' : ''}">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
@@ -369,7 +384,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (team == null) return ''
 		const auto = autoPress(s)
 		const label = l.done ? 'Seguir jugando' : l.index + 1 < l.total ? 'Siguiente' : 'Ver resumen'
-		return actButton(team, 'next', label, `primary wide${auto.cls}`, auto.button)
+		return actButton(team, 'next', label, `primary wide${auto.cls}`, `${auto.button} data-at="lightning"`)
 	}
 
 	/** A team's answer buttons, one per option: the lightning round's and a «Quiz» turn's are the same */
@@ -381,7 +396,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const l = s.lightning!
 		const playing = ctx.role === 'pad' ? s.teams.filter((team) => team.id === ctx.team) : s.teams.filter(mine)
 		if (!playing.length) return '<p class="muted">Ronda relámpago: los equipos responden en sus móviles.</p>'
-		if (l.done) return `<p class="status">Fin de la ronda relámpago.</p>`
+		// A phone's card above already shows the summary
+		if (l.done) return ctx.role === 'pad' ? '' : `<p class="status">Fin de la ronda relámpago.</p>`
 		return playing
 			.map((team) => {
 				const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
@@ -398,19 +414,22 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				// Small on a phone too, for whoever sits far from the TV
 				const picture =
 					ctx.role === 'pad' && l.question.image ? `<img class="blitz-pad-img" alt="" src="${esc(imageUrl(l.question.image.path, l.question.image.shape === 'frame' ? 'w780' : 'w185'))}">` : ''
-				return `${label}${picture}${hintHtml(l.question.hint)}${picksHtml(team.id, l.question.options)}`
+				// On a phone the hint is in the card above, with the question
+				return `${label}${picture}${ctx.role === 'pad' ? '' : hintHtml(l.question.hint)}${picksHtml(team.id, l.question.options)}`
 			})
 			.join('')
 	}
 
-	function clueHtml(clue: Clue) {
+	/** A clue as the screen shows it; on a phone's card (`phone`) a «Quiz» question leaves its options to the buttons */
+	function clueHtml(clue: Clue, phone = false) {
 		const kicker = `<p class="clue-kind">${esc(CLUE_KINDS.find((kind) => kind.id === clue.kind)?.name ?? '')}</p>`
 		if (clue.kind === 'poster') {
 			const src = esc(imageUrl(clue.path, 'w780'))
 			if (!clue.effect) return `${kicker}<div class="clue-poster blur-${clue.blur}"><img alt="" src="${src}"></div>`
 			// Timed: the same markup for the whole turn; the reveal runs as animations synced to the clock
-			const cover = clue.effect === 'tiles' ? tilesHtml(clue.path) : clue.effect === 'spotlight' ? '<div class="spot"></div>' : clue.effect === 'pixels' ? '<canvas class="pixels"></canvas>' : ''
-			return `${kicker}<div class="clue-poster timed fx-${clue.effect} blur-${clue.blur}"><img alt="" src="${src}">${cover}</div>`
+			const cover = clue.effect === 'tiles' ? tilesHtml(clue.path) : clue.effect === 'spotlight' ? '<div class="spot"></div>' : ''
+			const focus = clue.effect === 'zoom' ? ` style="transform-origin: ${zoomFocus(clue.path)}"` : ''
+			return `${kicker}<div class="clue-poster timed fx-${clue.effect} blur-${clue.blur}"><img alt="" src="${src}"${focus}>${cover}</div>`
 		}
 		if (clue.kind === 'cast') {
 			const person = (p: { name: string; photo?: string; voice?: boolean }) =>
@@ -420,6 +439,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (clue.kind === 'quiz') {
 			// Like a lightning question: the film above, A–D below, the right one lit once it is answered
 			const poster = clue.film.poster ? `<img alt="" src="${esc(imageUrl(clue.film.poster, 'w185'))}">` : ''
+			if (phone) return `${kicker}<div class="blitz blitz-quiz"><p class="blitz-film">${poster}${esc(clue.film.title)}</p><p class="clue-text">${esc(clue.text)}</p></div>`
 			const options = clue.options.map((option, i) => `<li class="blitz-opt${clue.answer == null ? '' : i === clue.answer ? ' right' : ' dim'}"><span>${LETTERS[i]}</span>${esc(option)}</li>`).join('')
 			return `${kicker}<div class="blitz blitz-quiz"><p class="blitz-film">${poster}${esc(clue.film.title)}</p><p class="clue-text">${esc(clue.text)}</p><ol class="blitz-options${clue.answer == null ? '' : ' revealing'}">${options}</ol></div>`
 		}
@@ -465,8 +485,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	const answerClock = localClock()
 	let tickTimer = 0
 	let clockBeats = 0
-	/** Only the latest mosaic loop draws: a resync starts a new one and the old one bows out */
-	let pixelsRun = 0
 
 	/**
 	 * Lines the poster's reveal and the time bar up with the screen's clocks, and pauses them when
@@ -482,7 +500,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				// Restart the animations so they read the new delay
 				for (const el of box.querySelectorAll('.timed img, .timed .spot, .tiles i')) replay(el, 'go')
 			}
-			drawPixels() // one frame even when stopped, so a screen joining mid-turn shows the right mosaic
 		}
 		const timer = s.timer
 		const wasRunning = answerClock.isRunning()
@@ -498,36 +515,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A tick rings when a clock starts or resumes; a resync mid-run keeps the cadence
 			if (ctx.role === 'host') scheduleTick(timer, !wasRunning)
 		}
-	}
-
-	/** The mosaic effect: the poster drawn tiny and blown up, a little finer each frame */
-	function drawPixels() {
-		const canvas = root.querySelector<HTMLCanvasElement>('.fx-pixels canvas')
-		const img = root.querySelector<HTMLImageElement>('.fx-pixels img')
-		if (!canvas || !img) return
-		const run = ++pixelsRun
-		// A freshly inserted poster may still be loading: draw once it has arrived
-		if (!img.complete) return img.addEventListener('load', () => run === pixelsRun && drawPixels(), { once: true })
-		const draw = () => {
-			const unveil = snap?.unveil
-			if (run !== pixelsRun || !unveil || !canvas.isConnected) return
-			const progress = Math.min(1, unveilClock.now() / unveil.total)
-			const whole = revealShare(progress) >= 1 // a little before time is up: the poster itself
-			canvas.hidden = whole
-			canvas.parentElement?.classList.toggle('done', whole)
-			const width = (canvas.width = canvas.clientWidth || 200)
-			const height = (canvas.height = canvas.clientHeight || 300)
-			const cells = mosaicCells(progress) // a few big blocks first, twice as fine at each equal step
-			const g = canvas.getContext('2d')
-			if (g && img.complete && img.naturalWidth) {
-				g.imageSmoothingEnabled = false
-				const rows = Math.max(1, Math.round((cells * height) / width))
-				g.drawImage(img, 0, 0, cells, rows)
-				g.drawImage(canvas, 0, 0, cells, rows, 0, 0, width, height)
-			}
-			if (unveilClock.isRunning() && progress < 1) requestAnimationFrame(draw)
-		}
-		requestAnimationFrame(draw)
 	}
 
 	/** Tension under the clock: a clock's tic-tac that speeds up as time runs out, an alarm at the very end */
@@ -573,6 +560,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			clue.innerHTML = clueMarkup
 		}
 		clue.hidden = !clueMarkup
+		if (ctx.role === 'pad') renderPhoneCard(s)
 		syncClocks(s)
 
 		const key = s.trailer ? `${s.trailer.key}:${s.trailer.start}` : ''
@@ -585,7 +573,20 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 	}
 
-	// ── Butacas (marcador) ──────────────────────────────────────────────────────
+	/** A phone swaps the TV's 16:9 copy for a card that wraps when the stage is words (see `phoneStage`) */
+	function renderPhoneCard(s: Snapshot) {
+		const stage = phoneStage(s)
+		const card = $('phoneCard')
+		const markup = stage !== 'card' ? '' : s.phase === 'lightning' && s.lightning ? lightningStageHtml(s, true) : s.clue ? clueHtml(s.clue, true) : ''
+		if (card.dataset.html !== markup) {
+			card.dataset.html = markup
+			card.innerHTML = markup
+		}
+		card.hidden = !markup
+		$('screen').hidden = stage !== 'screen'
+	}
+
+	// ── Butacas (marcador)──────────────────────────────────────────────────────
 
 	function renderSeats(s: Snapshot) {
 		const html = s.teams
@@ -793,7 +794,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const auto = autoPress(s)
 		return `<div class="reveal">${a.poster ? `<img alt="" src="${imageUrl(a.poster, 'w185')}">` : ''}
 			<div><p class="muted">Era esta película</p><h2>${esc(a.title)}</h2>${akaHtml(a.original)}${trackHtml(a.track)}</div></div>
-			${canGo ? actButton(owner.id, 'next', 'Continuar', `primary wide${auto.cls}`, auto.button) : ''}
+			${canGo ? actButton(owner.id, 'next', 'Continuar', `primary wide${auto.cls}`, `${auto.button} data-at="answer"`) : ''}
 			${auto.wait}`
 	}
 
@@ -805,7 +806,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return `<div class="reveal">${r.poster ? `<img alt="" src="${imageUrl(r.poster, 'w185')}">` : ''}
 			<div><h2>${esc(r.title)}</h2>${akaHtml(r.original)}<p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
 			${r.log.map((line) => `<p class="${line.tone}">${esc(line.text)}</p>`).join('')}</div></div>
-			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', `primary wide${auto.cls}`, auto.button) : ''}
+			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', `primary wide${auto.cls}`, `${auto.button} data-at="reveal"`) : ''}
 			${auto.wait}`
 	}
 
@@ -1222,7 +1223,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 						? { a: data.act, i: Number(data.i) }
 						: data.act === 'judge'
 							? { a: 'judge', v: data.v }
-							: { a: data.act }
+							: data.act === 'next'
+								? { a: 'next', at: data.at }
+								: { a: data.act }
 			) as Command
 			return ctx.act(team, cmd)
 		}

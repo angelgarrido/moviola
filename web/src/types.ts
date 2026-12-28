@@ -10,7 +10,7 @@ export type ActorKind = 'turn' | 'rebound' | 'steal' | 'stealLine' | 'lineReboun
 export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
-export type PosterEffect = 'blur' | 'pixels' | 'tiles' | 'spotlight'
+export type PosterEffect = 'blur' | 'tiles' | 'spotlight' | 'zoom' | 'duotone'
 export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities'
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
@@ -267,7 +267,12 @@ export type Command =
 	| { a: 'skip' }
 	| { a: 'aim'; i: number }
 	| { a: 'slot'; i: number }
-	| { a: 'next' }
+	/**
+	 * «Continuar», «Siguiente turno», the lightning round's «Siguiente». `at`: the phase the button was
+	 * pressed in, so a repeated message or a double tap can't press the next phase's button too.
+	 * Missing from older phones, which are taken at their word.
+	 */
+	| { a: 'next'; at?: Phase }
 	/** Lightning round: a team's answer, the option's index; one per question */
 	| { a: 'pick'; i: number }
 	| { a: 'ready' }
