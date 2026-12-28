@@ -25,9 +25,10 @@ const audio: AudioProvider = itunes
 // The table is opened on first use, inside async calls: a stage without it linked only loses the bank
 let table: BankStore | null = null
 const openTable = () => (table ??= dynamoStore(Resource.Data.name))
-const bank: Pick<BankStore, 'questions' | 'putQuestion'> = {
+const bank: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'> = {
 	questions: async (entity) => openTable().questions(entity),
 	putQuestion: async (question) => openTable().putQuestion(question),
+	addVotes: async (about, votes) => openTable().addVotes(about, votes),
 }
 
 const json = (statusCode: number, body: unknown, headers: Record<string, string> = {}): APIGatewayProxyResultV2 => ({

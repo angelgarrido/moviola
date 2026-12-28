@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ItunesSong, itunesSearchUrl, itunesTerms, pickSoundtrackTrack } from '../itunesSelect'
+import { type ItunesSong, itunesSearchUrl, itunesTerms, pickSoundtrackTrack, pickSoundtrackTracks } from '../itunesSelect'
 
 const preview = (n: number) => `https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/8a/mzaf_${n}.plus.aac.p.m4a`
 const song = (trackId: number, trackName: string, collectionName: string, releaseDate: string, extra: Partial<ItunesSong> = {}): ItunesSong => ({
@@ -28,15 +28,15 @@ const JAWS: ItunesSong[] = [
 const jaws = { title: 'Tiburón', original: 'Jaws', year: 1975 }
 
 describe('choosing an iTunes soundtrack track', () => {
-	it("takes a track from the film's own soundtrack album, from the year it came out, never one named after the film", () => {
+	it("takes the main theme from the film's own soundtrack album, from the year it came out, never one named after the film", () => {
 		expect(pickSoundtrackTrack(JAWS, jaws)).toEqual({
 			provider: 'itunes',
-			id: '5',
-			title: 'Out to Sea',
+			id: '6',
+			title: 'Main Title and First Victim',
 			artist: 'John Williams',
 			album: "Jaws (The Collector's Edition Soundtrack)",
-			previewUrl: preview(5),
-			link: 'https://music.apple.com/es/album/x/1?i=5&uo=4',
+			previewUrl: preview(6),
+			link: 'https://music.apple.com/es/album/x/1?i=6&uo=4',
 		})
 	})
 
@@ -67,5 +67,40 @@ describe('choosing an iTunes soundtrack track', () => {
 		const url = new URL(itunesSearchUrl('Jaws soundtrack'))
 		expect(url.origin + url.pathname).toBe('https://itunes.apple.com/search')
 		expect(Object.fromEntries(url.searchParams)).toEqual({ term: 'Jaws soundtrack', media: 'music', entity: 'song', limit: '25', country: 'ES' })
+	})
+})
+
+describe('choosing several tracks of a film', () => {
+	const album = "Jaws (The Collector's Edition Soundtrack)"
+	it('puts the main theme first, then other pieces of the album, in iTunes order', () => {
+		const results = [...JAWS, song(11, 'The Shark Cage Fugue', album, '1975-06-20T07:00:00Z'), song(12, 'Main Title (Theme From Jaws)', album, '1975-06-20T07:00:00Z')]
+		// 12 is named after the film ("Theme From Jaws"): left out, so the theme is "Main Title and First Victim"
+		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['6', '5', '11'])
+	})
+
+	it('keeps at most the number asked for, three by default', () => {
+		const many = [1, 2, 3, 4, 5].map((n) => song(20 + n, `Piece ${'abcde'[n - 1]}`, album, '1975-01-01'))
+		expect(pickSoundtrackTracks(many, jaws)).toHaveLength(3)
+		expect(pickSoundtrackTracks(many, jaws, 2).map((track) => track.id)).toEqual(['21', '22'])
+	})
+
+	it('keeps one version of a piece: the original over a later remix or remaster', () => {
+		const results = [
+			song(30, 'Out to Sea (2025 Mix)', 'Jaws (Original Motion Picture Score - Remastered)', '2025-06-20'),
+			song(31, 'Out to Sea', album, '1975-06-20'),
+			song(32, 'Out To Sea - Remastered', album, '1975-06-20'),
+			song(33, 'Out to Sea (Alternate Version)', album, '1975-06-20'),
+		]
+		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['31'])
+	})
+
+	it.each([
+		['a karaoke version', song(40, 'Out to Sea (Karaoke Version)', 'Jaws (Soundtrack)', '1975-01-01')],
+		['a cover in the name', song(40, 'Out to Sea (Cover)', 'Jaws (Soundtrack)', '1975-01-01')],
+		['a tribute album', song(40, 'Out to Sea', 'Jaws (Soundtrack Tribute)', '1975-01-01')],
+		['a karaoke artist', song(40, 'Out to Sea', 'Jaws (Soundtrack)', '1975-01-01', { artistName: 'Karaoke Hits Band' })],
+		['a track "made famous by" someone', song(40, 'Out to Sea (Made Famous by John Williams)', 'Jaws (Soundtrack)', '1975-01-01')],
+	])('leaves out %s', (_, result) => {
+		expect(pickSoundtrackTracks([result], jaws)).toEqual([])
 	})
 })
