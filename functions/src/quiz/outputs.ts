@@ -308,3 +308,55 @@ export function parseEmoji(output: unknown): { emojis: string } | null {
 	if (!isRecord(output) || typeof output.emojis !== 'string' || emojiProblem(output.emojis)) return null
 	return { emojis: output.emojis.replace(/\s+/g, '') }
 }
+
+// ── Year events: what happened in a year, for the hint under a year question ─
+
+export const YEAR_EVENTS_SCHEMA = obj({ events: list(str) })
+/** Events kept per year: enough for the hint to vary between games */
+export const YEAR_EVENTS_MAX = 5
+/** Characters per event: it sits under the question on the TV and on a phone */
+export const YEAR_EVENT_LENGTH = 70
+/** Word stems about cinema (accents stripped): an event about a film could answer another question */
+const FILM_WORDS = /\b(pelicula|film|cine|cinemat|oscar|goya|cannes|hollywood|estren|taquilla|rodaj|actor|actriz|director)/
+/** Words too common to show that an event came from the page */
+const STOPWORDS = new Set(['sobre', 'entre', 'desde', 'hasta', 'contra', 'durante', 'despues', 'antes', 'tambien', 'donde', 'cuando', 'mundo', 'primer', 'primera', 'todos'])
+
+/**
+ * Why an event can't be kept, or null. The year in any form (1989, 89, '89) would give the answer away;
+ * a film word could leak another question; and at least half its key words (five letters or more, which
+ * catches the names) must be on the page, so the model picks events rather than recalling them.
+ */
+export function yearEventProblem(event: string, year: number, page: string): string | null {
+	const text = event.trim()
+	if (!text || text.length > YEAR_EVENT_LENGTH) return 'too long'
+	const short = String(year).slice(-2)
+	if (text.includes(String(year)) || new RegExp(`(^|[^\\d])'?${short}([^\\d]|$)`).test(text)) return 'names the year'
+	if (FILM_WORDS.test(plainWords(text))) return 'about cinema'
+	const onPage = new Set(plainWords(page).split(' '))
+	const keys = plainWords(text)
+		.split(' ')
+		.filter((word) => word.length >= 5 && !STOPWORDS.has(word))
+	const found = keys.filter((word) => onPage.has(word)).length
+	if (!keys.length || found * 2 < keys.length) return 'not on the page'
+	return null
+}
+
+const plainWords = (text: string) =>
+	text
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, ' ')
+		.trim()
+
+export function parseYearEvents(output: unknown, context: { year: number; page: string }): { events: string[]; dropped: number } | null {
+	if (!isRecord(output) || !Array.isArray(output.events)) return null
+	const events: string[] = []
+	for (const event of output.events) {
+		if (typeof event !== 'string' || yearEventProblem(event, context.year, context.page)) continue
+		if (events.some((kept) => plainWords(kept) === plainWords(event))) continue
+		events.push(event.trim())
+	}
+	const kept = events.slice(0, YEAR_EVENTS_MAX)
+	return { events: kept, dropped: output.events.length - kept.length }
+}

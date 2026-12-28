@@ -29,6 +29,8 @@ export interface GameQuestion {
 	answer: GameAnswer
 	/** A quote's line as players hear it and, when known, in the film's own language; never who says it */
 	quote?: { line: string; original?: string }
+	/** A year question's hint: notable events of that year (yearEvents.ts), of which the screen shows one */
+	hints?: string[]
 }
 
 /** A film's plot in emojis, for the screen's «Emojis» turn clue: said aloud, never a lightning question */

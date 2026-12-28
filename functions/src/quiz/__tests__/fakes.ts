@@ -3,7 +3,7 @@
 import { factHash, questionHash } from '../fingerprint'
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import { type Question, QuestionStatus } from '../model'
-import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem } from '../store'
+import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem, type YearEventsItem } from '../store'
 
 export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 	data: {
@@ -14,6 +14,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		sources: Map<string, SourceItem>
 		days: Map<string, number>
 		hashes: Map<string, string>
+		years: Map<number, YearEventsItem>
 	}
 } {
 	const data = {
@@ -24,6 +25,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		sources: new Map<string, SourceItem>(),
 		days: new Map<string, number>(),
 		hashes: new Map<string, string>(),
+		years: new Map<number, YearEventsItem>(),
 	}
 	const claim = (key: string, id: string) => {
 		const owner = data.hashes.get(key)
@@ -74,6 +76,8 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		source: async (key) => data.sources.get(key) ?? null,
 		putSource: async (source) => void data.sources.set(source.key, source),
 		waitingRuns: async (limit) => [...data.runs.values()].filter((run) => run.status === 'waiting').slice(0, limit),
+		yearEvents: async (year) => data.years.get(year) ?? null,
+		putYearEvents: async (item) => void data.years.set(item.year, item),
 	}
 }
 

@@ -326,8 +326,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
 		// A quote shows the line as dubbed, the original smaller below
 		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${quote}<ol class="blitz-options${l.reveal ? ' revealing' : ''}">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${hintHtml(q.hint)}${quote}<ol class="blitz-options${l.reveal ? ' revealing' : ''}">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
+
+	/** Under a year question: one event of that year, on the TV and on the phones */
+	const hintHtml = (hint?: string) => (hint ? `<p class="blitz-hint">Pista: ese año ${esc(hint)}</p>` : '')
 
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
 	const myVotes = new Map<string, BankVote>()
@@ -388,7 +391,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				// Small on a phone too, for whoever sits far from the TV
 				const picture =
 					ctx.role === 'pad' && l.question.image ? `<img class="blitz-pad-img" alt="" src="${esc(imageUrl(l.question.image.path, l.question.image.shape === 'frame' ? 'w780' : 'w185'))}">` : ''
-				return `${label}${picture}<div class="blitz-picks">${buttons}</div>`
+				return `${label}${picture}${hintHtml(l.question.hint)}<div class="blitz-picks">${buttons}</div>`
 			})
 			.join('')
 	}

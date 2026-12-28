@@ -76,6 +76,20 @@ export interface SourceItem {
 	facts: number
 }
 
+/**
+ * A year's notable events (yearEvents.ts), for the hint under a «¿En qué año…?»: short Spanish phrases
+ * that follow «ese año…», never naming the year or a film. One item per year.
+ */
+export interface YearEventsItem {
+	year: number
+	events: string[]
+	/** The year's Spanish Wikipedia page they were picked from */
+	source: Source
+	model: string
+	prompt: string
+	createdAt: string
+}
+
 export interface BankSettings {
 	/** The kill switch: off stops every model call */
 	aiEnabled: boolean
@@ -117,4 +131,6 @@ export interface BankStore {
 	source(key: string): Promise<SourceItem | null>
 	putSource(source: SourceItem): Promise<void>
 	waitingRuns(limit: number): Promise<RunItem[]>
+	yearEvents(year: number): Promise<YearEventsItem | null>
+	putYearEvents(item: YearEventsItem): Promise<void>
 }

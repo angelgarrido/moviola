@@ -74,6 +74,15 @@ export const fetchBankQuestions = (session: Session, films: number[]): Promise<B
 	DEMO ? Promise.resolve(demoBank(films)) : post<{ questions: BankQuestion[] }>('quiz/questions', { films }, session.token).then((data) => (Array.isArray(data.questions) ? data.questions : []))
 
 /**
+ * Notable events of these years, for the hint under the lightning round's «¿En qué año…?»: the same bank
+ * route, with no films. Demo mode: one made-up event for every year.
+ */
+export const fetchYearHints = (session: Session, years: number[]): Promise<Record<number, string[]>> =>
+	DEMO
+		? Promise.resolve(Object.fromEntries(years.map((year) => [year, ['pasó un cometa por el cielo', 'se celebró un gran mundial de fútbol']])))
+		: post<{ yearHints?: Record<number, string[]> }>('quiz/questions', { films: [], years }, session.token).then((data) => data.yearHints ?? {})
+
+/**
  * A film's plot in emojis for an «Emojis» turn, from the same bank route as the lightning round (its
  * `emojis` field); null when the bank has none. Demo mode: the same made-up emojis for every film.
  */

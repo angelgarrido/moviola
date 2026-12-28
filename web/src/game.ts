@@ -89,6 +89,8 @@ export interface QuestionBank {
 	votes(counts: BankVoteCounts[]): void
 	/** Bank questions this screen showed lately, so the next games skip them */
 	recent: { has(id: string): boolean; add(id: string): void }
+	/** Notable events per year, for the hint under the round's generated «¿En qué año…?»; without it, no hint */
+	yearHints?(years: number[]): Promise<Record<number, string[]>>
 }
 
 export interface BankVoteCounts {
@@ -311,6 +313,8 @@ export class Game {
 	private bankPool: BankQuestion[] = []
 	private bankAsked = new Set<number>()
 	private bankUsed = new Set<string>()
+	/** The films' years asked for hints, and the events the bank had for them */
+	private yearHints = new Map<number, string[]>()
 	/** The keys of every lightning question asked in this game (`Built.keys`), so none comes back in a later round */
 	private lightningAsked = new Set<string>()
 	/** The TMDB collections (sagas) of the films played in this game's turns, so a game has one film of each */
@@ -524,6 +528,7 @@ export class Game {
 		this.bankPool = []
 		this.bankAsked.clear()
 		this.bankUsed.clear()
+		this.yearHints.clear()
 		this.lightningAsked.clear()
 		this.sagasPlayed.clear()
 		this.directorFilms.clear()
@@ -1304,6 +1309,28 @@ export class Game {
 			},
 			() => {},
 		)
+		this.fetchYearHints()
+	}
+
+	/** The events of the films' years not asked yet, like the bank: never waited for, a failure only means no hint */
+	private fetchYearHints() {
+		const bank = this.deps.bank
+		const years = [...new Set(this.films.map((film) => film.year))].filter((year) => year > 0 && !this.yearHints.has(year))
+		if (!bank?.yearHints || !years.length) return
+		for (const year of years) this.yearHints.set(year, [])
+		const game = this.bankGame
+		bank.yearHints(years).then(
+			(found) => {
+				if (this.bankGame !== game || !found) return
+				for (const year of years)
+					if (Array.isArray(found[year]))
+						this.yearHints.set(
+							year,
+							found[year].filter((hint) => typeof hint === 'string'),
+						)
+			},
+			() => {},
+		)
 	}
 
 	/**
@@ -1358,7 +1385,13 @@ export class Game {
 		// The round's questions about each film, the bank's and the generated ones, so no film takes it
 		const perFilm = new Map<string, number>()
 		const bank = this.bankRound(perFilm)
-		const generated = buildLightning(this.films, this.deps.random, { count: LIGHTNING_QUESTIONS - bank.length, directorFilms: this.directorFilms, asked: this.lightningAsked, perFilm })
+		const generated = buildLightning(this.films, this.deps.random, {
+			count: LIGHTNING_QUESTIONS - bank.length,
+			directorFilms: this.directorFilms,
+			asked: this.lightningAsked,
+			perFilm,
+			yearHints: this.yearHints,
+		})
 		const questions = shuffle([...bank, ...generated], this.deps.random)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length
