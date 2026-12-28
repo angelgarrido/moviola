@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { emojiEntity } from '../emoji'
 import { CreatedBy, EntityKind, emojiProblem, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, readQuestion, Topic, validateBody } from '../model'
@@ -54,18 +56,31 @@ describe('the emoji task output', () => {
 	})
 })
 
-async function setup(answer: unknown) {
+const PASS = { verdicts: [{ question: 0, ok: true, reason: '' }] }
+
+async function setup(answer: unknown, verdict: unknown = PASS) {
 	const store = memoryStore()
 	await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] })
-	const provider = scriptedProvider({ byPrompt: () => answer })
+	const provider = scriptedProvider({ byPrompt: (request) => (request.user.startsWith('Check:') ? (verdict === 'unreachable' ? undefined : verdict) : answer) })
+	const templates: Record<string, string> = { emoji: 'x\n<!-- user -->\nFilm: {{film}}\nFacts:\n{{facts}}', check: 'x\n<!-- user -->\nCheck:\n{{questions}}' }
 	const deps = {
 		store,
-		router: { providers: { anthropic: provider }, loadPrompt: () => 'x\n<!-- user -->\nFilm: {{film}}\nFacts:\n{{facts}}', aiEnabled: async () => true },
+		router: { providers: { anthropic: provider }, loadPrompt: (file: string) => templates[file.split('.')[0]], aiEnabled: async () => true },
 		now: clock(),
 		newId: counter('e'),
 	}
 	return { store, provider, deps }
 }
+
+describe('the check prompt judges emoji plots', () => {
+	it('is a new version that rejects literal pictures of the title and asks for the plot', () => {
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v2.md')
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v2.md'), 'utf8')
+		expect(prompt).toMatch(/emoji/i)
+		expect(prompt).toContain('🦈')
+		expect(prompt).toMatch(/literal/i)
+	})
+})
 
 describe('the emoji step for a film', () => {
 	it('stores one guess-the-film emoji question, answered by the film, with no stored options', async () => {
@@ -110,7 +125,22 @@ describe('the emoji step for a film', () => {
 		const { provider, deps } = await setup({ emojis: '🦈🏊🚤' })
 		await emojiEntity({ entity: 'film:578' }, deps)
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'exists' })
-		expect(provider.requests).toHaveLength(1)
+		expect(provider.requests).toHaveLength(2) // the emojis and their check
+	})
+
+	it('goes through the check, which sees the emojis and both titles, and stores nothing it rejects', async () => {
+		const { store, provider, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, ok: false, reason: 'pictures the title' }] })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'rejected', reason: 'pictures the title' })
+		expect(provider.requests[1].user).toContain('🦈🦈🦈')
+		expect(provider.requests[1].user).toContain('Tiburón (Jaws, 1975)')
+		expect(provider.requests[1].user).toContain('Argumento en emojis')
+		expect(store.data.questions).toEqual([])
+	})
+
+	it('a check that could not be reached stores nothing and reports a failure, so a later run tries again', async () => {
+		const { store, deps } = await setup({ emojis: '🦈🩸🏖️👥' }, 'unreachable')
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'failed' })
+		expect(store.data.questions).toEqual([])
 	})
 
 	it('stores nothing when the answer has letters', async () => {

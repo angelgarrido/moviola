@@ -36,8 +36,6 @@ export interface LightningQuestion {
 	film?: { title: string; poster?: string }
 	/** A famous line, big: as Spanish audiences heard it, and the original below when known */
 	quote?: { line: string; original?: string }
-	/** The plot in emojis, big */
-	emojis?: string
 	/** Two (a true-or-false) or four options */
 	options: string[]
 	/** A picture to answer about: an actor's photo or a frame. Only a path, so it gives nothing away */
@@ -65,7 +63,6 @@ export interface BankQuestion {
 		/** The film is the answer; `wrong` are stored titles, used only when the game has too few other films */
 		| { kind: 'film'; wrong: string[] }
 	quote?: { line: string; original?: string }
-	emojis?: string
 }
 
 export const LIGHTNING_QUESTIONS = 5
@@ -350,8 +347,7 @@ export function fromBank(q: BankQuestion, film: LightningFilm, random: () => num
 	if (q.answer?.kind === 'film') {
 		const others = [...new Set(films.map((other) => other.title).filter((title) => plain(title) !== plain(film.title)))]
 		const built = choice(film.title, others.length >= 3 ? others : q.answer.wrong, random)
-		const shown = { ...(q.quote ? { quote: q.quote } : {}), ...(q.emojis ? { emojis: q.emojis } : {}) }
-		return built && { question: { kind: 'bank', bank: q.id, text: q.text, ...shown, options: built.options }, answer: built.answer }
+		return built && { question: { kind: 'bank', bank: q.id, text: q.text, ...(q.quote ? { quote: q.quote } : {}), options: built.options }, answer: built.answer }
 	}
 	const ask = (options: string[], answer: number): Built => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
 	switch (q.answer?.kind) {

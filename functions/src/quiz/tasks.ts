@@ -87,7 +87,7 @@ export const TASKS = {
 		effort: 'medium',
 		maxOutputTokens: 8000,
 		timeoutMs: 120_000,
-		prompt: 'check.v1.md',
+		prompt: 'check.v2.md',
 		schema: CHECK_SCHEMA,
 		parse: (json, questionCount: number) => parseCheck(json, questionCount),
 	}),

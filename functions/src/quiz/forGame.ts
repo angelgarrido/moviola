@@ -1,6 +1,6 @@
 // What the screen gets of a stored question for the lightning round: only questions that work as
 // options on the phones (never a free-text answer), and only questions about a film. The screen names
-// that film above the question, except when the film is the answer (a quote, the plot in emojis). The
+// that film above the question, except when the film is the answer (a quote). The
 // screen builds the options; the answer travels with them but only ever to the screen.
 
 import { AnswerType, type Question, QuestionKind } from './model.js'
@@ -29,8 +29,14 @@ export interface GameQuestion {
 	answer: GameAnswer
 	/** A quote's line as players hear it and, when known, in the film's own language; never who says it */
 	quote?: { line: string; original?: string }
-	/** The plot in emojis */
-	emojis?: string
+}
+
+/** A film's plot in emojis, for the screen's «Emojis» turn clue: said aloud, never a lightning question */
+export interface GameEmojiPlot {
+	id: string
+	/** The TMDB id of the film it tells */
+	film: number
+	emojis: string
 }
 
 /** Years cinema can have; a number outside them is never a year */
@@ -46,7 +52,7 @@ function isYear(value: number, text: string, answerType?: AnswerType): boolean {
 	return answerType === AnswerType.Year || ASKS_FOR_DATE.test(plain(text))
 }
 
-type Playable = Pick<GameQuestion, 'text' | 'answer' | 'quote' | 'emojis'>
+type Playable = Pick<GameQuestion, 'text' | 'answer' | 'quote'>
 
 function playable(q: Question, answerType?: AnswerType): Playable | null {
 	const body = q.body
@@ -72,8 +78,6 @@ function playable(q: Question, answerType?: AnswerType): Playable | null {
 				quote: { line: body.quote, ...(body.original ? { original: body.original } : {}) },
 				answer: { kind: 'film', wrong: body.options },
 			}
-		case QuestionKind.Emoji:
-			return { text: '¿Qué película cuentan estos emojis?', emojis: body.emojis, answer: { kind: 'film', wrong: body.options } }
 		default:
 			return null
 	}
@@ -101,4 +105,15 @@ export async function gameQuestions(questions: Question[], store: Pick<BankStore
 		for (const fact of await store.facts(q.about)) if (fact.plan) answerTypes.set(fact.id, fact.plan.answerType)
 	}
 	return questions.flatMap((q) => forGame(q, q.facts?.map((id) => answerTypes.get(id)).find(Boolean)) ?? [])
+}
+
+/** The emoji plots among the questions, the first one per film; only films, which the screen can draw a turn for */
+export function emojiPlots(questions: Question[]): GameEmojiPlot[] {
+	const plots: GameEmojiPlot[] = []
+	for (const q of questions) {
+		const film = /^film:(\d+)$/.exec(q.about)
+		if (q.body.kind !== QuestionKind.Emoji || !film || plots.some((plot) => plot.film === Number(film[1]))) continue
+		plots.push({ id: q.id, film: Number(film[1]), emojis: q.body.emojis })
+	}
+	return plots
 }

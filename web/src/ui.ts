@@ -384,6 +384,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (clue.kind === 'characters') {
 			return `${kicker}<ul class="clue-characters">${clue.names.map((name) => `<li>${esc(name)}</li>`).join('')}</ul>${extra}`
 		}
+		if (clue.kind === 'emoji') return `${kicker}<p class="clue-emojis" aria-label="Emojis">${esc(clue.emojis)}</p>${extra}`
 		if (clue.kind === 'soundtrack') {
 			// Apple's terms for iTunes previews: say who provides it
 			return `${kicker}<p class="clue-music" aria-hidden="true">🎵</p>${extra}<p class="clue-credit">Vista previa cortesía de ${esc(clue.audio.by)}</p>`

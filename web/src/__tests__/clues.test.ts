@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, firstSentence, maskTitle, pickWeighted, soundtrackClue } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, firstSentence, maskTitle, pickWeighted, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -58,7 +58,7 @@ describe('firstSentence', () => {
 })
 
 /** The kinds built from the film's details alone: not the frame, nor the soundtrack, which needs a clip (`soundtrackClue`) */
-const FROM_DETAILS = CLUE_KINDS.filter((kind) => kind.id !== 'frame' && kind.id !== 'soundtrack')
+const FROM_DETAILS = CLUE_KINDS.filter((kind) => kind.id !== 'frame' && kind.id !== 'soundtrack' && kind.id !== 'emoji')
 
 describe('buildClue', () => {
 	it('gives three levels for every kind, from hardest to easiest', () => {
@@ -187,6 +187,27 @@ describe('buildClue', () => {
 	})
 })
 
+describe('emojiClue', () => {
+	it('shows the emojis alone, then the genres, then the lead too', () => {
+		expect(emojiClue('🦈🩸🏖️👥', detail)).toEqual([
+			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', extra: [] },
+			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', extra: ['Misterio, Drama'] },
+			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', extra: ['Misterio, Drama', 'Con Ana Uno'] },
+		])
+	})
+
+	it('never carries the title or the year', () => {
+		const text = JSON.stringify(emojiClue('🦈🩸🏖️👥', detail))
+		expect(text).not.toContain('1987')
+		expect(text).not.toContain(movie.title)
+	})
+
+	it('is listed in the lobby as «Emojis»', () => {
+		expect(CLUE_KINDS).toContainEqual({ id: 'emoji', name: 'Emojis' })
+		expect(CLUE_WEIGHTS.emoji).toBeGreaterThan(0)
+	})
+})
+
 describe('soundtrackClue', () => {
 	const clip = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes', composer: 'Lola Compositora' }
 
@@ -223,7 +244,7 @@ describe('how often each kind comes up', () => {
 	const all = ['frame', 'poster', 'cast', 'characters', 'synopsis'] as const
 
 	it('weighs the frame most, then the poster, then the synopsis, then the cast and the characters', () => {
-		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1 })
+		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1 })
 	})
 
 	it.each([

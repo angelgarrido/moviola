@@ -1,6 +1,6 @@
-// The emoji step, for one film: its plot in 3–6 emojis, stored once as a guess-the-film question. It runs
-// after the write step (workers.ts), from the film's identity and the story facts the bank already holds;
-// the film is the answer and the game takes the wrong options from the other films in play.
+// The emoji step, for one film: its plot in 3–6 emojis, checked like every written question and stored
+// once as a guess-the-film question. It runs after the write step (workers.ts), from the film's identity
+// and the story facts the bank already holds. The game plays it as a turn clue, guessed aloud.
 
 import { CreatedBy, Difficulty, Domain, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, type Source, Topic } from './model.js'
 import { runTask } from './router.js'
@@ -10,7 +10,11 @@ import type { WriteDeps } from './write.js'
 /** Story facts sent with the film, the most interesting first: enough to remind the model of the plot */
 const STORY_FACTS = 5
 
-export type EmojiSummary = { outcome: 'nothing' | 'exists' | 'invalid' | 'failed' | 'disabled' } | { outcome: 'done'; emojis: string }
+export type EmojiSummary =
+	| { outcome: 'nothing' | 'exists' | 'invalid' | 'failed' | 'disabled' }
+	/** The check said no; the film's next write run tries again */
+	| { outcome: 'rejected'; reason: string }
+	| { outcome: 'done'; emojis: string }
 
 export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Promise<EmojiSummary> {
 	const film = await deps.store.entity(job.entity)
@@ -25,6 +29,13 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 	const vars = { film: `${film.name}${extra ? ` (${extra})` : ''}`, facts: story.map((fact) => `- ${fact.statement}`).join('\n') || '(none)' }
 	const result = await runTask(QuizTask.Emoji, vars, deps.router, null)
 	if (!result.ok) return { outcome: result.reason === 'provider' ? 'failed' : result.reason }
+
+	// The check, like every written question: code can't tell a plot from a picture of the title (🦈 for «Tiburón»)
+	const facts = story.map((fact) => fact.statement).join(' ') || '(solo la identidad de la película)'
+	const review = `0. Argumento en emojis: ${result.output.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`
+	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, 1)
+	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason }
+	if (!checked.output[0].ok) return { outcome: 'rejected', reason: checked.output[0].reason }
 
 	// TMDB for the film's identity, and the pages of the facts it was told
 	const sources: Source[] = [{ url: `https://www.themoviedb.org/movie/${film.tmdbId}`, site: 'themoviedb.org' }]

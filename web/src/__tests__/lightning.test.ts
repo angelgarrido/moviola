@@ -130,7 +130,7 @@ describe('bank questions in the lightning round', () => {
 		expect(built.question.options.every((option) => option.endsWith(' de dólares'))).toBe(true)
 	})
 
-	describe('when the film is the answer (a quote, the plot in emojis)', () => {
+	describe('when the film is the answer (a quote)', () => {
 		const quote = bank(
 			{ kind: 'film', wrong: [] },
 			{ text: '¿De qué película es esta frase?', quote: { line: 'Francamente, querida, me importa un bledo.', original: "Frankly, my dear, I don't give a damn." } },
@@ -148,12 +148,6 @@ describe('bank questions in the lightning round', () => {
 			expect(built.question.options[built.answer]).toBe('Película 1')
 			expect(new Set(built.question.options).size).toBe(4)
 			expect(built.question.options.every((option) => films.some((f) => f.title === option))).toBe(true)
-		})
-
-		it('shows the emojis', () => {
-			const built = fromBank(bank({ kind: 'film', wrong: [] }, { text: '¿Qué película cuentan estos emojis?', emojis: '🦈🏊🚤' }), film(1), seeded(2), films)!
-			expect(built.question).toMatchObject({ emojis: '🦈🏊🚤', text: '¿Qué película cuentan estos emojis?' })
-			expect(built.question).not.toHaveProperty('film')
 		})
 
 		it('with too few other films, takes the wrong options it brought', () => {

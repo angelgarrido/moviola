@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forGame, gameQuestions } from '../forGame'
+import { emojiPlots, forGame, gameQuestions } from '../forGame'
 import { AnswerType, AudioProvider, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import type { FactItem } from '../store'
 import { memoryStore } from './fakes'
@@ -117,15 +117,17 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 		expect(forGame(question({ kind: QuestionKind.Quote, quote: 'Hola', answer: 'Matrix', options: [] }))?.quote).toEqual({ line: 'Hola' })
 	})
 
-	it('the plot in emojis shows the emojis and asks for the film', () => {
-		expect(forGame(question({ kind: QuestionKind.Emoji, emojis: '🦈🏊🚤', answer: 'Tiburón', options: [] }, 'film:578'))).toEqual({
-			id: 'q1',
-			film: 578,
-			text: '¿Qué película cuentan estos emojis?',
-			weight: 0.6,
-			emojis: '🦈🏊🚤',
-			answer: { kind: 'film', wrong: [] },
-		})
+	it('the plot in emojis is a turn clue said aloud, never a lightning question', () => {
+		expect(forGame(question({ kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] }, 'film:578'))).toBeNull()
+	})
+
+	it('the emoji plots go apart, one per film, only for films', () => {
+		const emoji = (id: string, about: string, emojis: string) => question({ kind: QuestionKind.Emoji, emojis, answer: 'x', options: [] }, about, { id, type: QuestionType.EmojiPlot })
+		const trivia = question({ kind: QuestionKind.TrueFalse, text: 'x', answer: true }, 'film:578', { id: 't' })
+		expect(emojiPlots([emoji('a', 'film:578', '🦈🩸🏖️👥'), emoji('b', 'film:578', '🦈🚤🎣'), emoji('c', 'person:1', '🎬🎬🎬'), trivia, emoji('d', 'film:603', '💊🕶️🐇')])).toEqual([
+			{ id: 'a', film: 578, emojis: '🦈🩸🏖️👥' },
+			{ id: 'd', film: 603, emojis: '💊🕶️🐇' },
+		])
 	})
 
 	it.each(['person:6384', 'saga:2344', 'film:abc'])('skips one about %s: the screen must be able to name its film', (about) => {

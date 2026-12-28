@@ -1310,6 +1310,70 @@ describe('soundtrack turns («Banda sonora»)', () => {
 	})
 })
 
+describe('emoji turns («Emojis»)', () => {
+	const PLOT = '🦈🩸🏖️👥'
+
+	async function emojiGame(answer: () => Promise<string | null>, options: Partial<Options> = {}, random?: () => number) {
+		const asked: number[] = []
+		const emojis: Deps['emojis'] = (film) => {
+			asked.push(film.id)
+			return answer()
+		}
+		const game = await newGame({ clues: ['emoji'], ...options }, 2, { emojis, ...(random ? { random } : {}) })
+		return { ...game, asked }
+	}
+
+	it("shows the film's plot in emojis from the bank, looked up by the film while the turn loads", async () => {
+		const { game, s, asked } = await emojiGame(async () => PLOT)
+		expect(asked).toEqual([secret(game).id])
+		expect(s.phase).toBe('guess')
+		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, extra: [] })
+		expect(s.frame).toBeUndefined()
+	})
+
+	it('adds the genres with «Más pista» and the lead with the last clue, for 3, 2 and 1 points, guessed as any turn', async () => {
+		const { game, s } = await emojiGame(async () => PLOT)
+		await game.command(0, { a: 'open' })
+		expect((s.clue as { extra: string[] }).extra).toHaveLength(1)
+		await game.command(0, { a: 'hint' })
+		expect((s.clue as { extra: string[] }).extra).toEqual([expect.any(String), expect.stringMatching(/^Con /)])
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams.map((t) => t.score)).toEqual([POINTS.hinted + POINTS.placed, 0])
+	})
+
+	it('never publishes the title or the year before the reveal', async () => {
+		const { game, snapshots } = await emojiGame(async () => PLOT)
+		const { title, year } = secret(game)
+		await game.command(0, { a: 'open' })
+		await game.command(0, { a: 'hint' })
+		for (const snapshot of snapshots) {
+			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
+			expect(JSON.stringify(snapshot.clue ?? {})).not.toContain(String(year))
+		}
+	})
+
+	it.each([
+		['finds nothing', async () => null],
+		[
+			'fails',
+			async () => {
+				throw new Error('offline')
+			},
+		],
+	])('picks another kind when the bank %s', async (_, answer) => {
+		const { s, asked } = await emojiGame(answer, { clues: ['emoji', 'synopsis'] }, () => 0.01)
+		expect(asked).toHaveLength(1)
+		expect(s.clue?.kind).toBe('synopsis')
+	})
+
+	it('is never chosen on a screen without the bank', async () => {
+		const { s } = await newGame({ clues: ['emoji'] })
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+})
+
 describe('quiz clues', () => {
 	const QUIZ_KINDS: ClueKind[] = ['poster', 'cast', 'characters', 'synopsis']
 
@@ -1440,7 +1504,7 @@ describe('quiz clues', () => {
 
 	it('offers every kind by default', async () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack'])
+		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack', 'emoji'])
 	})
 })
 

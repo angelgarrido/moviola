@@ -10,7 +10,7 @@ export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
 export type PosterEffect = 'blur' | 'pixels' | 'tiles' | 'spotlight'
-export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack'
+export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji'
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
 export interface SoundtrackClip {
@@ -28,6 +28,8 @@ export type Clue =
 	| { kind: 'synopsis'; text: string; extra: string[] }
 	/** Played on the screen only. No store link: its address names the album, and so the film. */
 	| { kind: 'soundtrack'; audio: { url: string; by: string }; extra: string[] }
+	/** The plot in emojis, from the question bank */
+	| { kind: 'emoji'; emojis: string; extra: string[] }
 
 export interface Card {
 	year: number
