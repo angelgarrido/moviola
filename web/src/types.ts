@@ -160,7 +160,8 @@ export interface Snapshot {
 			bank?: string
 		}
 		answered: number[]
-		reveal?: { answer: number; right: number[] }
+		/** `picks`: each team's option by team id, null if it didn't answer; missing in older saves */
+		reveal?: { answer: number; right: number[]; picks?: (number | null)[] }
 		/** `bank`: the round's bank questions again, to vote on while the summary is up */
 		done?: { right: number[]; bonus: number | null; fastest: number | null; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
 	}
