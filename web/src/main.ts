@@ -117,7 +117,7 @@ function home() {
 			<label id="hostCodeField" hidden><span><span class="beta">BETA</span> Código de anfitrión</span>
 				<span class="code-row"><input id="hostCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
 				<button type="button" class="ghost small" id="showCode" aria-label="Enseñar el código" aria-pressed="false">👁</button></span>
-				<small class="muted">Moviola está en beta: para crear una partida hace falta un código. Lo tiene quien ha montado el juego. Se pide una vez y se guarda en este dispositivo.</small></label>
+				<small class="muted">Moviola está en beta: para crear una partida hace falta un código.</small></label>
 			<button class="primary wide big" id="create">Crear partida</button>
 			<p class="bad" id="createError" hidden></p>
 		</div>
