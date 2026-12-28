@@ -18,6 +18,8 @@ export interface SoundtrackClip {
 	/** For the attribution: «Vista previa cortesía de iTunes» */
 	by: string
 	composer?: string
+	/** The bank question the track is stored as, for the votes at the end; missing when the bank couldn't keep it */
+	question?: string
 }
 
 /**
@@ -208,8 +210,11 @@ export interface PlayedQuestion {
 	 * didn't pick, a team that only placed the card); `points`, what the question or turn earned it.
 	 */
 	results: { team: number; ok: boolean | null; points: number }[]
-	/** The ids of the bank content it showed, to vote on in `bankReview` */
-	bank?: string[]
+	/**
+	 * The ids to vote on in `bankReview`: the bank content it showed, or, for what the game built from
+	 * TMDB, `tmdb-<kind>-<film>` (a lightning kind as `blitz_<kind>`)
+	 */
+	votes: string[]
 }
 
 /** One-off effect: confetti, the announcer card, points that jump… */

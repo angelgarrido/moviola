@@ -16,6 +16,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		spend: Map<string, Omit<DayItem, 'day' | 'used'>>
 		hashes: Map<string, string>
 		years: Map<number, YearEventsItem>
+		feedback: Map<string, { shown: number; likes: number; dislikes: number; wrong: number }>
 	}
 } {
 	const data = {
@@ -28,6 +29,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		spend: new Map<string, Omit<DayItem, 'day' | 'used'>>(),
 		hashes: new Map<string, string>(),
 		years: new Map<number, YearEventsItem>(),
+		feedback: new Map<string, { shown: number; likes: number; dislikes: number; wrong: number }>(),
 	}
 	const claim = (key: string, id: string) => {
 		const owner = data.hashes.get(key)
@@ -87,6 +89,11 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 			if (!question) return null
 			for (const key of ['shown', 'likes', 'dislikes', 'wrong'] as const) question[key] += votes[key]
 			return question
+		},
+		addFeedback: async (kind, film, votes) => {
+			const row = data.feedback.get(`${kind}#${film}`) ?? { shown: 0, likes: 0, dislikes: 0, wrong: 0 }
+			for (const key of ['shown', 'likes', 'dislikes', 'wrong'] as const) row[key] += votes[key]
+			data.feedback.set(`${kind}#${film}`, row)
 		},
 		hideQuestion: async (about, id) => {
 			const question = data.questions.find((q) => q.about === about && q.id === id)

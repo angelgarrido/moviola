@@ -173,8 +173,9 @@ export function makeSoundtrack(token: string): (film: { id: number; title: strin
 		try {
 			const response = await fetch(`${API_URL}/soundtrack?${query}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) })
 			if (!response.ok) return null
-			const { track } = await response.json()
-			return track?.previewUrl ? { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}) } : null
+			const { track, question } = await response.json()
+			if (!track?.previewUrl) return null
+			return { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}), ...(typeof question === 'string' ? { question } : {}) }
 		} catch {
 			return null
 		}

@@ -9,7 +9,7 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanComma
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
 import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
-import { voteUpdate } from './votes.js'
+import { feedbackUpdate, voteUpdate } from './votes.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
 const SCHEMA = 1
@@ -162,6 +162,9 @@ export function dynamoStore(table: string, client = defaultClient()): BankStore 
 				if (error instanceof ConditionalCheckFailedException) return null
 				throw error
 			}
+		},
+		async addFeedback(kind, film, votes) {
+			await client.send(new UpdateCommand(feedbackUpdate(table, kind, film, votes)))
 		},
 		hideQuestion: (about, id) =>
 			client

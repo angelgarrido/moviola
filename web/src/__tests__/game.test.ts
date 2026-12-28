@@ -2778,6 +2778,10 @@ describe('the lightning round («ronda relámpago»)', () => {
 	})
 })
 
+/** The bank's own items, without the votes on what the game built from TMDB (`tmdb-…`) */
+const bankOnly = <T extends { id: string }>(list: T[] | undefined) => list?.filter((q) => !q.id.startsWith('tmdb-'))
+const bankOnlySent = (sent: unknown[]) => (sent as { id: string }[][]).map((batch) => bankOnly(batch)!)
+
 describe("bank questions in the lightning round, and the phones' votes on them", () => {
 	/** A bank that has, for every film it is asked about, the questions `make` gives */
 	function fakeBank(
@@ -3029,7 +3033,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		await time.advance(LIGHTNING_END_MS)
 		await game.backToLobby()
 		const film = (id: string) => Number(id.slice(1))
-		expect(bank.sent).toEqual([banked.map((id) => ({ id, film: film(id), shown: 1, likes: 0, dislikes: 0, wrong: 0 }))])
+		expect(bankOnlySent(bank.sent)).toEqual([banked.map((id) => ({ id, film: film(id), shown: 1, likes: 0, dislikes: 0, wrong: 0 }))])
 	})
 
 	describe('the results screen lists the bank questions played, to vote on them', () => {
@@ -3055,7 +3059,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		it('lists every bank question of the game, with its right answer and film, and no generated one', async () => {
 			const { s, played, films } = await playToEnd()
 			expect(played).toHaveLength(4)
-			expect(s.bankReview).toEqual(
+			expect(bankOnly(s.bankReview)).toEqual(
 				played.map((q) => ({
 					id: q.id,
 					text: q.text,
@@ -3072,7 +3076,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			const bank = fakeBank((film) => [{ id: `f${film}`, film, text: '¿De qué película es esta frase?', weight: 1, quote: line, answer: { kind: 'film', wrong: [] } }])
 			const { s, played, films } = await playToEnd(bank)
 			expect(played.length).toBeGreaterThan(0)
-			for (const q of s.bankReview!) expect(q.answer).toBe(films().find((f) => `f${f.id}` === q.id)!.title)
+			for (const q of bankOnly(s.bankReview)!) expect(q.answer).toBe(films().find((f) => `f${f.id}` === q.id)!.title)
 		})
 
 		it('takes one vote per phone and question, a later one replaces it, and the totals are live and anonymous', async () => {
@@ -3101,7 +3105,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			expect(bank.sent).toEqual([]) // not at the end of a round, nor on the results screen
 			await close(game)
 			expect(bank.sent).toHaveLength(1)
-			expect(bank.sent[0]).toEqual(played.map((q) => ({ id: q.id, film: Number(q.id.slice(1)), shown: 1, likes: q.id === played[0].id ? 1 : 0, dislikes: 0, wrong: 0 })))
+			expect(bankOnlySent(bank.sent)[0]).toEqual(played.map((q) => ({ id: q.id, film: Number(q.id.slice(1)), shown: 1, likes: q.id === played[0].id ? 1 : 0, dislikes: 0, wrong: 0 })))
 			expect(s.bankReview).toBeUndefined()
 			game.vote('pad-1', played[0].id, 'dislike') // too late
 			await game.backToLobby()
@@ -3118,17 +3122,17 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			}
 			await game.backToLobby()
 			await game.backToLobby()
-			expect(bank.sent).toEqual([[{ id: s.lightning?.question.bank ?? expect.any(String), film: expect.any(Number), shown: 1, likes: 0, dislikes: 0, wrong: 0 }]])
+			expect(bankOnlySent(bank.sent)).toEqual([[{ id: s.lightning?.question.bank ?? expect.any(String), film: expect.any(Number), shown: 1, likes: 0, dislikes: 0, wrong: 0 }]])
 		})
 
-		it('without bank questions the results list nothing and nothing is sent', async () => {
+		it('without bank questions only what the game built from TMDB is listed and sent', async () => {
 			const sent: unknown[] = []
 			const g = await playToEnd({ asked: [], sent, recent: new Set(), deps: { questions: async () => [], votes: (c: unknown) => void sent.push(c), recent: new Set() } })
 			expect(g.played).toEqual([])
-			expect(g.s.bankReview).toBeUndefined()
+			expect(bankOnly(g.s.bankReview)).toEqual([])
 			g.game.vote('pad-1', 'anything', 'like')
 			await g.game.command(0, { a: 'again' })
-			expect(sent).toEqual([])
+			expect(bankOnlySent(sent as { id: string }[][])).toEqual([[]])
 		})
 	})
 
@@ -3359,10 +3363,10 @@ describe('the results screen lists the bank content of the turns too, to vote on
 		expect(sent).toEqual([films.map((f) => ({ id: `e${f.id}`, film: f.id, shown: 1, likes: 0, dislikes: 0, wrong: 0 }))])
 	})
 
-	it('a turn without bank content (a frame) adds nothing to the list', async () => {
+	it('a turn without bank content (a frame) is listed as its TMDB kind and film', async () => {
 		const { game, s } = await newGame({ rounds: 1 }, 2)
 		await playTurnsToEnd(game, s)
-		expect(s.bankReview).toBeUndefined()
+		expect(s.bankReview?.map((q) => q.id)).toEqual([expect.stringMatching(/^tmdb-frame-/), expect.stringMatching(/^tmdb-frame-/)])
 	})
 
 	it('sends the counts in batches of at most 20, the most the API takes in one request', async () => {
@@ -3448,7 +3452,8 @@ describe('the results list every question of the game in play order, with its an
 				}
 			} else if (s.phase === 'reveal') await game.command(s.owner, { a: 'next' })
 			else if (s.phase === 'place') await game.command(s.actor, { a: 'skip' })
-			else if (s.phase === 'loading') await new Promise((resolve) => setTimeout(resolve, 0)) // a solo game loads the next turn at once
+			else if (s.phase === 'loading')
+				await new Promise((resolve) => setTimeout(resolve, 0)) // a solo game loads the next turn at once
 			else {
 				if (films.at(-1)?.id !== secret(game).id) films.push(secret(game))
 				if (!(await play?.(s.actor))) await game.command(s.actor, { a: 'giveup' })
@@ -3467,9 +3472,18 @@ describe('the results list every question of the game in play order, with its an
 			return true
 		})
 		expect(s.played).toEqual([
-			{ round: 'turn', kind: 'Fotograma', text: '¿Qué película es?', answer: `${films[0].title} (${films[0].year})`, results: [{ team: 0, ok: true, points: POINTS.clean + POINTS.placed }] },
-			{ round: 'turn', kind: 'Fotograma', text: '¿Qué película es?', answer: `${films[1].title} (${films[1].year})`, results: [] },
+			{
+				round: 'turn',
+				kind: 'Fotograma',
+				text: '¿Qué película es?',
+				answer: `${films[0].title} (${films[0].year})`,
+				results: [{ team: 0, ok: true, points: POINTS.clean + POINTS.placed }],
+				votes: [`tmdb-frame-${films[0].id}`],
+			},
+			{ round: 'turn', kind: 'Fotograma', text: '¿Qué película es?', answer: `${films[1].title} (${films[1].year})`, results: [], votes: [`tmdb-frame-${films[1].id}`] },
 		])
+		// A turn built from TMDB is voted on like a bank question, under its kind and film
+		expect(s.bankReview?.map((q) => q.id)).toEqual(films.map((f) => `tmdb-frame-${f.id}`))
 		for (const snap of snapshots.filter((snap) => snap.phase !== 'end')) expect(snap.played).toBeUndefined()
 		await game.command(0, { a: 'again' })
 		expect(s.played).toBeUndefined()
@@ -3492,6 +3506,7 @@ describe('the results list every question of the game in play order, with its an
 		expect(rounds).toEqual(['turn', 'turn', 'turn', 'lightning', 'lightning', 'lightning', 'lightning', 'lightning', 'turn', 'turn', 'turn'])
 		for (const q of s.played!.filter((q) => q.round === 'lightning')) {
 			expect(q.kind).toBe('Ronda relámpago')
+			expect(q.votes).toEqual([expect.stringMatching(/^tmdb-blitz_[A-Za-z_]+-\d+$/)])
 			expect(q.answer).toEqual(expect.any(String))
 			expect(q.results).toEqual([
 				{ team: 0, ok: true, points: POINTS.lightning },
@@ -3501,8 +3516,29 @@ describe('the results list every question of the game in play order, with its an
 		}
 	})
 
-	it("a «Quiz» turn lists its question and right option, and the bank ids to vote on", async () => {
-		const quiz = (film: number): BankQuestion[] => [{ id: `q${film}`, film, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } }]
+	it('a soundtrack turn is voted on as its bank track, whose showing the API counted already', async () => {
+		const sent: unknown[][] = []
+		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
+		const soundtrack: Deps['soundtrack'] = async (film) => ({ url: 'demo:tune', by: 'iTunes', composer: 'Alguien', question: `t${film.id}` })
+		const { game, s } = await newGame({ clues: ['soundtrack'], rounds: 1 }, 2, { bank, soundtrack })
+		const films = await playOut(game, s)
+		expect(s.played?.map((q) => [q.kind, q.votes])).toEqual(films.map((f) => ['Banda sonora', [`t${f.id}`]]))
+		game.vote('pad-1', `t${films[0].id}`, 'wrong') // too hard
+		await game.command(0, { a: 'again' })
+		expect(sent).toEqual([films.map((f, i) => ({ id: `t${f.id}`, film: f.id, shown: 0, likes: 0, dislikes: 0, wrong: i === 0 ? 1 : 0 }))])
+	})
+
+	it('a soundtrack track the bank could not keep is voted on as a TMDB turn', async () => {
+		const soundtrack: Deps['soundtrack'] = async () => ({ url: 'demo:tune', by: 'iTunes' })
+		const { game, s } = await newGame({ clues: ['soundtrack'], rounds: 1 }, 2, { soundtrack })
+		const films = await playOut(game, s)
+		expect(s.played?.map((q) => q.votes)).toEqual(films.map((f) => [`tmdb-soundtrack-${f.id}`]))
+	})
+
+	it('a «Quiz» turn lists its question and right option, and the bank ids to vote on', async () => {
+		const quiz = (film: number): BankQuestion[] => [
+			{ id: `q${film}`, film, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
+		]
 		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: quiz(film.id), curiosities: [] })
 		const { game, s } = await newGame({ clues: ['quiz'], rounds: 1 }, 2, { turnQuestions })
 		const films = await playOut(game, s, async (team) => {
@@ -3510,7 +3546,14 @@ describe('the results list every question of the game in play order, with its an
 			return true
 		})
 		expect(s.played).toEqual(
-			films.map((film, i) => ({ round: 'turn', kind: 'Quiz', text: '¿Qué animal sale?', answer: `Un gato · ${film.title} (${film.year})`, results: [{ team: i, ok: true, points: POINTS.clean }], bank: [`q${film.id}`] })),
+			films.map((film, i) => ({
+				round: 'turn',
+				kind: 'Quiz',
+				text: '¿Qué animal sale?',
+				answer: `Un gato · ${film.title} (${film.year})`,
+				results: [{ team: i, ok: true, points: POINTS.clean }],
+				votes: [`q${film.id}`],
+			})),
 		)
 	})
 })

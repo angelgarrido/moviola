@@ -977,21 +977,40 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	}
 
 	/**
-	 * Everything from the bank played (lightning and «Quiz» questions, curiosities, emoji plots), with its
-	 * right answer: a phone votes on each (its own vote stays pressed), the TV shows the anonymous totals.
-	 * The only place to vote, so play never stops for it. Generated questions never get here.
+	 * Every question of the game in play order (each turn, each lightning question): what it was, the right
+	 * answer, how each team did, and the votes. A phone votes on each (its own vote stays pressed), the TV
+	 * shows the anonymous totals. The only place to vote, so play never stops for it.
 	 */
-	function bankReviewHtml(s: Snapshot) {
-		if (!s.bankReview) return ''
-		const items = s.bankReview.map((q) => {
-			const film = q.film ? `<b>${esc(q.film.title)}</b> · ` : ''
-			const tally = ctx.vote
-				? `<div class="row">${VOTE_BUTTONS.map(([vote, label]) => `<button class="ghost small" data-ui="vote" data-q="${esc(q.id)}" data-v="${vote}" aria-pressed="${myVotes.get(q.id) === vote}">${label}</button>`).join('')}</div>`
-				: `<p class="muted">${VOTE_BUTTONS.map(([vote, label]) => `${label} ${q.votes[vote]}`).join(' · ')}</p>`
-			return `<li><p>${film}${esc(q.text)}</p><p class="muted">Respuesta: <b>${esc(q.answer)}</b></p>${tally}</li>`
+	function questionsHtml(s: Snapshot) {
+		if (!s.played?.length) return ''
+		const review = new Map((s.bankReview ?? []).map((q) => [q.id, q]))
+		const voteHtml = (id: string, label?: string) => {
+			const q = review.get(id)
+			if (!q) return ''
+			const what = label ? `<p class="played-sub">${esc(label)}</p>` : ''
+			const row = ctx.vote
+				? `<div class="row">${VOTE_BUTTONS.map(([vote, name]) => `<button class="ghost small" data-ui="vote" data-q="${esc(id)}" data-v="${vote}" aria-pressed="${myVotes.get(id) === vote}">${name}</button>`).join('')}</div>`
+				: `<p class="muted">${VOTE_BUTTONS.map(([vote, name]) => `${name} ${q.votes[vote]}`).join(' · ')}</p>`
+			return what + row
+		}
+		const items = s.played.map((q) => {
+			const results = q.results.length
+				? q.results
+						.map(({ team, ok, points }) => {
+							const t = s.teams[team]
+							const mark = ok === true ? '✓' : ok === false ? '✗' : '–'
+							const tone = ok === true ? 'ok' : ok === false ? 'ko' : 'none'
+							const pts = ok === null && !points ? 'sin responder' : points > 0 ? `+${points}` : String(points)
+							return `<span class="played-result ${tone}" style="--c:${t?.color ?? 'var(--amber)'}">${mark} ${esc(t?.name ?? '')} · ${pts}</span>`
+						})
+						.join('')
+				: '<span class="muted">Nadie la acertó</span>'
+			// Several ids: the curiosities of one turn, each voted on its own
+			const votes = q.votes.length > 1 ? q.votes.map((id) => voteHtml(id, review.get(id)?.text)).join('') : voteHtml(q.votes[0])
+			return `<li><p class="played-kind">${esc(q.kind)}</p><p class="played-text">${esc(q.text)}</p><p>Respuesta: <b>${esc(q.answer)}</b></p><div class="played-results">${results}</div>${votes}</li>`
 		})
-		const hint = ctx.vote ? 'Votad desde el móvil: el voto es anónimo y podéis cambiarlo hasta empezar otra partida.' : 'Se vota desde los móviles; el voto es anónimo.'
-		return `<h2>¿Qué tal las preguntas?</h2><p class="muted">${hint}</p><ol class="bank-review">${items.join('')}</ol>`
+		const hint = ctx.vote ? 'Votad cada pregunta desde el móvil: el voto es anónimo y podéis cambiarlo hasta empezar otra partida.' : 'Se vota desde los móviles; el voto es anónimo.'
+		return `<h2>Todas las preguntas</h2><p class="muted">${hint}</p><ol class="played-list">${items.join('')}</ol>`
 	}
 
 	function endHtml(s: Snapshot) {
@@ -1006,7 +1025,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
 			<h2>Líneas de tiempo</h2>
 			${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
-			${bankReviewHtml(s)}
+			${questionsHtml(s)}
 			${ctx.host ? '<div class="row"><button class="primary" data-ui="start">Jugar otra</button><button class="ghost" data-ui="lobby">Cambiar equipos o ajustes</button></div>' : ''}
 			${creditsHtml()}
 		</div>`
