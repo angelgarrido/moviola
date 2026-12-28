@@ -304,6 +304,8 @@ export class Game {
 	private bankPool: BankQuestion[] = []
 	private bankAsked = new Set<number>()
 	private bankUsed = new Set<string>()
+	/** The keys of every lightning question asked in this game (`Built.keys`), so none comes back in a later round */
+	private lightningAsked = new Set<string>()
 	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
 	private bankGame = 0
 
@@ -511,6 +513,7 @@ export class Game {
 		this.bankPool = []
 		this.bankAsked.clear()
 		this.bankUsed.clear()
+		this.lightningAsked.clear()
 		this.directorFilms.clear()
 		this.bankGame++
 		try {
@@ -1328,7 +1331,10 @@ export class Game {
 		for (const q of candidates) {
 			const film = this.films.find((f) => f.id === q.film)
 			const built = film && fromBank(q, film, this.deps.random, this.films)
-			if (built) out.push(built)
+			// The bank may keep the same question twice under different ids, or one the game asked already
+			if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
+			for (const key of built.keys) this.lightningAsked.add(key)
+			out.push(built)
 			if (out.length >= BANK_PER_ROUND) break
 		}
 		return out
@@ -1336,7 +1342,7 @@ export class Game {
 
 	private startLightning() {
 		const bank = this.bankRound()
-		const generated = buildLightning(this.films, this.deps.random, { count: LIGHTNING_QUESTIONS - bank.length, directorFilms: this.directorFilms })
+		const generated = buildLightning(this.films, this.deps.random, { count: LIGHTNING_QUESTIONS - bank.length, directorFilms: this.directorFilms, asked: this.lightningAsked })
 		const questions = shuffle([...bank, ...generated], this.deps.random)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length

@@ -5,6 +5,7 @@ import './style.css'
 import { ApiError, createRoom, DEMO, fetchBankQuestions, fetchEmojiPlot, fetchInvite, joinRoom, makeSoundtrack, makeTmdb, type Session, sendBankVotes } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
+import { CLUE_KINDS, savedClues } from './clues'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies, type QuestionBank } from './game'
 import { openGuide } from './guideView'
@@ -317,7 +318,9 @@ function keepInviteFresh(session: Session, show: (invite: string) => void) {
 
 function loadOptions(): Partial<Options> {
 	try {
-		return JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? '{}')
+		const { cluesKnown, ...options } = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? '{}')
+		const clues = savedClues({ clues: options.clues, cluesKnown })
+		return clues ? { ...options, clues } : options
 	} catch {
 		return {}
 	}
@@ -448,7 +451,8 @@ function savedHost() {
 
 function saveOptions(options: Options) {
 	try {
-		localStorage.setItem(OPTIONS_KEY, JSON.stringify(options))
+		// With the kinds this version knows, so a kind added later is turned on for these settings (`savedClues`)
+		localStorage.setItem(OPTIONS_KEY, JSON.stringify({ ...options, cluesKnown: CLUE_KINDS.map((kind) => kind.id) }))
 	} catch {
 		// sin almacenamiento, simplemente no se recuerdan
 	}

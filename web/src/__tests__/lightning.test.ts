@@ -90,6 +90,38 @@ describe('the lightning round questions', () => {
 	})
 })
 
+describe('no question repeats inside a round or across the rounds of a game', () => {
+	it('never asks the same kind of question twice about the same film in a round', () => {
+		const round = buildLightning([film(1)], seeded(3), { kinds: ['actor'], count: 3 })
+		expect(round).toHaveLength(1)
+		expect(round[0].question.text).toMatch(/«Película 1»/)
+	})
+
+	it('skips what earlier rounds asked and remembers what this one asks', () => {
+		const asked = new Set<string>()
+		const first = buildLightning(films, seeded(7), { asked })
+		const second = buildLightning(films, seeded(7), { asked })
+		expect(first).toHaveLength(5)
+		const firstTexts = first.map((q) => q.question.text)
+		for (const { question } of second) expect(firstTexts).not.toContain(question.text)
+		expect(asked.size).toBeGreaterThanOrEqual(first.length + second.length)
+	})
+
+	it('a bank year question takes the place of the generated year question for that film', () => {
+		const q: BankQuestion = { id: 'y1', film: 1, text: '¿En qué año llegó a los cines «Película 1»?', weight: 1, answer: { kind: 'year', year: 1973 } }
+		const asked = new Set(fromBank(q, film(1), seeded(1))!.keys)
+		expect(buildLightning([film(1)], seeded(1), { kinds: ['year'], asked })).toEqual([])
+	})
+
+	it('a bank question with the text of another, but for accents, case and spaces, has the same key', () => {
+		const one: BankQuestion = { id: 'a', film: 1, text: '¿Quién dirigió «Película 1»?', weight: 1, answer: { kind: 'choice', right: 'X', wrong: ['Y', 'Z', 'W'] } }
+		const copy: BankQuestion = { ...one, id: 'b', text: ' ¿quien dirigio «pelicula 1»?' }
+		const keysOne = fromBank(one, film(1), seeded(1))!.keys
+		const keysCopy = fromBank(copy, film(1), seeded(2))!.keys
+		expect(keysCopy.some((key) => keysOne.includes(key))).toBe(true)
+	})
+})
+
 describe('bank questions in the lightning round', () => {
 	const bank = (answer: BankQuestion['answer'], extra: Partial<BankQuestion> = {}): BankQuestion => ({ id: 'q1', film: 1, text: '¿Pregunta del banco?', weight: 1, answer, ...extra })
 
