@@ -84,7 +84,7 @@ describe('a soundtrack track kept in the question bank', () => {
 	})
 
 	it('reads back as the same track', () => {
-		expect(storedTracks([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual([{ id: 'q1', shown: 0, track: TRACK }])
+		expect(storedTracks([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual([{ id: 'q1', shown: 0, createdAt: '2026-12-27T20:00:00.000Z', track: TRACK }])
 	})
 
 	it.each([
@@ -107,26 +107,33 @@ describe("finding a film's soundtrack", () => {
 		expect(store.data.questions).toEqual([soundtrackQuestion(JAWS, THEME, again), soundtrackQuestion(JAWS, TRACK, again), soundtrackQuestion(JAWS, FUGUE, again)])
 	})
 
-	it('plays the kept track shown least, and counts that it was shown', async () => {
+	it('always plays the most iconic kept track, never the harder ones, and counts that it was shown', async () => {
 		const store = memoryStore()
 		const ids = counted()
-		await store.putQuestion({ ...soundtrackQuestion(JAWS, THEME, ids), shown: 4 })
 		await store.putQuestion({ ...soundtrackQuestion(JAWS, TRACK, ids), shown: 1 })
-		await store.putQuestion({ ...soundtrackQuestion(JAWS, FUGUE, ids), shown: 2 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, THEME, ids), shown: 4 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, FUGUE, ids), shown: 0 })
 		const { audio, calls } = provider([])
-		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(TRACK)
-		expect(store.data.questions.map((q) => q.shown)).toEqual([4, 2, 2])
-		// Now two are tied at 2: the first kept wins the tie
-		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(TRACK)
-		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(FUGUE)
-		expect(store.data.questions.map((q) => q.shown)).toEqual([4, 3, 3])
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(THEME)
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(THEME)
+		expect(store.data.questions.map((q) => q.shown)).toEqual([1, 6, 0])
 		expect(calls).toEqual([])
 	})
 
-	it('picks the least shown among stored tracks, the first on a tie, and nothing from none', () => {
-		const t = (id: string, shown: number) => ({ id, shown, track: TRACK })
-		expect(pickStoredTrack([t('a', 3), t('b', 1), t('c', 1)])?.id).toBe('b')
-		expect(pickStoredTrack([])).toBeNull()
+	describe('picking the iconic stored track', () => {
+		const t = (id: string, title: string, createdAt: string, shown = 0) => ({ id, shown, createdAt, track: { ...TRACK, title } })
+		it.each([
+			['a theme over earlier, less played pieces', [t('a', 'Out to Sea', '2026-12-28T08:00:00.001Z'), t('b', 'Main Title and First Victim', '2026-12-28T08:00:00.050Z', 9)], 'b'],
+			['a Spanish main theme', [t('a', 'El Juego del Tesoro', '2026-12-28T08:00:00.001Z'), t('b', 'Tema Principal (Coro)', '2026-12-28T08:00:00.050Z')], 'b'],
+			['without a theme, the one kept first: the provider ranked it best', [t('b', 'The Lonely Goatherd', '2026-12-28T08:59:07.790Z'), t('a', 'Do Ré Mi', '2026-12-28T08:59:07.746Z', 5)], 'a'],
+			['two themes: the one kept first', [t('b', 'Love Theme', '2026-12-28T08:00:00.050Z'), t('a', 'Opening', '2026-12-28T08:00:00.001Z')], 'a'],
+			['the same time: the lower id, so every screen plays the same one', [t('b', 'Kay', '2026-12-28T08:00:00.001Z'), t('a', 'May', '2026-12-28T08:00:00.001Z')], 'a'],
+		])('prefers %s', (_, tracks, id) => {
+			expect(pickStoredTrack(tracks)?.id).toBe(id)
+		})
+		it('picks nothing from none', () => {
+			expect(pickStoredTrack([])).toBeNull()
+		})
 	})
 
 	it('reuses a kept track without asking the provider again', async () => {
