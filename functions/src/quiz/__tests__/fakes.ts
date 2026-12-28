@@ -1,6 +1,6 @@
 // In-memory stand-ins for the bank's ports, for the pipeline tests. Deterministic: fixed clock, counted ids.
 
-import type { AdminStore, FeedbackRow } from '../admin'
+import { type AdminStore, readFeedbackRow } from '../admin'
 import { factHash, questionHash } from '../fingerprint'
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import { type Question, QuestionStatus } from '../model'
@@ -17,6 +17,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		spend: Map<string, Omit<DayItem, 'day' | 'used'>>
 		hashes: Map<string, string>
 		years: Map<number, YearEventsItem>
+		feedback: Map<string, { shown: number; likes: number; dislikes: number; wrong: number }>
 	}
 } {
 	const data = {
@@ -29,6 +30,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		spend: new Map<string, Omit<DayItem, 'day' | 'used'>>(),
 		hashes: new Map<string, string>(),
 		years: new Map<number, YearEventsItem>(),
+		feedback: new Map<string, { shown: number; likes: number; dislikes: number; wrong: number }>(),
 	}
 	const claim = (key: string, id: string) => {
 		const owner = data.hashes.get(key)
@@ -89,6 +91,11 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 			for (const key of ['shown', 'likes', 'dislikes', 'wrong'] as const) question[key] += votes[key]
 			return question
 		},
+		addFeedback: async (kind, film, votes) => {
+			const row = data.feedback.get(`${kind}#${film}`) ?? { shown: 0, likes: 0, dislikes: 0, wrong: 0 }
+			for (const key of ['shown', 'likes', 'dislikes', 'wrong'] as const) row[key] += votes[key]
+			data.feedback.set(`${kind}#${film}`, row)
+		},
 		hideQuestion: async (about, id) => {
 			const question = data.questions.find((q) => q.about === about && q.id === id)
 			if (question) question.status = QuestionStatus.Hidden
@@ -106,7 +113,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
  * the `hash#` item (refused when another id owns the new content, nothing written then), and a write to a
  * question that is gone fails.
  */
-export function memoryAdminStore(store: ReturnType<typeof memoryStore>, feedback: FeedbackRow[] = []): AdminStore {
+export function memoryAdminStore(store: ReturnType<typeof memoryStore>): AdminStore {
 	const { data } = store
 	const failed = new Map<string, number>()
 	const find = (about: string, id: string) => data.questions.findIndex((q) => q.about === about && q.id === id)
@@ -133,7 +140,8 @@ export function memoryAdminStore(store: ReturnType<typeof memoryStore>, feedback
 			data.questions[at] = { ...data.questions[at], status, updatedAt: now }
 			return true
 		},
-		feedback: async () => feedback,
+		// The rows the game's votes wrote (addFeedback), read as dynamoStore reads them
+		feedback: async () => [...data.feedback].map(([sk, counts]) => readFeedbackRow({ pk: 'feedback', sk, ...counts })),
 		failedLogins: async (window) => failed.get(window) ?? 0,
 		addFailedLogin: async (window) => void failed.set(window, (failed.get(window) ?? 0) + 1),
 	}

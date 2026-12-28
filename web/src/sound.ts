@@ -4,7 +4,7 @@
 // taps the page, the game is silent.
 import type { AnnouncedKind } from './announce'
 
-export type SoundKind = AnnouncedKind | 'clapper' | 'tick' | 'turn' | 'clock' | 'alarm' | 'reel'
+export type SoundKind = AnnouncedKind | 'clapper' | 'tick' | 'turn' | 'clock' | 'alarm' | 'reel' | 'right' | 'miss'
 
 const MUTED_KEY = 'moviolaMuted'
 let audio: AudioContext | null = null
@@ -352,6 +352,9 @@ export const SOUNDS: Record<SoundKind, Sound[]> = {
 		(a, t) => voice(a, t, 1500, 0.8, { type: 'sine', volume: 0.18, slideTo: 240, vibrato: 18, vibratoRate: 9 }), // slide whistle down
 		(a, t) => [0, 0.32].forEach((d, i) => voice(a, t + d, i ? 233 : 247, 0.34, { type: 'sawtooth', voices: 2, detune: 10, volume: 0.26, filter: 350, filterTo: 1800, attack: 0.02 })), // muted «wah-wah»
 	],
+	// The verdict on a lightning or «Quiz» answer: short, so the round keeps its pace
+	right: [(a, t) => notes(a, t, [E5, G5, C6], 0.07, { type: 'square', volume: 0.08, reverb: 0.4 })], // three quick rising blips
+	miss: [(a, t) => chord(a, t, [138, 146], 0.28, { type: 'square', volume: 0.1, filter: 900, filterTo: 400, reverb: 0.3 })], // a short low buzz
 	placed: [
 		(a, t) => {
 			noise(a, t, 0.05, { filter: 1800, q: 6, volume: 0.45, reverb: 0.3 })

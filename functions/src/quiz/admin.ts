@@ -71,6 +71,24 @@ export interface FeedbackRow {
 	wrong: number
 }
 
+/**
+ * A row as `feedbackUpdate` (votes.ts) writes it: key `feedback / <kind>#<film>`, `kind` and `film` set
+ * on it, counters added. The key is the fallback for the kind and film; a missing counter is 0.
+ */
+export function readFeedbackRow(item: Record<string, unknown>): FeedbackRow {
+	const sk = String(item.sk ?? '')
+	const at = sk.lastIndexOf('#')
+	const count = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0)
+	return {
+		kind: typeof item.kind === 'string' ? item.kind : sk.slice(0, at),
+		film: item.film !== undefined ? count(item.film) : count(sk.slice(at + 1)),
+		shown: count(item.shown),
+		likes: count(item.likes),
+		dislikes: count(item.dislikes),
+		wrong: count(item.wrong),
+	}
+}
+
 export interface AdminStore {
 	/** Every question, and the names of the entities they are about */
 	scan(): Promise<{ questions: Question[]; names: Record<string, string> }>

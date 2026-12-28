@@ -22,6 +22,8 @@ const TOKEN_TTL_SECONDS = 12 * 60 * 60
 const JOIN_ROLES: Role[] = ['pad', 'viewer']
 /** Films one request may ask the question bank about */
 const MAX_BANK_FILMS = 100
+/** More categories than a game can choose is no game's list, and is not logged */
+const MAX_LOGGED_CATS = 50
 // The audio provider (ADR 0016). Only iTunes so far; a second one would be picked here from configuration.
 const audio: AudioProvider = itunes
 // The table is opened on first use, inside async calls: a stage without it linked only loses the bank
@@ -59,7 +61,7 @@ function bearer(event: APIGatewayProxyEventV2) {
 }
 
 /** The request's JSON body; anything unreadable counts as an empty one */
-function bodyOf(body: string | undefined): { role?: Role; code?: unknown; key?: unknown; invite?: unknown; films?: unknown; years?: unknown } {
+function bodyOf(body: string | undefined): { role?: Role; code?: unknown; key?: unknown; invite?: unknown; films?: unknown; years?: unknown; cats?: unknown } {
 	try {
 		const parsed: unknown = JSON.parse(body || '{}')
 		return parsed && typeof parsed === 'object' ? parsed : {}
@@ -146,7 +148,13 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		const claims = bearer(event)
 		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
 		if (claims.role !== 'host') return json(403, { error: 'Solo la pantalla puede pedir eso.' })
-		return json(200, { films: await contentFilms() })
+		const films = await contentFilms()
+		// One line per game (the screen asks at each game's start): how many films each kind can draw from,
+		// and the categories chosen, which narrow that further on the screen
+		const { cats } = bodyOf(event.body)
+		const categories = Array.isArray(cats) && cats.length <= MAX_LOGGED_CATS && cats.every(Number.isInteger) ? cats : []
+		logLine({ route: 'quiz/content-films', cats: categories, emoji: films.emoji.length, quiz: films.quiz.length, curiosities: films.curiosities.length })
+		return json(200, { films })
 	}
 
 	// The phones' votes on the round's bank questions, counted by the screen: phones never call the API
@@ -172,11 +180,12 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		// screen picks another kind of clue for the turn.
 		const film = allowed.film.id
 		const report = (outcome: SoundtrackOutcome) => logLine({ route: 'soundtrack', film, ...outcome })
-		const track = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), report }).catch((error) => {
+		const found = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), report }).catch((error) => {
 			report({ outcome: 'error', error: error instanceof Error ? error.message : String(error) })
 			return null
 		})
-		return json(200, { track }, { 'cache-control': 'private, max-age=3600' })
+		// `question`: the bank id of the track, so the screen can send the players' votes on the turn
+		return json(200, { track: found?.track ?? null, question: found?.question ?? null }, { 'cache-control': 'private, max-age=3600' })
 	}
 
 	if (path === 'admin' || path.startsWith('admin/')) return adminRoute(method, path, event)

@@ -96,12 +96,13 @@ export const fetchYearHints = (session: Session, years: number[]): Promise<Recor
  * A film's plot in emojis for an «Emojis» turn, from the same bank route as the lightning round (its
  * `emojis` field); null when the bank has none. Demo mode: the same made-up emojis for every film.
  */
-export const fetchEmojiPlot = (session: Session, film: number): Promise<string | null> =>
+export const fetchEmojiPlot = (session: Session, film: number): Promise<{ id: string; emojis: string } | null> =>
 	DEMO
-		? Promise.resolve('🕵️🌂🚂💎')
-		: post<{ emojis?: { film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) =>
-				Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null,
-			)
+		? Promise.resolve({ id: `demo-${film}-emojis`, emojis: '🕵️🌂🚂💎' })
+		: post<{ emojis?: { id: string; film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) => {
+				const plot = Array.isArray(data.emojis) ? data.emojis.find((plot) => plot?.film === film) : undefined
+				return plot && typeof plot.id === 'string' && typeof plot.emojis === 'string' ? { id: plot.id, emojis: plot.emojis } : null
+			})
 
 const filmIds = (list: unknown): number[] => (Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
 
@@ -109,10 +110,10 @@ const filmIds = (list: unknown): number[] => (Array.isArray(list) ? list.filter(
  * The TMDB ids of the films the bank has content for, per looked-up kind, so an «Emojis», «Quiz» or
  * «Curiosidades» turn can draw one of them. Demo mode: none, since every demo film gets made-up content anyway.
  */
-export const fetchContentFilms = (session: Session): Promise<ContentFilms> =>
+export const fetchContentFilms = (session: Session, cats: number[]): Promise<ContentFilms> =>
 	DEMO
 		? Promise.resolve({ emoji: [], quiz: [], curiosities: [] })
-		: post<{ films?: Partial<Record<keyof ContentFilms, unknown>> }>('quiz/content-films', {}, session.token).then(({ films }) => ({
+		: post<{ films?: Partial<Record<keyof ContentFilms, unknown>> }>('quiz/content-films', { cats }, session.token).then(({ films }) => ({
 				emoji: filmIds(films?.emoji),
 				quiz: filmIds(films?.quiz),
 				curiosities: filmIds(films?.curiosities),
@@ -172,8 +173,9 @@ export function makeSoundtrack(token: string): (film: { id: number; title: strin
 		try {
 			const response = await fetch(`${API_URL}/soundtrack?${query}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) })
 			if (!response.ok) return null
-			const { track } = await response.json()
-			return track?.previewUrl ? { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}) } : null
+			const { track, question } = await response.json()
+			if (!track?.previewUrl) return null
+			return { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}), ...(typeof question === 'string' ? { question } : {}) }
 		} catch {
 			return null
 		}

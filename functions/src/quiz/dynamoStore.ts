@@ -6,11 +6,11 @@
 
 import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledException } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
-import type { AdminStore, FeedbackRow } from './admin.js'
+import { type AdminStore, type FeedbackRow, readFeedbackRow } from './admin.js'
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
 import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
-import { voteUpdate } from './votes.js'
+import { feedbackUpdate, voteUpdate } from './votes.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
 const SCHEMA = 1
@@ -163,6 +163,9 @@ export function dynamoStore(table: string, client = defaultClient()): BankStore 
 				if (error instanceof ConditionalCheckFailedException) return null
 				throw error
 			}
+		},
+		async addFeedback(kind, film, votes) {
+			await client.send(new UpdateCommand(feedbackUpdate(table, kind, film, votes)))
 		},
 		hideQuestion: (about, id) =>
 			client
@@ -357,10 +360,7 @@ export function adminStore(table: string, client = defaultClient()): AdminStore 
 			let start: Record<string, unknown> | undefined
 			do {
 				const page = await client.send(new QueryCommand({ TableName: table, KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': 'feedback' }, ExclusiveStartKey: start }))
-				for (const item of page.Items ?? []) {
-					const [kind, film] = String(item.sk).split('#')
-					rows.push({ kind, film: Number(film), shown: Number(item.shown ?? 0), likes: Number(item.likes ?? 0), dislikes: Number(item.dislikes ?? 0), wrong: Number(item.wrong ?? 0) })
-				}
+				rows.push(...(page.Items ?? []).map(readFeedbackRow))
 				start = page.LastEvaluatedKey
 			} while (start)
 			return rows

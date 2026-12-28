@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { ADMIN_PAGE_SIZE, AdminKind, AdminSort, adminKind, editQuestion, listQuestions, parseListQuery, questionDetail, setQuestionStatus, sortFeedback } from '../admin'
+import { ADMIN_PAGE_SIZE, AdminKind, AdminSort, adminKind, editQuestion, listQuestions, parseListQuery, questionDetail, readFeedbackRow, setQuestionStatus, sortFeedback } from '../admin'
 import { questionHash } from '../fingerprint'
 import { AudioProvider, CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../model'
+import { feedbackUpdate } from '../votes'
 import { memoryAdminStore, memoryStore } from './fakes'
 
 const NOW = '2026-12-28T10:00:00.000Z'
@@ -266,5 +267,34 @@ describe('setQuestionStatus', () => {
 		const { admin } = await bankWith(question())
 		expect((await setQuestionStatus(admin, 'film:578', 'q1', { status: 'deleted' }, NOW)).status).toBe(400)
 		expect((await setQuestionStatus(admin, 'film:578', 'zz', { status: 'active' }, NOW)).status).toBe(404)
+	})
+})
+
+describe('readFeedbackRow', () => {
+	it('reads a row exactly as feedbackUpdate writes it', () => {
+		const update = feedbackUpdate('tabla', 'frame', 603, { id: 'tmdb-frame-603', film: 603, shown: 1, likes: 2, dislikes: 1, wrong: 3 })
+		const values = update.ExpressionAttributeValues
+		// What DynamoDB stores after that update on a new row: the key, the SET fields and the ADDed counters
+		const stored = {
+			...update.Key,
+			type: values[':type'],
+			kind: values[':kind'],
+			film: values[':film'],
+			shown: values[':shown'],
+			likes: values[':likes'],
+			dislikes: values[':dislikes'],
+			wrong: values[':wrong'],
+		}
+		expect(readFeedbackRow(stored)).toEqual({ kind: 'frame', film: 603, shown: 1, likes: 2, dislikes: 1, wrong: 3 })
+	})
+
+	it('falls back to the key, and to 0 for a missing counter', () => {
+		expect(readFeedbackRow({ pk: 'feedback', sk: 'poster#578', likes: 4 })).toEqual({ kind: 'poster', film: 578, shown: 0, likes: 4, dislikes: 0, wrong: 0 })
+	})
+
+	it('lists the rows the game votes stored, through the admin port', async () => {
+		const store = memoryStore()
+		await store.addFeedback('cast', 680, { id: 'tmdb-cast-680', film: 680, shown: 1, likes: 0, dislikes: 2, wrong: 0 })
+		expect(await memoryAdminStore(store).feedback()).toEqual([{ kind: 'cast', film: 680, shown: 1, likes: 0, dislikes: 2, wrong: 0 }])
 	})
 })

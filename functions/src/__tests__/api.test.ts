@@ -268,6 +268,19 @@ describe('the films the bank has turn content for', () => {
 	})
 
 	it.each([
+		['the categories it is asked for', { cats: [0, 8] }, [0, 8]],
+		['no categories when they are not a list of whole numbers', { cats: ['x'] }, []],
+		['no categories when none come', undefined, []],
+	])('logs one line per game with %s and how many films each kind has, and no token', async (_, body, cats) => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		const token = await hostToken()
+		await call('POST', '/quiz/content-films', { token, body })
+		expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ route: 'quiz/content-films', cats, emoji: 1, quiz: 1, curiosities: 1 }])
+		expect(JSON.stringify(log.mock.calls)).not.toContain(token)
+		log.mockRestore()
+	})
+
+	it.each([
 		['no token', undefined, 401],
 		['a phone', 'pad', 403],
 		['a viewer', 'viewer', 403],
@@ -332,6 +345,8 @@ describe('the soundtrack lookup', () => {
 		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'id=348&title=Alien&year=1979' })
 		expect(status).toBe(200)
 		expect(data.track).toMatchObject({ provider: 'itunes', id: '42', previewUrl: ALIEN[0].previewUrl })
+		// The bank question the track is, for the votes on the turn at the end of the game
+		expect(data.question).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]+$/))
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -340,7 +355,7 @@ describe('the soundtrack lookup', () => {
 			throw new Error('offline')
 		})
 		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'id=1&title=Otra&year=1979' })
-		expect({ status, track: data.track }).toEqual({ status: 200, track: null })
+		expect({ status, track: data.track, question: data.question }).toEqual({ status: 200, track: null, question: null })
 	})
 
 	it.each([

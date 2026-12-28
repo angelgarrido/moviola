@@ -25,6 +25,7 @@ export default defineConfig({
 				'web/src/device.ts',
 				'web/src/narrate.ts',
 				'web/src/clues.ts',
+				'web/src/catalog.ts',
 				'web/src/guard.ts',
 				'web/src/legacy.ts',
 				'web/src/reload.ts',
