@@ -1,9 +1,11 @@
 // The bank in the app's one DynamoDB table (ADR 0006). Items live under their entity, so one query
 // brings an entity's meta, run, facts and questions together. Keys:
 //   entity#<id> / meta | run | fact#<id> | q#<id>     source#<hash> / meta     bank / settings | day#<date>
+//   hash#<fingerprint> / fact | question   (the id that owns that content: no duplicates, no index)
 
-import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
+import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledException } from '@aws-sdk/client-dynamodb'
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
+import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
 import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem } from './store.js'
 import { voteUpdate } from './votes.js'
@@ -13,7 +15,14 @@ const SCHEMA = 1
 /** Day counters clean themselves up */
 const DAY_TTL_SECONDS = 7 * 24 * 60 * 60
 
-export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } })): BankStore {
+// Every question and fact carries its fingerprint, so the same content is found again under another id
+// (an import from the other stage). Computed here, the one place every writer goes through.
+const hashedQuestion = (question: Question): Question => ({ ...question, hash: questionHash(question) })
+const hashedFact = (fact: FactItem): FactItem => ({ ...fact, hash: factHash(fact) })
+
+const defaultClient = () => DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } })
+
+export function dynamoStore(table: string, client = defaultClient()): BankStore {
 	const get = async <T>(pk: string, sk: string) => ((await client.send(new GetCommand({ TableName: table, Key: { pk, sk } }))).Item as T | undefined) ?? null
 	const put = (pk: string, sk: string, item: object) => client.send(new PutCommand({ TableName: table, Item: { ...item, pk, sk, v: SCHEMA } })).then(() => undefined)
 	const under = async <T>(pk: string, prefix: string) => {
@@ -27,6 +36,34 @@ export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(
 			start = page.LastEvaluatedKey
 		} while (start)
 		return items
+	}
+	/**
+	 * The item and its fingerprint's owner, in one transaction: the `hash#` put is refused when another
+	 * id owns that content, and then neither is written. No read before the write, so two writers can't
+	 * both store the same content. False when it was a duplicate.
+	 */
+	const putOwned = async (pk: string, sk: string, item: { id: string; hash: string }, kind: 'fact' | 'question') => {
+		try {
+			await client.send(
+				new TransactWriteCommand({
+					TransactItems: [
+						{
+							Put: {
+								TableName: table,
+								Item: { pk: `hash#${item.hash}`, sk: kind, id: item.id, of: pk, v: SCHEMA },
+								ConditionExpression: 'attribute_not_exists(pk) OR id = :id',
+								ExpressionAttributeValues: { ':id': item.id },
+							},
+						},
+						{ Put: { TableName: table, Item: { ...item, pk, sk, v: SCHEMA } } },
+					],
+				}),
+			)
+			return true
+		} catch (error) {
+			if (error instanceof TransactionCanceledException && error.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed') return false
+			throw error
+		}
 	}
 	const strip = <T>(item: T & { pk?: unknown; sk?: unknown; v?: unknown }): T => {
 		const { pk: _pk, sk: _sk, v: _v, ...rest } = item
@@ -65,10 +102,10 @@ export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(
 			return item && strip(item)
 		},
 		putRun: (run) => put(`entity#${run.entity}`, 'run', run),
-		facts: async (entity) => (await under<FactItem>(`entity#${entity}`, 'fact#')).map(strip),
-		putFact: (fact) => put(`entity#${fact.entity}`, `fact#${fact.id}`, fact),
-		questions: async (entity) => (await under<Question>(`entity#${entity}`, 'q#')).map((item) => readQuestion(strip(item))),
-		putQuestion: (question) => put(`entity#${question.about}`, `q#${question.id}`, question),
+		facts: async (entity) => (await under<FactItem>(`entity#${entity}`, 'fact#')).map((item) => hashedFact(strip(item))),
+		putFact: (fact) => putOwned(`entity#${fact.entity}`, `fact#${fact.id}`, hashedFact(fact) as FactItem & { hash: string }, 'fact'),
+		questions: async (entity) => (await under<Question>(`entity#${entity}`, 'q#')).map((item) => hashedQuestion(readQuestion(strip(item)))),
+		putQuestion: (question) => putOwned(`entity#${question.about}`, `q#${question.id}`, hashedQuestion(question) as Question & { hash: string }, 'question'),
 		async addVotes(about, votes) {
 			try {
 				const result = await client.send(new UpdateCommand(voteUpdate(table, about, votes)))
@@ -84,10 +121,10 @@ export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(
 					new UpdateCommand({
 						TableName: table,
 						Key: { pk: `entity#${about}`, sk: `q#${id}` },
-						UpdateExpression: 'SET #status = :hidden',
+						UpdateExpression: 'SET #status = :hidden, updatedAt = :now',
 						ConditionExpression: 'attribute_exists(pk)',
 						ExpressionAttributeNames: { '#status': 'status' },
-						ExpressionAttributeValues: { ':hidden': QuestionStatus.Hidden },
+						ExpressionAttributeValues: { ':hidden': QuestionStatus.Hidden, ':now': new Date().toISOString() },
 					}),
 				)
 				.then(() => undefined),
@@ -116,4 +153,38 @@ export function dynamoStore(table: string, client = DynamoDBDocumentClient.from(
 			return runs.slice(0, limit)
 		},
 	}
+}
+
+/**
+ * Every entity, fact and question in the table, for `npm run quiz:export`. A full scan: run by hand,
+ * on a small table. Not part of BankStore, because nothing in the pipeline should read the whole bank.
+ */
+export async function scanBank(table: string, client = defaultClient()): Promise<{ entities: EntityItem[]; facts: FactItem[]; questions: Question[] }> {
+	const bank = { entities: [] as EntityItem[], facts: [] as FactItem[], questions: [] as Question[] }
+	let start: Record<string, unknown> | undefined
+	do {
+		const page = await client.send(new ScanCommand({ TableName: table, FilterExpression: 'begins_with(pk, :entity)', ExpressionAttributeValues: { ':entity': 'entity#' }, ExclusiveStartKey: start }))
+		for (const item of page.Items ?? []) {
+			const { pk: _pk, sk, v: _v, ...rest } = item
+			if (sk === 'meta') bank.entities.push(rest as EntityItem)
+			else if (String(sk).startsWith('fact#')) bank.facts.push(hashedFact(rest as FactItem))
+			else if (String(sk).startsWith('q#')) bank.questions.push(hashedQuestion(readQuestion(rest as Question)))
+		}
+		start = page.LastEvaluatedKey
+	} while (start)
+	return bank
+}
+
+/**
+ * Writes the `hash#` owner item of every fact and question stored before fingerprints existed
+ * (`npm run quiz:backfill-hash`). Idempotent. When two old items share content, the first keeps it and
+ * the other is reported, not deleted: the admin decides.
+ */
+export async function backfillHashes(table: string, client = defaultClient()): Promise<{ written: number; duplicates: string[] }> {
+	const bank = await scanBank(table, client)
+	const store = dynamoStore(table, client)
+	const result = { written: 0, duplicates: [] as string[] }
+	for (const fact of bank.facts) (await store.putFact(fact)) ? result.written++ : result.duplicates.push(`fact ${fact.entity} ${fact.id}`)
+	for (const question of bank.questions) (await store.putQuestion(question)) ? result.written++ : result.duplicates.push(`question ${question.about} ${question.id}`)
+	return result
 }

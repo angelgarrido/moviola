@@ -1,12 +1,21 @@
 // In-memory stand-ins for the bank's ports, for the pipeline tests. Deterministic: fixed clock, counted ids.
 
+import { factHash, questionHash } from '../fingerprint'
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import { type Question, QuestionStatus } from '../model'
 import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem } from '../store'
 
-export function memoryStore(
-	settings: Partial<BankSettings> = {},
-): BankStore & { data: { entities: Map<string, EntityItem>; runs: Map<string, RunItem>; facts: FactItem[]; questions: Question[]; sources: Map<string, SourceItem>; days: Map<string, number> } } {
+export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
+	data: {
+		entities: Map<string, EntityItem>
+		runs: Map<string, RunItem>
+		facts: FactItem[]
+		questions: Question[]
+		sources: Map<string, SourceItem>
+		days: Map<string, number>
+		hashes: Map<string, string>
+	}
+} {
 	const data = {
 		entities: new Map<string, EntityItem>(),
 		runs: new Map<string, RunItem>(),
@@ -14,6 +23,13 @@ export function memoryStore(
 		questions: [] as Question[],
 		sources: new Map<string, SourceItem>(),
 		days: new Map<string, number>(),
+		hashes: new Map<string, string>(),
+	}
+	const claim = (key: string, id: string) => {
+		const owner = data.hashes.get(key)
+		if (owner !== undefined && owner !== id) return false
+		data.hashes.set(key, id)
+		return true
 	}
 	return {
 		data,
@@ -30,12 +46,21 @@ export function memoryStore(
 		putRun: async (run) => void data.runs.set(run.entity, run),
 		facts: async (entity) => data.facts.filter((fact) => fact.entity === entity),
 		putFact: async (fact) => {
+			// The `hash#` item's condition, as dynamoStore's transaction has it: taken by another id, nothing is written
+			if (!claim(`fact#${factHash(fact)}`, fact.id)) return false
 			const at = data.facts.findIndex((other) => other.id === fact.id)
 			if (at < 0) data.facts.push(fact)
 			else data.facts[at] = fact // a put replaces the item with the same key, as DynamoDB does
+			return true
 		},
 		questions: async (entity) => data.questions.filter((question) => question.about === entity),
-		putQuestion: async (question) => void data.questions.push(question),
+		putQuestion: async (question) => {
+			if (!claim(`question#${questionHash(question)}`, question.id)) return false
+			const at = data.questions.findIndex((other) => other.about === question.about && other.id === question.id)
+			if (at < 0) data.questions.push(question)
+			else data.questions[at] = question // a put replaces the item with the same key, as DynamoDB does
+			return true
+		},
 		addVotes: async (about, votes) => {
 			const question = data.questions.find((q) => q.about === about && q.id === votes.id)
 			if (!question) return null

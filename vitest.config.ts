@@ -61,6 +61,7 @@ export default defineConfig({
 				'functions/src/quiz/forGame.ts',
 				'functions/src/quiz/votes.ts',
 				'functions/src/quiz/seed.ts',
+				'functions/src/quiz/transfer.ts',
 			],
 			reporter: ['text', 'lcov'],
 			thresholds: {
