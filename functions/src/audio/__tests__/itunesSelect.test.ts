@@ -52,6 +52,8 @@ describe('choosing an iTunes soundtrack track', () => {
 		['a preview from another host', song(9, 'Shark', 'Jaws (Soundtrack)', '1975-01-01', { previewUrl: 'https://example.com/a.m4a' })],
 		['no preview', song(9, 'Shark', 'Jaws (Soundtrack)', '1975-01-01', { previewUrl: undefined })],
 		['an album, not a song', song(9, 'Shark', 'Jaws (Soundtrack)', '1975-01-01', { wrapperType: 'collection' })],
+		['an album from years before the film, so another film of that name', song(9, 'Shark', 'Jaws (Soundtrack)', '1960-01-01')],
+		['an album named only after the film, released years later', song(9, 'Shark', 'Jaws', '2010-01-01')],
 	])('finds nothing when the only result is %s', (_, result) => {
 		expect(pickSoundtrackTrack([result], jaws)).toBeNull()
 	})
