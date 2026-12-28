@@ -114,9 +114,10 @@ function home() {
 		<div class="panel">
 			<h2>Crear partida</h2>
 			<p class="muted">Este dispositivo será la pantalla: ponlo en la tele o donde lo vea todo el mundo.</p>
-			<label id="hostCodeField" hidden>Código de anfitrión
-				<input id="hostCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
-				<small class="muted">Lo tiene quien ha montado el juego. Se pide una vez y se guarda en este dispositivo.</small></label>
+			<label id="hostCodeField" hidden><span><span class="beta">BETA</span> Código de anfitrión</span>
+				<span class="code-row"><input id="hostCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+				<button type="button" class="ghost small" id="showCode" aria-label="Enseñar el código" aria-pressed="false">👁</button></span>
+				<small class="muted">Moviola está en beta: para crear una partida hace falta un código. Lo tiene quien ha montado el juego. Se pide una vez y se guarda en este dispositivo.</small></label>
 			<button class="primary wide big" id="create">Crear partida</button>
 			<p class="bad" id="createError" hidden></p>
 		</div>
@@ -144,6 +145,14 @@ function home() {
 	const codeField = document.getElementById('hostCodeField') as HTMLElement
 	const codeInput = document.getElementById('hostCode') as HTMLInputElement
 	const createError = document.getElementById('createError')!
+	// The eye shows what was typed, so a code typed with a remote can be checked before creating the game
+	const showCode = document.getElementById('showCode') as HTMLButtonElement
+	showCode.addEventListener('click', () => {
+		const visible = codeInput.type === 'password'
+		codeInput.type = visible ? 'text' : 'password'
+		showCode.setAttribute('aria-pressed', String(visible))
+		showCode.setAttribute('aria-label', visible ? 'Ocultar el código' : 'Enseñar el código')
+	})
 	const askForCode = (message: string) => {
 		codeField.hidden = false
 		createError.textContent = message
