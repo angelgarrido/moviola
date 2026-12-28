@@ -27,7 +27,7 @@ import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
-import { closedSnapshot, helloReply, readSavedHost, readSavedPad, startupPlan } from './session'
+import { closedSnapshot, closingReply, readSavedHost, readSavedPad, startupPlan } from './session'
 import { playClip, stopClip, unlockSound } from './sound'
 import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
@@ -291,6 +291,11 @@ async function host(session: Session, saved?: unknown) {
 
 	const onPadMessage = (message: PadMessage) => {
 		if (!message || typeof message.pad !== 'string') return
+		if (closing) {
+			const reply = closingReply(message, game.snap)
+			if (reply) channel?.publish(reply)
+			return
+		}
 		if (message.t === 'hello') {
 			// Hellos repeat every few seconds: only a new phone, or one that switched team, gets a bubble
 			const known = pads.get(message.pad)
@@ -301,7 +306,7 @@ async function host(session: Session, saved?: unknown) {
 			}
 			pads.set(message.pad, { team: message.team, seen: Date.now(), device: message.device })
 			countPads()
-			channel?.publish(clone(helloReply(game.snap, closing))) // quien acaba de llegar necesita el estado ya
+			channel?.publish(clone(game.snap)) // quien acaba de llegar necesita el estado ya
 		} else if (message.t === 'vote') {
 			game.vote(message.pad, message.q, message.v) // the engine checks the question is open to votes
 		} else if (message.t === 'addTeam') {
@@ -581,6 +586,8 @@ async function join(room: string, invite: string | undefined) {
 	const stored = sessionStorage.getItem(teamKey)
 	let choice: number | null | undefined = stored == null ? undefined : stored === 'viewer' ? null : Number(stored)
 	let latest: Snapshot | null = null
+	/** The screen closed the room: everything this phone still has running ignores what comes */
+	let closed = false
 	let ui: ReturnType<typeof createUi> | null = null
 
 	const device = deviceName(navigator.userAgent)
@@ -636,7 +643,7 @@ async function join(room: string, invite: string | undefined) {
 	const channel = openChannel(
 		session,
 		(snapshot: Snapshot) => {
-			if (!snapshot || snapshot.room !== room) return
+			if (closed || !snapshot || snapshot.room !== room) return
 			if (snapshot.closed) return roomClosed()
 			latest = snapshot
 			if (ui) return ui.update(snapshot)
@@ -644,15 +651,23 @@ async function join(room: string, invite: string | undefined) {
 			showPicker(snapshot)
 		},
 		(status) => {
+			if (closed) return
 			ui?.setStatus(status)
 			if (status === 'online') hello()
 		},
 	)
 
-	/** The screen closed the room: this phone stops and forgets it, so a reload doesn't try to go back */
+	/**
+	 * The screen closed the room: this phone stops (channel, hellos, the «not found» check) and forgets
+	 * it, and the address loses the room and invite, so a reload or a heartbeat can't bring it back.
+	 */
 	function roomClosed() {
+		if (closed) return
+		closed = true
 		clearInterval(helloTimer)
+		clearTimeout(notFoundTimer)
 		channel.close()
+		history.replaceState(null, '', withParams({}))
 		ui = null
 		try {
 			sessionStorage.removeItem(PAD_SESSION_KEY)
@@ -664,7 +679,7 @@ async function join(room: string, invite: string | undefined) {
 	}
 
 	const helloTimer = setInterval(hello, PAD_HELLO_MS)
-	setTimeout(() => {
+	const notFoundTimer = setTimeout(() => {
 		if (!latest) showMessage('No encuentro esa sala', `Comprueba el código ${room} y que la pantalla tenga la partida abierta.`, { label: 'Volver', href: withParams({}) })
 	}, 8000)
 }

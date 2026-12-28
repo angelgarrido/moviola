@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { closedSnapshot, helloReply, readSavedHost, readSavedPad, startupPlan } from '../session'
-import type { Snapshot } from '../types'
+import { closedSnapshot, closingReply, readSavedHost, readSavedPad, startupPlan } from '../session'
+import type { PadMessage, Snapshot } from '../types'
 
 const NOW = 1_800_000_000_000
 const token = (exp: unknown) => `${Buffer.from(JSON.stringify({ room: 'ABCDE', role: 'host', exp })).toString('base64url')}.signature`
@@ -84,17 +84,21 @@ describe('the last snapshot of a closed room', () => {
 	})
 })
 
-describe('the reply to a phone that says hello', () => {
+describe('what a closing screen answers a phone', () => {
 	const live = { v: 7, room: 'BCDFG', phase: 'guess', clue: { kind: 'synopsis' }, guess: { msg: '' } } as unknown as Snapshot
 
-	it('is the live game while the room is open', () => {
-		expect(helloReply(live, false)).toBe(live)
+	it('answers a hello with the closed snapshot, never the live turn, so a late phone disconnects too', () => {
+		const reply = closingReply({ t: 'hello', pad: 'p1', team: 0 }, live)
+		expect(reply).toMatchObject({ v: 8, phase: 'end', closed: true })
+		expect(reply?.clue).toBeUndefined()
+		expect(reply?.guess).toBeUndefined()
 	})
 
-	it('is the closed snapshot, never the live turn, while the room is closing', () => {
-		const reply = helloReply(live, true)
-		expect(reply).toMatchObject({ v: 8, phase: 'end', closed: true })
-		expect(reply.clue).toBeUndefined()
-		expect(reply.guess).toBeUndefined()
+	it.each([
+		['a command', { t: 'cmd', pad: 'p1', team: 0, cmd: { a: 'giveup' } }],
+		['adding a team', { t: 'addTeam', pad: 'p1' }],
+		['a vote', { t: 'vote', pad: 'p1', q: 'q1', v: 'like' }],
+	] as [string, PadMessage][])('answers nothing to %s', (_, message) => {
+		expect(closingReply(message, live)).toBeNull()
 	})
 })

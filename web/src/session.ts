@@ -2,7 +2,7 @@
 // and the saved game. A phone keeps its room session too, because the invite it joined with
 // lasts minutes and a reload must not need a new one. Pure: the caller reads and writes the storage.
 import type { Session } from './api'
-import type { Snapshot } from './types'
+import type { PadMessage, Snapshot } from './types'
 
 /** Too close to expiring to be worth going back in: the room would close mid-turn */
 const MARGIN_MS = 60_000
@@ -77,9 +77,10 @@ export function closedSnapshot(last: Snapshot): Snapshot {
 }
 
 /**
- * What the screen sends a phone that says hello. While the room is closing (the short flush before the
- * screen stops), a phone joining then must learn the room is closed, not get the live turn.
+ * What a closing screen (the short flush before it stops) answers a phone: a hello gets the closed
+ * snapshot, so a phone joining or reconnecting then disconnects like the rest; anything else, nothing,
+ * since the game no longer takes commands.
  */
-export function helloReply(live: Snapshot, closing: boolean): Snapshot {
-	return closing ? closedSnapshot(live) : live
+export function closingReply(message: PadMessage, last: Snapshot): Snapshot | null {
+	return message.t === 'hello' ? closedSnapshot(last) : null
 }
