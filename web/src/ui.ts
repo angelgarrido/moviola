@@ -705,7 +705,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const typing =
 			options ||
 			`<label>¿Qué película es?<input id="guess" type="text" autocomplete="off" placeholder="Escribe el título y elige de la lista" data-team="${t}" ${busy}></label><ul class="sugg" id="sugg"></ul>`
-		const body = s.opts.aloud ? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}` : `${stop}${typing}`
+		// Aloud too: the options are picked, never said and judged (see `quizAnswered`)
+		const body = quiz ? options : s.opts.aloud ? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}` : `${stop}${typing}`
 		const helps = `${g.canOpen ? actButton(t, 'open', s.clue ? 'Más pista' : 'Abrir plano') : ''}${g.canHint ? actButton(t, 'hint', s.clue ? 'Última pista' : '¡A la moviola!') : ''}${actButton(t, 'giveup', s.kind === 'turn' ? 'No lo sé' : 'Paso', 'ghost', busy)}`
 		return `${body}<p class="msg" id="msg"></p><div class="row">${helps}</div>${steals ? `<div class="steals">${steals}</div>` : ''}`
 	}

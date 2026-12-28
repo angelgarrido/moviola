@@ -1550,44 +1550,49 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 		expect(quiz().answer).toBe(answer())
 	})
 
-	it('aloud: the team says its answer, a rival uncovers the right one and judges it', async () => {
-		const { game, s, quiz, answer } = await quizGame(undefined, { aloud: true })
-		await game.command(0, { a: 'pick', i: answer() }) // aloud, the options are said, not picked
-		expect(s.phase).toBe('guess')
-		await game.command(0, { a: 'know' })
-		await game.command(0, { a: 'uncover' }) // never the answering team
-		expect(quiz().answer).toBeUndefined()
-		await game.command(1, { a: 'uncover' })
-		expect(quiz().answer).toBe(answer())
-		expect(s.guess!.answer).toEqual({ title: 'Un gato' })
-		await game.command(1, { a: 'judge', v: 'saga' }) // there is no saga to a question
-		expect(s.phase).toBe('guess')
-		await game.command(1, { a: 'judge', v: 'right' })
-		expect([s.phase, s.teams[0].score]).toEqual(['place', 0])
-		await game.command(0, { a: 'skip' })
-		expect(s.teams[0].score).toBe(POINTS.clean)
-	})
+	describe('aloud too, the team picks A–D: the pick is final and nobody judges it', () => {
+		it('a right pick is worth 3, and the right option is shown only after the pick', async () => {
+			const { game, s, quiz, answer, snapshots } = await quizGame(undefined, { aloud: true })
+			expect(snapshots.every((snap) => snap.clue?.kind !== 'quiz' || snap.clue.answer == null)).toBe(true)
+			await game.command(0, { a: 'pick', i: answer() })
+			expect([s.phase, s.kind, s.actor]).toEqual(['place', 'turn', 0])
+			expect(quiz().answer).toBe(answer())
+			await game.command(0, { a: 'skip' })
+			expect(s.teams.map((t) => t.score)).toEqual([POINTS.clean, 0])
+		})
 
-	it('aloud: judged wrong scores 0', async () => {
-		const { game, s } = await quizGame(undefined, { aloud: true, rebound: true })
-		await game.command(0, { a: 'know' })
-		await game.command(1, { a: 'uncover' })
-		await game.command(1, { a: 'judge', v: 'wrong' })
-		expect([s.phase, s.actor, s.teams.map((t) => t.score)]).toEqual(['place', 0, [0, 0]])
-	})
+		it('a wrong pick scores 0 and offers no rebound', async () => {
+			const { game, s, quiz, answer } = await quizGame(undefined, { aloud: true, rebound: true })
+			await game.command(0, { a: 'pick', i: (answer() + 1) % 4 })
+			expect([s.phase, s.actor, s.offer]).toEqual(['place', 0, undefined])
+			expect(quiz().answer).toBe(answer())
+			await game.command(0, { a: 'skip' })
+			expect(s.teams.map((t) => t.score)).toEqual([0, 0])
+		})
 
-	it('alone, the player judges its own answer', async () => {
-		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [cat(film.id)], curiosities: [] })
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {}, turnQuestions }, 'TEST1')
-		game.playSolo()
-		game.setOptions({ rounds: 2, aloud: true, clues: ['quiz'], answerTime: 0, lightning: 0 })
-		await game.start()
-		const s = game.snap
-		expect(s.teams).toHaveLength(1)
-		await game.command(0, { a: 'know' })
-		await game.command(0, { a: 'uncover' })
-		await game.command(0, { a: 'judge', v: 'right' })
-		expect(s.phase).toBe('place')
+		it.each([
+			['a rival picks', 1, { a: 'pick', i: 0 }],
+			['the team claims «¡Lo sé!»', 0, { a: 'know' }],
+			['a rival uncovers', 1, { a: 'uncover' }],
+			['a rival judges', 1, { a: 'judge', v: 'right' }],
+		] as [string, number, Command][])('nothing happens when %s', async (_, team, cmd) => {
+			const { game, s, quiz } = await quizGame(undefined, { aloud: true })
+			await game.command(team, cmd)
+			expect([s.phase, s.actor, s.kind, s.guess!.claimed]).toEqual(['guess', 0, 'turn', undefined])
+			expect(quiz().answer).toBeUndefined()
+			expect(s.teams.map((t) => t.score)).toEqual([0, 0])
+		})
+
+		it('alone, the player picks too', async () => {
+			const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [cat(film.id)], curiosities: [] })
+			const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {}, turnQuestions }, 'TEST1')
+			game.playSolo()
+			game.setOptions({ rounds: 2, aloud: true, clues: ['quiz'], answerTime: 0, lightning: 0 })
+			await game.start()
+			const clue = game.snap.clue as Extract<Clue, { kind: 'quiz' }>
+			await game.command(0, { a: 'pick', i: clue.options.indexOf('Un gato') })
+			expect(game.snap.phase).toBe('place')
+		})
 	})
 
 	it("never publishes the film's year before the reveal: masked in the text, and a question that would give it away is not asked", async () => {
