@@ -1,8 +1,8 @@
 // Builds the question bank's starting lists (a seed) from TMDB and saves them as JSON Lines: the 100 best
 // rated films, the 5 most voted films of each year from 1900 to 2025, the 100 most voted Spanish films and
 // the 100 actors and actresses who lead the most of them. Building only calls TMDB (free).
-// Run: npm run quiz:seed -- <file.jsonl> [--queue]
-// With --queue, and only then, every entity is queued at seed priority on dev's collect queue. That
+// Run: npm run quiz:seed -- [--stage dev|prod] <file.jsonl> [--queue]   (dev by default)
+// With --queue, and only then, every entity is queued at seed priority on that stage's collect queue. That
 // spends money (model calls), at most the daily cap a day: the owner runs it, nobody else.
 
 import { writeFileSync } from 'node:fs'
@@ -27,7 +27,7 @@ const args = process.argv.slice(2)
 const file = args.find((arg) => !arg.startsWith('--'))
 const queue = args.includes('--queue')
 if (!file) {
-	console.error('Usage: npm run quiz:seed -- <file.jsonl> [--queue]')
+	console.error('Usage: npm run quiz:seed -- [--stage dev|prod] <file.jsonl> [--queue]')
 	process.exit(1)
 }
 

@@ -52,6 +52,8 @@ export interface FactItem extends Fact {
 	createdAt: string
 	/** How good a question it makes, decided once by the plan step (with the model and prompt that decided) */
 	plan?: Omit<FactPlan, 'fact'> & { model: string; prompt: string }
+	/** Content fingerprint (fingerprint.ts), set by the store on every put; older items get it on read */
+	hash?: string
 	/** Questions have been written from it; it is never written from again */
 	used?: boolean
 }
@@ -101,9 +103,14 @@ export interface BankStore {
 	run(entity: string): Promise<RunItem | null>
 	putRun(run: RunItem): Promise<void>
 	facts(entity: string): Promise<FactItem[]>
-	putFact(fact: FactItem): Promise<void>
+	/**
+	 * Stores a fact or a question together with its fingerprint's `hash#` item, in one transaction that
+	 * fails when that fingerprint already belongs to another id: false then, and nothing is written. So
+	 * the same content is never kept twice, whichever writer (pipeline, import) gets there second.
+	 */
+	putFact(fact: FactItem): Promise<boolean>
 	questions(entity: string): Promise<Question[]>
-	putQuestion(question: Question): Promise<void>
+	putQuestion(question: Question): Promise<boolean>
 	/** Adds a round's counts to a stored question, atomically; its counts after, or null when there is no such question */
 	addVotes(about: string, votes: VoteCounts): Promise<Pick<Question, 'shown' | 'likes' | 'dislikes' | 'wrong'> | null>
 	hideQuestion(about: string, id: string): Promise<void>

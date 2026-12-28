@@ -157,6 +157,22 @@ A guess-the-film question type (`emoji-plot`, kind `emoji`), written by the `emo
 
 Opus, not Haiku: telling a plot in pictures that are guessable but not obvious is creative work, where a cheaper model is weakest, and it is one short call per film. The `dub` task is on Opus too: a dub is often a loose translation, and a wrong pick is a wrong quote that no code check catches; it runs about a hundred times in all.
 
+## Copying the bank between stages
+
+Questions are generated on `prod` only (it is the stage that pays), and `dev` needs them to play; the copy goes both ways. `npm run quiz:export` writes a stage's bank to JSON Lines and `npm run quiz:import` reads it into the other (`functions/src/quiz/transfer.ts`; commands in the quickstart). Neither calls a model nor queues anything, and an import into `prod` needs `--yes`.
+
+**Format.** La Gira's import shape with `v` and `type`, one item per line, entities first: `{"v":1,"type":"entity","item":{…}}`, `{"v":1,"type":"fact","hash":"…","item":{…}}`, `{"v":1,"type":"question","hash":"…","item":{…}}`. The item goes under `item` rather than flat because a question has a `type` of its own. Only the entities the exported facts and questions need are written; runs, sources and settings belong to a stage and are not copied.
+
+**Fingerprint.** Every question and fact has a content `hash` (`fingerprint.ts`): sha256 of its entity, its kind, what it asks (text, quote, the emojis as written, or the audio track's provider and id) and its answer, with text compared as `normalise` does (no case, accents, punctuation or extra spaces); options are left out, the order of two truths too. A fact's is its entity and its statement. The store sets it on every put and computes it on read for older items.
+
+**No duplicates, without an index.** The table holds one more item per fingerprint, `hash#<sha256>` / `question` (or `fact`), naming the id that owns that content. Every put of a question or fact, from the pipeline or an import, is one `TransactWriteItems`: the `hash#` item with `attribute_not_exists(pk) OR id = :id`, plus the item itself. If another id owns the content, the transaction fails, nothing is written and the put answers false: no read before the write, so two writers can't both store it. No GSI and no infra change. Items stored before this get their `hash#` item from `npm run quiz:backfill-hash`, once per stage; when two old items share content the first keeps it and the other is listed, not deleted.
+
+**Import, per line.** Checked as the pipeline checks its own output (`validateBody`, the extract step's fact check, the enums, sources, counts), and its `hash` recomputed: a line whose hash doesn't match was edited or damaged and is refused. A fact or question whose entity is neither in the file nor the stage is refused. Then, against what the stage holds for that entity: the same id is skipped, unless the incoming copy changed later (`updatedAt`, set when a question is hidden, else `createdAt`), and then only its status is taken; another id with the same fingerprint is skipped as a duplicate and reported with the id it repeats; anything else is added, and the store's guard has the last word. An entity already there is never overwritten. Running the same import twice adds nothing.
+
+**Counts.** A new question's `shown`, `asked`, `correct`, `likes`, `dislikes` and `wrong` start at 0, unless `--keep-counts`: counts measure how a question plays on the stage it was played on, and copying `dev`'s test games into `prod` would rank questions on votes no player gave. An update never touches the counts the target has.
+
+**What an import would do.** `--dry-run` decides every line the same way (duplicates inside the file included) and prints the report without writing; it reads the target, so it needs no separate diff command.
+
 ## In the game
 
 - **Rounds.** Trivia and quotes join the clue kinds chosen in the lobby; the soundtrack too. The screen asks the API for questions about the films in its pool at game start, as La Gira does, and the pool's films without enough questions are queued.

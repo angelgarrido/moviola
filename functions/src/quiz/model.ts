@@ -167,6 +167,10 @@ export interface Question {
 	/** Whether the film is known when it is asked, or is the answer (then the text never names it) */
 	purpose?: QuestionPurpose
 	createdAt: string
+	/** When its status last changed (hidden on the admin page or by votes), so a newer copy wins an import */
+	updatedAt?: string
+	/** Content fingerprint (fingerprint.ts), set by the store on every put; older items get it on read */
+	hash?: string
 	shown: number
 	asked: number
 	correct: number
