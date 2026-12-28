@@ -69,10 +69,11 @@ export enum Difficulty {
 	Hard = 'hard',
 }
 
-/** What a question is for: the film is known and the question is about it, or the film is the answer */
+/** What a question is for: the film is known and the question is about it, the film is the answer, or it is about a person and names them */
 export enum QuestionPurpose {
 	AboutFilm = 'about-film',
 	GuessFilm = 'guess-film',
+	AboutPerson = 'about-person',
 }
 
 /** What kind of thing answers it, so wrong options can later come from real data (nearby years, the rest of the cast) */

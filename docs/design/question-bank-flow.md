@@ -11,6 +11,7 @@ flowchart TD
     G["Game starts<br/>(coming)"] --> Q
     N["Nightly job, 04:00<br/>films that waited for the daily cap"] --> Q
     M["By hand<br/>npm run quiz:enqueue"] --> Q
+    SD["Seed, by the owner<br/>npm run quiz:seed -- --queue"] --> Q
     Q[("Collect queue")] --> C
 
     subgraph C["1–2 · Collect worker (one film per run)"]
@@ -48,7 +49,9 @@ flowchart TD
 
 ### Who starts the work
 
-A film enters the **collect queue** in three ways: when a game starts with films that need questions (coming with the game's route), from the **nightly job** for films that waited because the day's cap was used up, or **by hand** (`npm run quiz:enqueue -- <tmdb ids>`, with `--again` to ignore the exhausted mark). Each film is one message; the worker takes one film at a time, two at most in parallel. A message that fails three times lands in a dead-letter queue, which fires an alarm.
+A film or a person enters the **collect queue** in four ways: from the seed lists, when the owner runs `npm run quiz:seed -- <file> --queue` (without `--queue` it only builds the file), when a game starts with films that need questions (coming with the game's route), from the **nightly job** for films that waited because the day's cap was used up, or **by hand** (`npm run quiz:enqueue -- <tmdb ids>`, with `--again` to ignore the exhausted mark).
+
+**People** go through the same steps, with these differences: TMDB gives the name, birth year and five best known films; the queries are the person templates, without the year; the extract prompt keeps only facts about the person's public life and work (never health, sexuality or family not made public by them); no quote pages are read; and every question is `about-person`, names the person, and is linked to their films (see [People](question-bank.md#people)). The target is 20 questions. Each film is one message; the worker takes one film at a time, two at most in parallel. A message that fails three times lands in a dead-letter queue, which fires an alarm.
 
 ### 1. Collect: should we spend anything on this film?
 
@@ -79,7 +82,7 @@ The write worker takes every fact of the film **not yet written from**, and plan
 | Field | What it is |
 | --- | --- |
 | `worth` | 1 to 5: one short clear answer, checkable, fun at a party, within reach of friends who like films. 1–2 means it isn't written. |
-| `purpose` | `about-film`: the players know the film and the question is about it. `guess-film`: the film is the answer. |
+| `purpose` | `about-film`: the players know the film and the question is about it. `guess-film`: the film is the answer. `about-person`: for a person, always, set in code. |
 | `kinds` | Which kinds of question fit: choice, number (years only: a plan with answer type `number` gets choice instead), true or false, two truths and a lie, open. |
 | `answerType` | Year, number, person, film, place, organisation, character, statement or other; later used to take wrong options from real data. |
 

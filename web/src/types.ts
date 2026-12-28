@@ -145,14 +145,15 @@ export interface Snapshot {
 		total: number
 		/**
 		 * `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed.
-		 * `quote` and `emojis`: what a question whose answer is a film shows instead of naming it.
+		 * `image`: an actor's photo or a frame to answer about, as a TMDB path only (it gives nothing away).
+		 * `quote`: what a quote question shows instead of naming its film.
 		 */
 		question: {
 			kind: string
 			text: string
 			film?: { title: string; poster?: string }
+			image?: { path: string; shape: 'face' | 'frame' }
 			quote?: { line: string; original?: string }
-			emojis?: string
 			options: string[]
 			bank?: string
 		}

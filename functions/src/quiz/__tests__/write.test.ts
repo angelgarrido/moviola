@@ -95,7 +95,7 @@ describe('writing and checking questions for a film', () => {
 				sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }],
 				refersTo: '1975',
 				model: 'claude-opus-5-5',
-				prompt: 'write.v4.md',
+				prompt: 'write.v5.md',
 				facts: ['f1'],
 				purpose: QuestionPurpose.AboutFilm,
 				shown: 0,
@@ -145,7 +145,7 @@ describe('planning each fact before writing', () => {
 			purpose: QuestionPurpose.AboutFilm,
 			kinds: [QuestionKind.Choice, QuestionKind.Number],
 			model: 'claude-haiku-5-5',
-			prompt: 'plan.v1.md',
+			prompt: 'plan.v2.md',
 		})
 		expect(stored.find((f) => f.id === 'f2')?.plan).toMatchObject({ worth: 1 })
 		// The write step only sees the worthwhile one, with its plan
@@ -204,6 +204,45 @@ describe('planning each fact before writing', () => {
 			{ questions: [choice, number, truths] },
 		)
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 2, dropped: 1 })
+	})
+})
+
+describe('writing questions about a person', () => {
+	const about = (text: string) => ({ ...choice, text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] })
+	async function personSetup(questions: unknown[], planned = QuestionPurpose.GuessFilm) {
+		const { store, provider, deps } = await setup(
+			questions.map((_, i) => ({ question: i, ok: true, reason: '' })),
+			{ questions, purpose: planned },
+		)
+		store.data.facts.splice(0)
+		await store.putEntity({ id: 'person:488', kind: EntityKind.Person, name: 'Steven Spielberg', year: 1946, related: ['film:578'] })
+		await store.putFact(fact('p1', 'Spielberg llamaba Bruce al tiburón por su abogado.', { entity: 'person:488', about: 'person:488' }))
+		return { store, provider, deps }
+	}
+
+	it('stores them with the about-person purpose, whatever the plan said, linked to the person and their films', async () => {
+		const { store, provider, deps } = await personSetup([about('¿Cómo llamaba Steven Spielberg al tiburón mecánico?')])
+		expect(await writeEntity({ entity: 'person:488', facts: ['p1'] }, deps)).toMatchObject({ outcome: 'done', passed: 1 })
+		expect(store.data.questions).toEqual([expect.objectContaining({ about: 'person:488', related: ['film:578'], category: 'cinema', type: 'trivia', purpose: QuestionPurpose.AboutPerson })])
+		expect(store.data.facts[0].plan?.purpose).toBe(QuestionPurpose.AboutPerson)
+		// The writer is told the purpose that will be stored
+		expect(requestsFor(provider, 'Entity:')[0].user).toContain('purpose: about-person')
+	})
+
+	it.each([
+		['by the full name', '¿Cómo llamaba Steven Spielberg al tiburón?', 1],
+		['by the surname', '¿Cómo llamaba Spielberg al tiburón?', 1],
+		['not at all', '¿Cómo llamaba el director al tiburón?', 0],
+	])('a question that names the person %s is kept only if it does', async (_, text, kept) => {
+		const { store, deps } = await personSetup([about(text)])
+		await writeEntity({ entity: 'person:488', facts: ['p1'] }, deps)
+		expect(store.data.questions).toHaveLength(kept)
+	})
+
+	it('a film never gets the about-person purpose, even if the plan says so', async () => {
+		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { purpose: QuestionPurpose.AboutPerson, questions: [choice] })
+		await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)
+		expect(store.data.questions[0].purpose).toBe(QuestionPurpose.AboutFilm)
 	})
 })
 

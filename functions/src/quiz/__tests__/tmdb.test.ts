@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EntityKind } from '../model'
-import { filmFromTmdb } from '../tmdb'
+import { filmFromTmdb, personFromTmdb } from '../tmdb'
 
 describe('a film from TMDB, for identity only', () => {
 	const movie = {
@@ -51,5 +51,40 @@ describe('a film from TMDB, for identity only', () => {
 
 	it('is null for something that is not a film', () => {
 		expect(filmFromTmdb({ status_code: 34 })).toBeNull()
+	})
+})
+
+describe('a person from TMDB, for identity only', () => {
+	const person = {
+		id: 488,
+		name: 'Steven Spielberg',
+		known_for_department: 'Directing',
+		birthday: '1946-12-18',
+		biography: 'Nacido en Cincinnati…',
+		movie_credits: {
+			cast: [{ id: 1, title: 'Cameo', release_date: '2001-01-01', vote_count: 50 }],
+			crew: [
+				{ id: 578, title: 'Tiburón', original_title: 'Jaws', release_date: '1975-06-20', vote_count: 9000, job: 'Director' },
+				{ id: 578, title: 'Tiburón', release_date: '1975-06-20', vote_count: 9000, job: 'Producer' },
+				{ id: 329, title: 'Parque Jurásico', release_date: '1993-06-11', vote_count: 15000, job: 'Director' },
+				{ id: 2, title: 'Producida', release_date: '1990-01-01', vote_count: 20000, job: 'Producer' },
+				{ id: 3, title: 'Sin fecha', vote_count: 100, job: 'Director' },
+			],
+		},
+	}
+
+	it('names the person and their birth year, and links their best known films (as actor or director), the most voted first', () => {
+		const { person: entity, related } = personFromTmdb(person)!
+		expect(entity).toEqual({ id: 'person:488', kind: EntityKind.Person, name: 'Steven Spielberg', year: 1946, tmdbId: 488, related: ['film:329', 'film:578', 'film:3', 'film:1'] })
+		expect(related[1]).toEqual({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: [] })
+	})
+
+	it('never carries the biography', () => {
+		expect(JSON.stringify(personFromTmdb(person))).not.toContain('Cincinnati')
+	})
+
+	it('copes with no credits or birthday, and is null for something that is not a person', () => {
+		expect(personFromTmdb({ id: 5, name: 'Nadie' })).toEqual({ person: { id: 'person:5', kind: EntityKind.Person, name: 'Nadie', tmdbId: 5, related: [] }, related: [] })
+		expect(personFromTmdb({ status_code: 34 })).toBeNull()
 	})
 })

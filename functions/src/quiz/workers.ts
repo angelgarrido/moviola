@@ -13,7 +13,7 @@ import { anthropicProvider } from './llm/anthropic.js'
 import { promptLoader } from './prompts.js'
 import type { RouterDeps } from './router.js'
 import { FILM_SITES } from './sites.js'
-import { filmFromTmdb } from './tmdb.js'
+import { filmFromTmdb, personFromTmdb } from './tmdb.js'
 import { writeEntity } from './write.js'
 
 /** Who we are when we read a page; sites can find us and block us in their robots.txt */
@@ -52,6 +52,14 @@ async function resolveFilm(tmdbId: number) {
 	return response.ok ? filmFromTmdb(await response.json()) : null
 }
 
+async function resolvePerson(tmdbId: number) {
+	const response = await fetch(`https://api.themoviedb.org/3/person/${tmdbId}?language=es-ES&append_to_response=movie_credits`, {
+		headers: { authorization: `Bearer ${Resource.SecretTmdbToken.value}`, accept: 'application/json' },
+		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+	})
+	return response.ok ? personFromTmdb(await response.json()) : null
+}
+
 const send = (queueUrl: string, job: object) => sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: JSON.stringify(job) })).then(() => undefined)
 
 /** Runs each record; a failed one comes back alone (partial batch response) and, after its retries, goes to the dead-letter queue */
@@ -76,6 +84,7 @@ export const collect = (event: SQSEvent) =>
 			router: routerDeps(),
 			fetchText,
 			resolveFilm,
+			resolvePerson,
 			queueWrite: (next) => send(Resource.QuizWriteQueue.url, next),
 			now: () => new Date(),
 			newId: randomUUID,

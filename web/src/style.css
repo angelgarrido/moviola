@@ -634,6 +634,10 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 .blitz { display: flex; flex-direction: column; align-items: center; gap: 1.6vh; width: 100%; max-width: 1100px; }
 .blitz-film { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: clamp(18px, 4cqw, 40px); letter-spacing: .04em; }
 .blitz-film img { height: clamp(48px, 14cqh, 120px); border-radius: 6px; box-shadow: 0 0 0 2px #05070c; }
+.blitz-img { display: block; border-radius: 10px; box-shadow: 0 0 0 2px #05070c; object-fit: cover; }
+.blitz-img.frame { width: min(100%, 900px); max-height: 46cqh; aspect-ratio: 16 / 9; }
+.blitz-img.face { height: clamp(120px, 40cqh, 420px); aspect-ratio: 2 / 3; }
+.blitz-pad-img { display: block; max-width: 100%; max-height: 28vh; margin: 0 auto 10px; border-radius: 8px; }
 .blitz-q { font-weight: 700; font-size: clamp(18px, 4.2cqw, 46px); line-height: 1.15; text-wrap: balance; margin: 0; }
 .blitz-quote { margin: 0; font-style: italic; font-size: clamp(18px, 4cqw, 44px); line-height: 1.2; text-align: center; text-wrap: balance; }
 .blitz-quote small { display: block; margin-top: .5em; font-size: .55em; opacity: .7; }

@@ -34,6 +34,10 @@ export const demoTmdb: Tmdb = async (path, params = {}) => {
 		return {
 			belongs_to_collection: inSaga(id) ? SAGA : null,
 			release_date: MOVIES[id - 1]?.release_date,
+			// Distinct per film, for the lightning round's «which made more» and «which is rated higher»
+			revenue: id * 7_000_000,
+			vote_average: 5 + ((id * 37) % 45) / 10,
+			vote_count: 900 + id,
 			// The title appears in the texts on purpose: the game has to hide it
 			overview: `Película ${id} cuenta el viaje de una proyeccionista que encuentra un rollo sin etiqueta. Al proyectarlo descubre que la historia cambia cada noche, y que alguien de la sala la está reescribiendo.`,
 			genres: [...(animated(id) ? [ANIMATION] : []), ...[0, 1].map((k) => ({ id: 100 + k, name: GENRES[(id + k * 2) % GENRES.length] }))],
@@ -45,13 +49,18 @@ export const demoTmdb: Tmdb = async (path, params = {}) => {
 					character: order === 1 ? `El fantasma de Película ${id}` : order === 3 ? `${CHARACTERS[(id + order) % CHARACTERS.length]} (voz)` : CHARACTERS[(id + order) % CHARACTERS.length],
 					profile_path: `demo:${id + order}:actor`,
 				})),
-				crew: [{ name: DIRECTORS[id % DIRECTORS.length], job: 'Director' }],
+				crew: [{ id: 900 + (id % DIRECTORS.length), name: DIRECTORS[id % DIRECTORS.length], job: 'Director' }],
 			},
 			images: {
 				backdrops: [1, 2, 3, 4].map((k) => ({ file_path: `demo:${id}:${k}`, iso_639_1: null })),
 				posters: [{ file_path: `demo:${id}:poster`, iso_639_1: null }],
 			},
 		}
+	}
+	const person = /^\/person\/(\d+)\/movie_credits$/.exec(path)
+	if (person) {
+		const name = DIRECTORS[Number(person[1]) - 900] ?? 'Nadie'
+		return { crew: [1, 2, 3].map((k) => ({ job: 'Director', title: `Otra de ${name} ${k}`, release_date: '2000-01-01', vote_count: k })) }
 	}
 	return { results: [] }
 }

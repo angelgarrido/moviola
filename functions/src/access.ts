@@ -51,6 +51,8 @@ const TMDB_ROUTES: TmdbRoute[] = [
 	{ path: /^movie\/\d+$/, roles: ['host'], params: ['language', 'append_to_response', 'include_image_language'] },
 	// The trailer for the moviola
 	{ path: /^movie\/\d+\/videos$/, roles: ['host'], params: ['language', 'include_video_language'] },
+	// A director's other films, for the lightning round's «¿Cuál NO es de…?»
+	{ path: /^person\/\d+\/movie_credits$/, roles: ['host'], params: ['language'] },
 ]
 
 export type TmdbDecision = { ok: true; query: string } | { ok: false; status: 400 | 403 | 404; error: string }

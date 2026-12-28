@@ -31,7 +31,32 @@ New kinds of rounds that TMDB can't give: **trivia** about films and the people 
 | `person` | TMDB person id | Steven Spielberg |
 | `saga` | TMDB collection id | «Tiburón» saga |
 
-The game already has TMDB ids for every film it plays, so Moviola needs no alias resolution: an entity's id is its TMDB id (`film:578`). A film's `related` entities are its saga, its director and its two or three leads, copied at write time, so a question about the director can come up when any of their films is played.
+The game already has TMDB ids for every film it plays, so Moviola needs no alias resolution: an entity's id is its TMDB id (`film:578`). A film's `related` entities are its saga, its director and its two or three leads, copied at write time, so a question about the director can come up when any of their films is played. A person's `related` entities are their five best known films (acted in or directed, the most voted on TMDB first), and their `year` is the year they were born.
+
+### People
+
+The collect worker takes `person:<id>` as well as `film:<id>` (sagas wait). For a person:
+
+- **Identity** (`personFromTmdb`): `/person/{id}?append_to_response=movie_credits` gives the name, the birth year and the films; the biography is never kept or sent to a model.
+- **Queries**: the person templates in `queries.ts` (anécdotas, curiosidades, entrevista, biography trivia), with the name only: a birth year narrows nothing.
+- **Extract** (`extract.v4.md`): the model sees the person with their birth year and known films («person:488: Steven Spielberg (n. 1946; Tiburón, …)»), and keeps facts about the person, not about those films. The prompt spells out the rules for people: public figures and their public life only; never health, sexuality or family life unless the person made it public themselves; never people around them who aren't public, unproven crimes, or mockery of their body or age. No quote pages are read for a person.
+- **Plan and write** (`plan.v2.md`, `write.v5.md`): every question about a person has the purpose `about-person` (`QuestionPurpose`), decided in code from the entity whatever the plan says, and a film's never does. Code drops a person's question that doesn't name them (full name or surname). Category `cinema`, type `trivia`, `about: person:<id>`, `related` their known films. The target is 20 questions per person.
+- **Not played yet**: the lightning round only takes questions about a film (`forGame.ts`), so a person's questions wait for a round that names the person.
+
+### Seed
+
+`npm run quiz:seed -- <file.jsonl>` (`scripts/quiz-seed.ts`, the pure parts in `seed.ts`) builds the starting lists from TMDB, identity only:
+
+| List | From TMDB | Size |
+| --- | --- | --- |
+| `top-rated` | `/discover/movie`, `vote_average.desc`, at least 5,000 votes | 100 |
+| `year:<year>` | `/discover/movie` per `primary_release_year`, 1900–2025, `vote_count.desc` | up to 5 a year; fewer in early years |
+| `spanish` | `/discover/movie`, `with_origin_country=ES`, `vote_count.desc` | 100 |
+| `actors` | The leads (first three billed) of every film above, ranked by how many of them they lead; half actresses and half actors as far as there are enough of each | 100 |
+
+The people come from the films' leads rather than `/person/popular`: popularity is TMDB's traffic of the week (TV, influencers, whoever is in the news), while leads of the seed films are the people its questions will be about, and the same lists always give the same people. Wikipedia's list of Spanish films isn't read: TMDB's vote count already ranks them, and one more source would need its own check.
+
+The file is La Gira's import format: one line per entity, films then people, `{"v":1,"type":"film","ref":"film:578","tmdbId":578,"name":"Tiburón","originalName":"Jaws","year":1975,"lists":["top-rated","year:1975"]}` and `{"v":1,"type":"person","ref":"person:3037","tmdbId":3037,"name":"Roy Scheider","films":["film:578"],"lists":["actors"]}`; a film on several lists appears once. The script prints how many of each and the days the pipeline needs at the daily cap. **It queues nothing** unless run with `--queue`; then each entity goes to the collect queue with the `seed` trigger, films first. Entities past the day's cap wait and the nightly job takes them a cap at a time, so a seed never spends more than the cap a day.
 
 ## Kinds of question
 
@@ -138,6 +163,11 @@ Opus, not Haiku: telling a plot in pictures that are guessable but not obvious i
 
 ### Built: the lightning round
 
+**Generated kinds** (`buildLightning` in `web/src/lightning.ts`, no bank and no model). From what the turn's details call (`append_to_response=images,credits`) already returns for each film seen in the game (`filmFor` in `game.ts`, never a film still in the deck): year, «¿Cuál se estrenó antes?», original title and its reverse «¿Cómo se tituló en España «X»?» (only films whose original differs; no header, the film is the answer), «¿A quién da vida X en «F»?» and its reverse «¿Quién da vida a P en «F»?» (actors of that film; voices and characters carrying the title are left out), «¿Quién sale en esta foto?» (a lead's `profile_path`, four names from the same film's cast), «¿De qué película es este fotograma?» (one of up to 3 backdrops its turn did not show; no header), «¿Cuál recaudó más?» (`revenue`, skipping 0) and «¿Cuál tiene mejor nota en TMDB?» (`vote_average` rounded to one decimal, at least 500 votes, distinct values). All are A–D. Pictures go into the snapshot as a TMDB path only (`question.image`), shown big on the TV and small on the phones.
+
+«¿Cuál NO es de <director>?» needs three films by one director, which a game rarely has, so during the turn before each round the screen asks `/person/{id}/movie_credits` (host only, `language` only, in `TMDB_ROUTES`) once per director seen and keeps the 8 directed films with the most votes (`fetchDirectors`). The odd one is always a film seen in the game by another director and not in that director's list. A failed call only leaves this kind out.
+
+
 The first place bank questions play is the lightning round («ronda relámpago», `web/src/lightning.ts`):
 
 - **Fetch.** During the turn before each round, the screen sends `POST /quiz/questions` with the TMDB ids of the films seen in the game and not asked about yet (`fetchBank` in `game.ts`, through the `bank` dependency). It never waits: a slow or failed answer means a round of generated questions.
@@ -163,9 +193,10 @@ In `functions/src/quiz/`. The steps are pure and tested with in-memory fakes; th
 | `prompts.ts`, `outputs.ts`, `tasks.ts`, `router.ts` | Prompt files; each task's schema and checks; the task registry; the router |
 | `llm/provider.ts`, `llm/anthropic.ts` | The provider port and Claude through Anthropic's API |
 | `ranking.ts` | Score, corroboration, freshness, votes, retiring, measured difficulty, weighted draw |
-| `tmdb.ts` | A film from TMDB for identity only: title, original title, year, saga, director, three leads |
+| `tmdb.ts` | A film from TMDB for identity only: title, original title, year, saga, director, three leads; a person: name, birth year, five best known films |
+| `seed.ts` | The seed's pure parts: films from a TMDB list, each year's most voted, merging the lists, choosing the actors and actresses, the JSON Lines and the jobs |
 | `store.ts`, `dynamoStore.ts` | What is kept, the storage port, and the `Data` table behind it |
-| `collect.ts` | Collect one film: the kill switch, the exhausted mark, the target, the daily cap, then search, filter, `robots.txt`, read, extract facts and quotes, record every page, queue the write step |
+| `collect.ts` | Collect one film or person: the kill switch, the exhausted mark, the target, the daily cap, then search, filter, `robots.txt`, read, extract facts and quotes, record every page, queue the write step |
 | `select.ts` | Which facts to plan and write: by score, spread across topics |
 | `usage.ts` | Tokens, searches and estimated cost per run |
 | `write.ts` | Plan unused facts (Haiku), write the worthwhile ones following their plans, enforce the plan in code, check, store; mark facts used |

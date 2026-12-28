@@ -13,7 +13,7 @@ There are no accounts and no database. Two things keep the backend from being an
 
 | Role | TMDB calls |
 | --- | --- |
-| Screen (`host`) | Movie lists for the categories, a film's details and images, trailers, title search |
+| Screen (`host`) | Movie lists for the categories, a film's details and images, trailers, a director's films (for the lightning round), title search |
 | Controller (`pad`) | Title search only, for typing the answer |
 | Viewer | Nothing |
 

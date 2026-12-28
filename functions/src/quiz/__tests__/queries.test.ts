@@ -16,6 +16,12 @@ describe('search queries, built in code and never by the LLM', () => {
 		expect(queries.some((q) => q.includes('entrevista'))).toBe(true)
 	})
 
+	it("a person's queries never carry their birth year", () => {
+		const queries = queriesFor({ kind: EntityKind.Person, name: 'Penélope Cruz', year: 1974 })
+		expect(queries).toContain('"Penélope Cruz" curiosidades')
+		expect(queries.some((q) => q.includes('1974'))).toBe(false)
+	})
+
 	it('quotes are looked for on their own', () => {
 		expect(queriesFor({ kind: EntityKind.Film, name: 'Casablanca', year: 1942 }, 'quotes')).toEqual(['"Casablanca" 1942 frases célebres', '"Casablanca" 1942 quotes'])
 	})

@@ -15,7 +15,7 @@ import {
 	POSTER_LEAD_MS,
 	REBOUND_OFFER_MS,
 } from '../game'
-import type { BankQuestion } from '../lightning'
+import type { BankQuestion, LightningFilm } from '../lightning'
 import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -1945,9 +1945,9 @@ describe('«¡Acción!» and «Siguiente turno» press themselves unless a team 
 
 describe('the lightning round («ronda relámpago»)', () => {
 	/** Two teams, no answer clock, time that only moves when the test says so */
-	async function lightningGame(options: Partial<Options> = {}) {
+	async function lightningGame(options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
 		const time = steppedTime()
-		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3, ...options }, 2, time)
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3, ...options }, 2, { ...time, ...deps })
 		/** Plays the turn in course to its end: «No lo sé», no placing, then «Siguiente turno» */
 		const finishTurn = async () => {
 			await game.command(s.actor, { a: 'giveup' })
@@ -1982,6 +1982,48 @@ describe('the lightning round («ronda relámpago»)', () => {
 		await time.advance(LIGHTNING_END_MS)
 		expect([s.phase, s.turn, s.owner]).toEqual(['pass', 2, 0])
 		expect(s.lightning).toBeUndefined()
+	})
+
+	it('keeps from each film seen its other frames, cast photos, box office, rating and director', async () => {
+		const { game, s, finishTurn } = await lightningGame({ lightning: 0 })
+		const main = s.frame!
+		const seen = secret(game)
+		await finishTurn()
+		const film = ((game as any).films as LightningFilm[]).at(-1)! // the first is the card the timelines start with
+		expect(film.id).toBe(seen.id)
+		expect(film.frames!.length).toBeGreaterThan(0)
+		expect(film.frames).not.toContain(main)
+		expect(film.cast[0].profile).toBe(`demo:${seen.id}:actor`)
+		expect(film.revenue).toBeGreaterThan(0)
+		expect(film.rating).toBeGreaterThan(0)
+		expect(film.votes).toBeGreaterThan(0)
+		expect(film.director).toEqual({ id: expect.any(Number), name: expect.any(String) })
+	})
+
+	it('asks TMDB for the directors’ other films during the turn before the round, once per director', async () => {
+		const calls: string[] = []
+		const tmdb: Deps['tmdb'] = async (path, params) => {
+			calls.push(`${path} ${JSON.stringify(params)}`)
+			if (/^\/person\/\d+\/movie_credits$/.test(path))
+				return {
+					crew: [
+						{ job: 'Director', title: 'Otra', release_date: '2001-01-01', vote_count: 9 },
+						{ job: 'Writer', title: 'Guion' },
+					],
+				}
+			return demoTmdb(path, params)
+		}
+		const { game, s, finishTurn } = await lightningGame({}, { tmdb })
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		expect(s.phase).toBe('lightning')
+		const person = calls.filter((call) => call.startsWith('/person/'))
+		expect(person.length).toBeGreaterThan(0)
+		expect(new Set(person).size).toBe(person.length)
+		expect(person[0]).toMatch(/^\/person\/\d+\/movie_credits \{"language":"es-ES"\}$/)
+		const fetched = [...((game as any).directorFilms as Map<number, string[]>).values()]
+		expect(fetched.every((titles) => titles.join() === 'Otra')).toBe(true)
 	})
 
 	it('never shows the answer before the reveal', async () => {
