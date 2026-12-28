@@ -684,3 +684,9 @@ button.blitz-pick b { font-family: var(--display); color: var(--amber); font-siz
 @keyframes blitz-chip-pulse { 50% { transform: scale(1.25); } }
 @keyframes blitz-right { from { transform: none; border-color: var(--line); background: rgba(13, 21, 36, .85); } }
 @keyframes blitz-dim { from { opacity: 1; filter: none; } }
+
+/* Host code on the home screen: a BETA tag and an eye to check what was typed */
+.beta { display: inline-block; padding: 1px 6px; margin-right: 6px; border-radius: 4px; background: var(--amber); color: #111; font-size: .75em; font-weight: 700; letter-spacing: .05em; vertical-align: middle; }
+.code-row { display: flex; gap: 8px; align-items: center; }
+.code-row input { flex: 1; min-width: 0; }
+#showCode[aria-pressed='true'] { opacity: .6; }
