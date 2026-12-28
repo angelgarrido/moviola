@@ -656,6 +656,10 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 .blitz-vote p { margin: 0; }
 .blitz-vote button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 .blitz-vote-q { margin: 12px 0 0; font-size: 14px; }
+/* The results screen's bank questions: compact, so a phone only scrolls with many of them */
+.bank-review { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.bank-review li p { margin: 0 0 4px; font-size: 14px; }
+.bank-review button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 .blitz-picks { display: grid; grid-template-columns: 1fr; gap: 10px; }
 button.blitz-pick { text-align: left; padding: 16px; font-size: 18px; border-radius: 14px; background: var(--solid); border: 1px solid var(--line); color: var(--text); }
 button.blitz-pick b { font-family: var(--display); color: var(--amber); font-size: 24px; margin-right: 10px; }

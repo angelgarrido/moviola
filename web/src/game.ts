@@ -4,7 +4,7 @@
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, pickWeighted, soundtrackClue } from './clues'
-import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, type LightningQuestion, pickBank } from './lightning'
+import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, pickBank } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
@@ -274,9 +274,15 @@ export class Game {
 		picks: Map<number, { i: number; ms: number }>
 		right: number[]
 		ms: number[]
-		/** The round's bank questions shown so far, and each phone's vote on them */
-		bank: Map<string, { film: number; votes: Map<string, BankVote> }>
+		/** The round's bank questions shown so far */
+		bank: Set<string>
 	} | null = null
+	/**
+	 * Every bank question shown in this game, and each phone's vote on it. A phone's vote in the round and
+	 * its vote on the results screen are the same entry, so the later one replaces the earlier and nothing
+	 * is counted twice. The counts leave once, when the results screen closes (`flushVotes`).
+	 */
+	private bankShown = new Map<string, { film: number; text: string; answer: string; votes: Map<string, BankVote> }>()
 	private blitzId = 0
 	/** Bank questions fetched for this game's films, the films already asked about, and the questions already played */
 	private bankPool: BankQuestion[] = []
@@ -467,6 +473,7 @@ export class Game {
 		const s = this.snap
 		if (s.phase !== 'lobby' && s.phase !== 'end') return
 		if (!s.opts.cats.length) return this.fail('Elige al menos una categoría.')
+		this.flushVotes()
 		this.pool = []
 		this.replays = []
 		this.seen.clear()
@@ -500,6 +507,7 @@ export class Game {
 
 	/** From the end of a game, or from the middle of one when the screen ends it */
 	backToLobby() {
+		this.flushVotes()
 		this.current = null
 		this.blitz = null
 		this.gameId++
@@ -517,6 +525,7 @@ export class Game {
 			error: undefined,
 			autoPress: undefined,
 			lightning: undefined,
+			bankReview: undefined,
 		})
 		this.emit()
 	}
@@ -1198,6 +1207,7 @@ export class Game {
 		s.turn++
 		if (s.turn >= s.opts.rounds * s.teams.length) {
 			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
+			this.reviewBank()
 			this.current = null
 			this.fx('end')
 			return this.emit()
@@ -1295,7 +1305,7 @@ export class Game {
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length
 		this.current = null
-		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0), bank: new Map() }
+		this.blitz = { id: ++this.blitzId, questions, index: 0, askedAt: 0, picks: new Map(), right: Array(teams).fill(0), ms: Array(teams).fill(0), bank: new Set() }
 		Object.assign(this.snap, { frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 		this.askLightning()
 	}
@@ -1305,10 +1315,12 @@ export class Game {
 		const { id, index } = blitz
 		blitz.picks = new Map()
 		blitz.askedAt = this.deps.now()
-		const banked = blitz.questions[index].question.bank
+		const { question, answer } = blitz.questions[index]
+		const banked = question.bank
 		if (banked) {
 			const film = this.bankPool.find((q) => q.id === banked)!.film
-			blitz.bank.set(banked, { film, votes: new Map() })
+			blitz.bank.add(banked)
+			this.bankShown.set(banked, { film, text: question.text, answer: question.options[answer], votes: new Map() })
 			this.bankUsed.add(banked)
 			this.deps.bank?.recent.add(banked)
 		}
@@ -1376,22 +1388,14 @@ export class Game {
 		const fastest = Number.isFinite(quickest) ? only(scorers, quickest) : null
 		if (bonus !== null) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
 		if (fastest !== null) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
-		// A question whose answer was the film didn't name it while asked; the summary does, now that it's over
-		const filmOf = (question: LightningQuestion) => {
-			if (question.film) return question.film
-			const id = this.bankPool.find((q) => q.id === question.bank)?.film
-			const film = this.films.find((f) => f.id === id)
-			return film && { title: film.title, ...(film.poster ? { poster: film.poster } : {}) }
-		}
 		const bank = blitz.questions.flatMap(({ question }) => {
-			const film = question.bank ? filmOf(question) : undefined
+			const film = question.bank ? this.bankFilm(question.bank) : undefined
 			return question.bank ? [{ id: question.bank, text: question.text, ...(film ? { film } : {}) }] : []
 		})
 		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
 		this.emit()
 		void this.deps.sleep(bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS).then(() => {
 			if (this.blitz?.id !== id) return
-			this.sendVotes(this.blitz)
 			this.blitz = null
 			this.snap.lightning = undefined
 			this.toNextTurn()
@@ -1399,24 +1403,57 @@ export class Game {
 	}
 
 	/**
-	 * A phone's vote on a bank question: on the question in course once it is revealed, or on any of the
-	 * round's in the summary. One per phone and question; a later one replaces it.
+	 * A bank question's film, for the summary and the results. A question whose answer was the film
+	 * didn't name it while asked; these do, now that it's over.
 	 */
-	vote(pad: string, questionId: string, vote: BankVote) {
-		const l = this.snap.lightning
-		const entry = this.blitz?.bank.get(questionId)
-		if (!l || !entry || typeof pad !== 'string' || !BANK_VOTES.includes(vote)) return
-		if (!l.done && !(l.question.bank === questionId && l.reveal)) return
-		if (!entry.votes.has(pad) && entry.votes.size >= MAX_VOTERS) return
-		entry.votes.set(pad, vote)
+	private bankFilm(questionId: string) {
+		const id = this.bankPool.find((q) => q.id === questionId)?.film
+		const film = this.films.find((f) => f.id === id)
+		return film && { title: film.title, ...(film.poster ? { poster: film.poster } : {}) }
 	}
 
-	/** Only counts leave the screen: which phone voted what stays here */
-	private sendVotes(blitz: NonNullable<Game['blitz']>) {
-		const counts = [...blitz.bank].map(([id, { film, votes }]) => {
-			const count = (vote: BankVote) => [...votes.values()].filter((v) => v === vote).length
-			return { id, film, shown: 1, likes: count('like'), dislikes: count('dislike'), wrong: count('wrong') }
+	/**
+	 * A phone's vote on a bank question: in the round, on the question in course once it is revealed or
+	 * on any of the round's in the summary; on the results screen, on any played in the game. One per
+	 * phone and question; a later one replaces it.
+	 */
+	vote(pad: string, questionId: string, vote: BankVote) {
+		const s = this.snap
+		const entry = this.bankShown.get(questionId)
+		if (!entry || typeof pad !== 'string' || !BANK_VOTES.includes(vote)) return
+		const l = s.lightning
+		const inRound = s.phase === 'lightning' && l && this.blitz?.bank.has(questionId) && (l.done || (l.question.bank === questionId && l.reveal))
+		if (!inRound && s.phase !== 'end') return
+		if (!entry.votes.has(pad) && entry.votes.size >= MAX_VOTERS) return
+		entry.votes.set(pad, vote)
+		if (s.phase === 'end') {
+			this.reviewBank()
+			this.emit()
+		}
+	}
+
+	private countVotes(votes: Map<string, BankVote>) {
+		const count = (vote: BankVote) => [...votes.values()].filter((v) => v === vote).length
+		return { like: count('like'), wrong: count('wrong'), dislike: count('dislike') }
+	}
+
+	/** The results screen's list: only totals, never which phone voted what */
+	private reviewBank() {
+		const review = [...this.bankShown].map(([id, { text, answer, votes }]) => {
+			const film = this.bankFilm(id)
+			return { id, text, answer, ...(film ? { film } : {}), votes: this.countVotes(votes) }
 		})
+		this.snap.bankReview = review.length ? review : undefined
+	}
+
+	/** Once per game, when the results close (or the game is ended early): only counts leave the screen */
+	private flushVotes() {
+		const counts = [...this.bankShown].map(([id, { film, votes }]) => {
+			const { like, wrong, dislike } = this.countVotes(votes)
+			return { id, film, shown: 1, likes: like, dislikes: dislike, wrong }
+		})
+		this.bankShown.clear()
+		this.snap.bankReview = undefined
 		if (counts.length) this.deps.bank?.votes(counts)
 	}
 

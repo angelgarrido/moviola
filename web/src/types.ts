@@ -165,6 +165,11 @@ export interface Snapshot {
 		/** `bank`: the round's bank questions again, to vote on while the summary is up */
 		done?: { right: number[]; bonus: number | null; fastest: number | null; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
 	}
+	/**
+	 * The results screen's list of the bank questions played in this game, with their right answer and
+	 * the anonymous totals of the phones' votes, to vote on them at leisure. Only in the `end` phase.
+	 */
+	bankReview?: { id: string; text: string; answer: string; film?: { title: string; poster?: string }; votes: Record<BankVote, number> }[]
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
 }

@@ -932,6 +932,23 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<button class="ghost small" data-ui="forget">Olvidar películas jugadas</button></p>`
 	}
 
+	/**
+	 * The bank questions played, with their right answer: a phone votes on each (its own vote stays
+	 * pressed), the TV shows the anonymous totals. Generated questions never get here.
+	 */
+	function bankReviewHtml(s: Snapshot) {
+		if (!s.bankReview) return ''
+		const items = s.bankReview.map((q) => {
+			const film = q.film ? `<b>${esc(q.film.title)}</b> · ` : ''
+			const tally = ctx.vote
+				? `<div class="row">${VOTE_BUTTONS.map(([vote, label]) => `<button class="ghost small" data-ui="vote" data-q="${esc(q.id)}" data-v="${vote}" aria-pressed="${myVotes.get(q.id) === vote}">${label}</button>`).join('')}</div>`
+				: `<p class="muted">${VOTE_BUTTONS.map(([vote, label]) => `${label} ${q.votes[vote]}`).join(' · ')}</p>`
+			return `<li><p>${film}${esc(q.text)}</p><p class="muted">Respuesta: <b>${esc(q.answer)}</b></p>${tally}</li>`
+		})
+		const hint = ctx.vote ? 'Votad desde el móvil: el voto es anónimo y podéis cambiarlo hasta empezar otra partida.' : 'Se vota desde los móviles; el voto es anónimo.'
+		return `<h2>¿Qué tal las preguntas?</h2><p class="muted">${hint}</p><ol class="bank-review">${items.join('')}</ol>`
+	}
+
 	function endHtml(s: Snapshot) {
 		const sorted = [...s.teams].sort((a, b) => b.score - a.score || b.timeline.length - a.timeline.length)
 		const top = Math.max(1, ...sorted.map((t) => t.score))
@@ -943,6 +960,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
 			<h2>Líneas de tiempo</h2>
 			${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
+			${bankReviewHtml(s)}
 			${ctx.host ? '<div class="row"><button class="primary" data-ui="start">Jugar otra</button><button class="ghost" data-ui="lobby">Cambiar equipos o ajustes</button></div>' : ''}
 			${creditsHtml()}
 		</div>`
@@ -1108,7 +1126,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'vote' && data.q && data.v) {
 			myVotes.set(data.q, data.v as BankVote)
 			ctx.vote?.(data.q, data.v as BankVote)
-			return renderControls(snap)
+			return snap.phase === 'end' ? setHtml('full', endHtml(snap)) : renderControls(snap)
 		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
