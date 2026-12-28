@@ -4,6 +4,7 @@
 // `createdAt`. Pure: the script asks iTunes and writes what this returns.
 import type { Question } from '../quiz/model.js'
 import { type BankFilm, pickStoredTrack, soundtrackQuestion, storedTracks } from './bank.js'
+import { givesTitleAway } from './itunesSelect.js'
 import type { SoundtrackTrack } from './port.js'
 
 /**
@@ -16,8 +17,9 @@ export const RERANK_MARGIN = 2
 /**
  * The question to write so the film plays `fresh[0]` (the provider's best under today's rules, with
  * its score), or null when it already does, when it does not beat the track played now by `margin`, or
- * when the track played now is the model's pick, or when there is nothing to fix. `fresh` should hold every candidate, so the track played now is scored
- * too; one it no longer holds (it gives the title away now, or its album isn't the film's) is replaced.
+ * when the track played now is the model's pick, or when there is nothing to fix. `fresh` should hold
+ * every candidate, so the track played now is scored too; one it does not hold is replaced only when
+ * its name gives the title away under today's rules.
  * A kept track is moved ahead by giving it a time just before the earliest kept one; one never kept is
  * added with that time.
  */
@@ -35,6 +37,8 @@ export function rerankStored(
 	if (!best || !playing || playing.picked || playing.track.id === best.id) return null
 	const current = fresh.find((track) => track.id === playing.track.id)
 	if (current && (best.score ?? 0) - (current.score ?? 0) < margin) return null
+	// Missing from today's 25 results is no reason by itself: only a name that gives the title away is
+	if (!current && !givesTitleAway(playing.track.title, playing.track.album, film)) return null
 	const earliest = Math.min(...tracks.map((track) => Date.parse(track.createdAt)))
 	const createdAt = new Date(earliest - 1).toISOString()
 	const kept = questions.find((question) => tracks.some((track) => track.id === question.id && track.track.id === best.id))
