@@ -1,0 +1,180 @@
+{
+	"results": [
+		{
+			"wrapperType": "collection",
+			"collectionType": "Album",
+			"collectionId": 1443090749,
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Varios Artistas",
+			"releaseDate": "1974-01-01T08:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090759,
+			"collectionId": 1443090749,
+			"trackName": "Main Title / The Immigrant",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/86/2f/77/862f771f-e39f-2618-5687-4bbe8a069063/mzaf_483472218726292731.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/main-title-the-immigrant/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090886,
+			"collectionId": 1443090749,
+			"trackName": "A New Carpet",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/11/e6/fd/11e6fdc4-5ab0-7632-bcd5-f6f74dd13884/mzaf_12601497540301286841.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/a-new-carpet/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090890,
+			"collectionId": 1443090749,
+			"trackName": "Kay",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/1a/ce/f0/1acef0bb-f508-7396-ee2f-8409ece666b2/mzaf_16726634251869235134.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/kay/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090893,
+			"collectionId": 1443090749,
+			"trackName": "Ev'ry Time I Look In Your Eyes / After the Party",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/03/1c/f6/031cf6d9-91fd-6386-e7d7-c39bd0f4c0e9/mzaf_12371834468586204345.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/evry-time-i-look-in-your-eyes-after-the-party/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090897,
+			"collectionId": 1443090749,
+			"trackName": "Vito and Abbandando",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/85/c2/a1/85c2a119-dd93-bce9-afc9-d12ebe027a57/mzaf_15340598623545628223.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/vito-and-abbandando/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090901,
+			"collectionId": 1443090749,
+			"trackName": "Senza Mama / Ciuri-ciuri / Napule ve salute",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Livio Giorgi & Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/09/07/24/090724bd-a857-584e-e6d9-0bc022f6c14a/mzaf_14743242361732043921.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/senza-mama-ciuri-ciuri-napule-ve-salute/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090905,
+			"collectionId": 1443090749,
+			"trackName": "The Godfathers At Home",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/e8/c3/76/e8c37682-c9eb-ba4f-f52c-9cf706192f7d/mzaf_8520773131482465281.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/the-godfathers-at-home/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443090910,
+			"collectionId": 1443090749,
+			"trackName": "Remember Vito Andolini",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/7b/c1/7b/7bc17b0d-946a-9134-4831-aca9d6c6b8dd/mzaf_14240880516941260918.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/remember-vito-andolini/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443091064,
+			"collectionId": 1443090749,
+			"trackName": "Michael Comes Home",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/ac/19/1c/ac191c12-be45-6606-2651-c0bfe42190bd/mzaf_11286399889760778682.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/michael-comes-home/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443091066,
+			"collectionId": 1443090749,
+			"trackName": "Marcia Stilo Italiano",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/d6/50/6d/d6506df6-47d1-c107-49ee-937f39c9b0a6/mzaf_17884298626856762547.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/marcia-stilo-italiano/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443091070,
+			"collectionId": 1443090749,
+			"trackName": "Ninna Nanna a Michele",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Nino Palermo",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/c0/2c/d0/c02cd07b-2cf0-24e2-be40-c0d400e93463/mzaf_4220968779434164871.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/ninna-nanna-a-michele/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443091075,
+			"collectionId": 1443090749,
+			"trackName": "The Brothers Mourn",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/e9/5d/f2/e95df28d-e40e-ce2d-a45a-7e9d55042097/mzaf_17511729226716452191.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/the-brothers-mourn/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443091078,
+			"collectionId": 1443090749,
+			"trackName": "Murder of Don Fanucci",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Marcia Religioso & Festa March",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/9c/20/e7/9c20e72f-4c00-1960-24f8-f30995fab863/mzaf_18422922017545346372.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/murder-of-don-fanucci/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1443091085,
+			"collectionId": 1443090749,
+			"trackName": "End Title",
+			"collectionName": "The Godfather, Part II (Motion Picture Soundtrack)",
+			"artistName": "Carmine Coppola",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/ab/04/95/ab0495ee-6b87-6647-098c-857f8745b0c9/mzaf_10949482118940682908.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/end-title/1443090749",
+			"releaseDate": "1974-01-01T12:00:00Z"
+		}
+	]
+}
