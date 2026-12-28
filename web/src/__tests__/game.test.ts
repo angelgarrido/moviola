@@ -1445,7 +1445,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 	}
 
 	async function listedGame(listed: number[], options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
-		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? PLOT : null)
+		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? { id: `e${film.id}`, emojis: PLOT } : null)
 		const contentFilms: Deps['contentFilms'] = async () => ({ emoji: listed, quiz: [], curiosities: [] })
 		return newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false, clues: ['emoji'], ...options }, 2, { tmdb: catalog(10), emojis, contentFilms, ...deps })
 	}
@@ -1499,7 +1499,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 			asked.push(cats)
 			return { emoji: [305, 410, 515, 601], quiz: [], curiosities: [] }
 		}
-		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => PLOT })
+		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => ({ id: 'e1', emojis: PLOT }) })
 		await playTurns(game, 8)
 		expect(s.phase).toBe('end')
 		await game.start()
