@@ -75,29 +75,62 @@ describe('the write step: questions from facts', () => {
 })
 
 describe('the check step: a second opinion on each question', () => {
-	it('returns the verdict for each question it was given, and treats a missing verdict as a failure', () => {
+	const fixed = {
+		kind: 'choice',
+		text: '¿Cómo se llamaba el tiburón mecánico?',
+		answer: 'Bruce',
+		options: ['Moby', 'Steve', 'Frank'],
+		number: 0,
+		truth: false,
+		truths: [],
+		lie: '',
+		emojis: '',
+		difficulty: 'medium',
+	}
+
+	it('returns the verdict for each question it was given, and treats a missing verdict as a rejection', () => {
 		expect(
 			parseCheck(
 				{
 					verdicts: [
-						{ question: 0, ok: true, reason: '' },
-						{ question: 1, ok: false, reason: 'da la respuesta' },
+						{ question: 0, verdict: 'pass', reason: '', fixed: null },
+						{ question: 1, verdict: 'reject', reason: '7: da la respuesta', fixed: null },
+						{ question: 2, verdict: 'fix', reason: '5: suena raro', fixed },
 					],
 				},
-				3,
+				4,
 			),
 		).toEqual([
-			{ ok: true, reason: '' },
-			{ ok: false, reason: 'da la respuesta' },
-			{ ok: false, reason: 'no verdict' },
+			{ verdict: 'pass', reason: '' },
+			{ verdict: 'reject', reason: '7: da la respuesta' },
+			{ verdict: 'fix', reason: '5: suena raro', fixed: { body: { kind: QuestionKind.Choice, text: fixed.text, answer: 'Bruce', options: ['Moby', 'Steve', 'Frank'] }, difficulty: 'medium' } },
+			{ verdict: 'reject', reason: 'no verdict' },
 		])
 	})
 
-	it('a malformed output fails every question', () => {
-		expect(parseCheck({ verdicts: 'sí' }, 2)).toEqual([
-			{ ok: false, reason: 'no verdict' },
-			{ ok: false, reason: 'no verdict' },
-		])
+	it('reads a fixed emoji plot, which the write step never writes', () => {
+		expect(parseCheck({ verdicts: [{ question: 0, verdict: 'fix', reason: '2', fixed: { ...fixed, kind: 'emoji', emojis: '🦈 🩸 🏖️' } }] }, 1)[0]).toEqual({
+			verdict: 'fix',
+			reason: '2',
+			fixed: { body: { kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️', answer: 'Bruce', options: [] }, difficulty: 'medium' },
+		})
+	})
+
+	it.each([
+		['missing', null],
+		['of an unknown kind', { ...fixed, kind: 'audio' }],
+		['breaking a body rule', { ...fixed, options: ['Bruce', 'Moby', 'Steve'] }],
+		['with an unknown difficulty', { ...fixed, difficulty: 'imposible' }],
+	])('a fix whose question is %s keeps the verdict, with no question to keep', (_, bad) => {
+		expect(parseCheck({ verdicts: [{ question: 0, verdict: 'fix', reason: '5', fixed: bad }] }, 1)).toEqual([{ verdict: 'fix', reason: '5', fixed: null }])
+	})
+
+	it.each([
+		['a malformed output', { verdicts: 'sí' }],
+		['an unknown verdict', { verdicts: [{ question: 0, verdict: 'ok', reason: '' }] }],
+		['the old ok/reason form', { verdicts: [{ question: 0, ok: true, reason: '' }] }],
+	])('%s rejects the question', (_, output) => {
+		expect(parseCheck(output, 1)).toEqual([{ verdict: 'reject', reason: 'no verdict' }])
 	})
 })
 

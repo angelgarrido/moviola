@@ -198,14 +198,50 @@ export function parseWrite(output: unknown, factCount: number): { questions: Wri
 
 // ── Check: a second opinion on each question ────────────────────────────────
 
-export const CHECK_SCHEMA = obj({ verdicts: list(obj({ question: { type: 'integer' }, ok: { type: 'boolean' }, reason: str })) })
+/**
+ * The corrected question of a `fix`: the write step's flat shape without `fact` (a fix keeps the
+ * question's fact, so the model can't move it to another), plus `emojis` for a fixed emoji plot.
+ */
+const FIXED_SCHEMA = obj({
+	kind: { type: 'string', enum: [...WRITTEN_KINDS, QuestionKind.Emoji] },
+	text: str,
+	answer: str,
+	options: list(str),
+	number: { type: 'number' },
+	truth: { type: 'boolean' },
+	truths: list(str),
+	lie: str,
+	emojis: str,
+	difficulty: { type: 'string', enum: Object.values(Difficulty) },
+})
 
-/** One verdict per question asked; a question without a verdict fails, so silence never passes one */
-export function parseCheck(output: unknown, questionCount: number): { ok: boolean; reason: string }[] {
+/** `fixed` is null unless the verdict is `fix` */
+export const CHECK_SCHEMA = obj({
+	verdicts: list(obj({ question: { type: 'integer' }, verdict: { type: 'string', enum: ['pass', 'fix', 'reject'] }, reason: str, fixed: { anyOf: [FIXED_SCHEMA, { type: 'null' }] } })),
+})
+
+/**
+ * A check's verdict on one question. A `fix` carries the corrected question, or null when the model's
+ * correction is malformed or breaks a body rule; the caller still has to hold it to the content rules.
+ */
+export type CheckVerdict = { verdict: 'pass' | 'reject'; reason: string } | { verdict: 'fix'; reason: string; fixed: { body: QuestionBody; difficulty: Difficulty } | null }
+
+function fixedOf(q: unknown): { body: QuestionBody; difficulty: Difficulty } | null {
+	if (!isRecord(q) || !(Object.values(Difficulty) as unknown[]).includes(q.difficulty)) return null
+	const body: QuestionBody | null =
+		q.kind === QuestionKind.Emoji && typeof q.emojis === 'string' ? { kind: QuestionKind.Emoji, emojis: q.emojis.replace(/\s+/g, ''), answer: q.answer as string, options: [] } : bodyOf(q)
+	return body && validateBody(body).length === 0 ? { body, difficulty: q.difficulty as Difficulty } : null
+}
+
+/** One verdict per question asked; a question without a valid verdict is rejected, so silence never passes one */
+export function parseCheck(output: unknown, questionCount: number): CheckVerdict[] {
 	const verdicts = isRecord(output) && Array.isArray(output.verdicts) ? output.verdicts.filter(isRecord) : []
-	return Array.from({ length: questionCount }, (_, i) => {
-		const verdict = verdicts.find((v) => v.question === i)
-		return verdict && typeof verdict.ok === 'boolean' ? { ok: verdict.ok, reason: typeof verdict.reason === 'string' ? verdict.reason : '' } : { ok: false, reason: 'no verdict' }
+	return Array.from({ length: questionCount }, (_, i): CheckVerdict => {
+		const v = verdicts.find((v) => v.question === i)
+		const reason = typeof v?.reason === 'string' ? v.reason : ''
+		if (v?.verdict === 'pass' || v?.verdict === 'reject') return { verdict: v.verdict, reason }
+		if (v?.verdict === 'fix') return { verdict: 'fix', reason, fixed: fixedOf(v.fixed) }
+		return { verdict: 'reject', reason: 'no verdict' }
 	})
 }
 

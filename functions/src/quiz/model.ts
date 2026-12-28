@@ -166,6 +166,8 @@ export interface Question {
 	facts?: string[]
 	/** Whether the film is known when it is asked, or is the answer (then the text never names it) */
 	purpose?: QuestionPurpose
+	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
+	fixedByCheck?: { reason: string; prompt: string }
 	createdAt: string
 	/** When its status last changed (hidden on the admin page or by votes), so a newer copy wins an import */
 	updatedAt?: string

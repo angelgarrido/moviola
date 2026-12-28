@@ -56,7 +56,7 @@ describe('the emoji task output', () => {
 	})
 })
 
-const PASS = { verdicts: [{ question: 0, ok: true, reason: '' }] }
+const PASS = { verdicts: [{ question: 0, verdict: 'pass', reason: '' }] }
 
 async function setup(answer: unknown, verdict: unknown = PASS) {
 	const store = memoryStore()
@@ -74,8 +74,8 @@ async function setup(answer: unknown, verdict: unknown = PASS) {
 
 describe('the check prompt judges emoji plots', () => {
 	it('is a new version that rejects literal pictures of the title and asks for the plot', () => {
-		expect(TASKS[QuizTask.Check].prompt).toBe('check.v3.md')
-		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v3.md'), 'utf8')
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v4.md')
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v4.md'), 'utf8')
 		expect(prompt).toMatch(/emoji/i)
 		expect(prompt).toContain('🦈')
 		expect(prompt).toMatch(/literal/i)
@@ -129,11 +129,33 @@ describe('the emoji step for a film', () => {
 	})
 
 	it('goes through the check, which sees the emojis and both titles, and stores nothing it rejects', async () => {
-		const { store, provider, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, ok: false, reason: 'pictures the title' }] })
+		const { store, provider, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, verdict: 'reject', reason: 'pictures the title' }] })
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'rejected', reason: 'pictures the title' })
 		expect(provider.requests[1].user).toContain('🦈🦈🦈')
 		expect(provider.requests[1].user).toContain('Tiburón (Jaws, 1975)')
 		expect(provider.requests[1].user).toContain('Argumento en emojis')
+		expect(store.data.questions).toEqual([])
+	})
+
+	it('stores the emojis the check fixed, marked as fixed, when they still answer the film', async () => {
+		const fixed = { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '🦈🩸🏖️👥', difficulty: 'medium' }
+		const { store, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed }] })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'fixed', emojis: '🦈🩸🏖️👥' })
+		expect(store.data.questions).toHaveLength(1)
+		expect(store.data.questions[0]).toMatchObject({
+			body: { kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] },
+			fixedByCheck: { reason: '2: dibuja el título', prompt: TASKS[QuizTask.Check].prompt },
+		})
+	})
+
+	it.each([
+		['answers another film', { emojis: '🦈🩸🏖️👥', answer: 'Orca' }],
+		['breaks the emoji rules', { emojis: '🦈 JAWS', answer: 'Tiburón' }],
+		['is not an emoji question', { kind: 'choice', text: '¿Qué película?', answer: 'Tiburón', options: ['Orca', 'Alien', 'Up'] }],
+	])('drops a fix that %s and stores nothing', async (_, change) => {
+		const fixed = { kind: 'emoji', text: '', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '', difficulty: 'medium', ...change }
+		const { store, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed }] })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'fixFailed' })
 		expect(store.data.questions).toEqual([])
 	})
 

@@ -78,8 +78,8 @@ const requestsFor = (provider: { requests: LlmRequest[] }, prefix: string) => pr
 describe('writing and checking questions for a film', () => {
 	it('stores the questions the check passes, linked to the film, its fact, its sources, its purpose and the prompt that wrote them', async () => {
 		const { store, provider, deps } = await setup([
-			{ question: 0, ok: true, reason: '' },
-			{ question: 1, ok: false, reason: 'demasiado fácil' },
+			{ question: 0, verdict: 'pass', reason: '' },
+			{ question: 1, verdict: 'reject', reason: 'demasiado fácil' },
 		])
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ outcome: 'done', written: 2, passed: 1, rejected: 1, dropped: 0, reasons: ['demasiado fácil'] })
 		expect(store.data.questions).toEqual([
@@ -129,12 +129,85 @@ describe('writing and checking questions for a film', () => {
 	})
 })
 
+/** A corrected question as the check returns it: the write step's shape, without the fact */
+const fixOf = (q: Record<string, unknown>, change: Record<string, unknown>) => {
+	const { fact: _fact, ...rest } = q
+	return { ...rest, emojis: '', ...change }
+}
+
+describe('the check fixes the form of a question, never its content', () => {
+	it('stores a fixed question with its corrected text and a marker, and counts it as fixed', async () => {
+		const better = fixOf(choice, { text: '¿Qué nombre le puso el equipo al tiburón mecánico?', options: ['Moby', 'Steve', 'Frank'] })
+		const { store, deps } = await setup([
+			{ question: 0, verdict: 'fix', reason: '6: «Jaws» es el título, no un nombre creíble', fixed: better },
+			{ question: 1, verdict: 'pass', reason: '', fixed: null },
+		])
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 2, passed: 1, fixed: 1, rejected: 0, fixFailed: 0 })
+		expect(store.data.questions).toHaveLength(2)
+		expect(store.data.questions[0]).toMatchObject({
+			body: { kind: QuestionKind.Choice, text: '¿Qué nombre le puso el equipo al tiburón mecánico?', answer: 'Bruce', options: ['Moby', 'Steve', 'Frank'] },
+			facts: ['f1'],
+			about: 'film:578',
+			fixedByCheck: { reason: '6: «Jaws» es el título, no un nombre creíble', prompt: TASKS[QuizTask.Check].prompt },
+		})
+		expect(store.data.questions[1]).not.toHaveProperty('fixedByCheck')
+	})
+
+	it('accepts a better kind for the same fact when the answer stays the same', async () => {
+		const asChoice = fixOf(number, { kind: 'choice', answer: '1975', options: ['1973', '1977', '1979'] })
+		const { store, deps } = await setup([
+			{ question: 0, verdict: 'pass', reason: '', fixed: null },
+			{ question: 1, verdict: 'fix', reason: '6: mejor con opciones', fixed: asChoice },
+		])
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ passed: 1, fixed: 1, fixFailed: 0 })
+		expect(store.data.questions[1].body).toEqual({ kind: QuestionKind.Choice, text: number.text, answer: '1975', options: ['1973', '1977', '1979'] })
+	})
+
+	it.each([
+		['changes the right answer', choice, fixOf(choice, { answer: 'Steve', options: ['Jaws', 'Moby', 'Frank'] })],
+		['changes the number', number, fixOf(number, { number: 1976 })],
+		[
+			'changes the lie of two truths and a lie',
+			{ ...choice, kind: 'truths', text: 'Sobre el rodaje', truths: ['a', 'b'], lie: 'c', options: [] },
+			fixOf({ ...choice, kind: 'truths', text: 'Sobre el rodaje', truths: ['a', 'c'], lie: 'b', options: [] }, {}),
+		],
+		['breaks a code rule (an option repeats the answer)', choice, fixOf(choice, { options: ['Bruce', 'Moby', 'Steve'] })],
+		['is malformed', choice, { kind: 'choice' }],
+		['is missing', choice, null],
+	])('drops a fix that %s, and counts it', async (_, question, fixed) => {
+		const { store, deps } = await setup([{ question: 0, verdict: 'fix', reason: '5: suena raro', fixed }], { questions: [question] })
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, passed: 0, fixed: 0, rejected: 0, fixFailed: 1 })
+		expect(store.data.questions).toEqual([])
+	})
+
+	it('drops a fix that names the film when the film is the answer', async () => {
+		const guess = { ...choice, text: '¿En qué película había un escualo mecánico llamado Bruce?', answer: 'Tiburón', options: ['Orca', 'Pirañas', 'Alien'] }
+		const leak = fixOf(guess, { text: '¿Es Tiburón la película del escualo mecánico Bruce?' })
+		const { store, deps } = await setup([{ question: 0, verdict: 'fix', reason: '5: suena raro', fixed: leak }], { purpose: QuestionPurpose.GuessFilm, questions: [guess] })
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, fixed: 0, fixFailed: 1 })
+		expect(store.data.questions).toEqual([])
+	})
+
+	it('a rejected question is still lost, even with a correction attached, and its reason is logged', async () => {
+		const { store, deps } = await setup([{ question: 0, verdict: 'reject', reason: '2: hay dos respuestas', fixed: fixOf(choice, {}) }], { questions: [choice] })
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({
+			passed: 0,
+			fixed: 0,
+			rejected: 1,
+			fixFailed: 0,
+			reasons: ['2: hay dos respuestas'],
+			rejectedByKind: { choice: 1 },
+		})
+		expect(store.data.questions).toEqual([])
+	})
+})
+
 describe('planning each fact before writing', () => {
 	it("plans the unused facts on the plan task's model, keeps each plan on its fact, and writes only the ones worth a question", async () => {
 		const { store, provider, deps } = await setup(
 			[
-				{ question: 0, ok: true, reason: '' },
-				{ question: 1, ok: true, reason: '' },
+				{ question: 0, verdict: 'pass', reason: '' },
+				{ question: 1, verdict: 'pass', reason: '' },
 			],
 			{ worth: (line) => (line.includes('aburrido') ? 1 : 4) },
 		)
@@ -168,8 +241,8 @@ describe('planning each fact before writing', () => {
 
 	it('a fact already planned is not planned again, and a used fact is never written again', async () => {
 		const { store, provider, deps } = await setup([
-			{ question: 0, ok: true, reason: '' },
-			{ question: 1, ok: true, reason: '' },
+			{ question: 0, verdict: 'pass', reason: '' },
+			{ question: 1, verdict: 'pass', reason: '' },
 		])
 		await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)
 		const before = provider.requests.length
@@ -191,7 +264,7 @@ describe('planning each fact before writing', () => {
 	it('drops a question meant to have the film as its answer when its text names the film', async () => {
 		const giveaway = { ...choice, text: '¿Cómo se llamaba el tiburón de «Tiburón»?' }
 		const fine = { ...choice, text: '¿En qué película el equipo llamaba Bruce a su escualo mecánico?', answer: 'Tiburón', options: ['Orca', 'Piraña', 'Alien'] }
-		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { purpose: QuestionPurpose.GuessFilm, questions: [giveaway, fine] })
+		const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { purpose: QuestionPurpose.GuessFilm, questions: [giveaway, fine] })
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, passed: 1, dropped: 1 })
 		expect(store.data.questions.map((q) => q.body.kind === QuestionKind.Choice && q.body.text)).toEqual([fine.text])
 		expect(store.data.questions[0].purpose).toBe(QuestionPurpose.GuessFilm)
@@ -202,9 +275,9 @@ describe('planning each fact before writing', () => {
 		const truths = { ...choice, kind: 'truths', text: 'Sobre el rodaje', truths: ['a', 'b'], lie: 'c', options: [] }
 		const { store, deps } = await setup(
 			[
-				{ question: 0, ok: true, reason: '' },
-				{ question: 1, ok: true, reason: '' },
-				{ question: 2, ok: false, reason: 'la mentira es obvia' },
+				{ question: 0, verdict: 'pass', reason: '' },
+				{ question: 1, verdict: 'pass', reason: '' },
+				{ question: 2, verdict: 'reject', reason: 'la mentira es obvia' },
 			],
 			{ questions: [choice, number, truths] },
 		)
@@ -223,10 +296,10 @@ describe('planning each fact before writing', () => {
 		const tf = { ...choice, kind: 'true-false', text: 'El tiburón se llamaba Bruce.', truth: true, options: [] }
 		const { deps } = await setup(
 			[
-				{ question: 0, ok: false, reason: 'opciones absurdas' },
-				{ question: 1, ok: true, reason: '' },
-				{ question: 2, ok: false, reason: 'demasiado fácil' },
-				{ question: 3, ok: false, reason: 'demasiado fácil' },
+				{ question: 0, verdict: 'reject', reason: 'opciones absurdas' },
+				{ question: 1, verdict: 'pass', reason: '' },
+				{ question: 2, verdict: 'reject', reason: 'demasiado fácil' },
+				{ question: 3, verdict: 'reject', reason: 'demasiado fácil' },
 			],
 			{ questions: [choice, number, tf, { ...tf, text: 'El tiburón no se llamaba Bruce.', truth: false }] },
 		)
@@ -239,7 +312,7 @@ describe('planning each fact before writing', () => {
 	})
 
 	it('drops a figure written as a number, even though the plan kinds are only a preference', async () => {
-		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { questions: [{ ...number, text: '¿Cuántos millones costó?', number: 9 }] })
+		const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { questions: [{ ...number, text: '¿Cuántos millones costó?', number: 9 }] })
 		const plan = store.data.facts[0]
 		plan.plan = { worth: 4, purpose: QuestionPurpose.AboutFilm, kinds: [QuestionKind.Choice], answerType: AnswerType.Number, reason: '', model: 'm', prompt: 'plan.v2.md' }
 		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 0, dropped: 1 })
@@ -251,7 +324,7 @@ describe('planning each fact before writing', () => {
 		['a plan that asked for a number', AnswerType.Other, [QuestionKind.Number], 1],
 		['anything else', AnswerType.Other, [QuestionKind.Choice], 0],
 	])('keeps a number question only for %s', async (_, answerType, kinds, kept) => {
-		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { questions: [number] })
+		const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { questions: [number] })
 		store.data.facts[0].plan = { worth: 4, purpose: QuestionPurpose.AboutFilm, kinds, answerType, reason: '', model: 'm', prompt: 'plan.v2.md' }
 		await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)
 		expect(store.data.questions).toHaveLength(kept)
@@ -262,7 +335,7 @@ describe('writing questions about a person', () => {
 	const about = (text: string) => ({ ...choice, text, answer: 'Bruce', options: ['Jaws', 'Moby', 'Steve'] })
 	async function personSetup(questions: unknown[], planned = QuestionPurpose.GuessFilm) {
 		const { store, provider, deps } = await setup(
-			questions.map((_, i) => ({ question: i, ok: true, reason: '' })),
+			questions.map((_, i) => ({ question: i, verdict: 'pass', reason: '' })),
 			{ questions, purpose: planned },
 		)
 		store.data.facts.splice(0)
@@ -291,7 +364,7 @@ describe('writing questions about a person', () => {
 	})
 
 	it('a film never gets the about-person purpose, even if the plan says so', async () => {
-		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { purpose: QuestionPurpose.AboutPerson, questions: [choice] })
+		const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { purpose: QuestionPurpose.AboutPerson, questions: [choice] })
 		await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)
 		expect(store.data.questions[0].purpose).toBe(QuestionPurpose.AboutFilm)
 	})
@@ -322,11 +395,18 @@ describe('the write and check prompts', () => {
 	})
 
 	it('the check judges whether the kind fits and whether the wrong options are plausible', () => {
-		expect(TASKS[QuizTask.Check].prompt).toBe('check.v3.md')
-		const prompt = read('check.v3.md')
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v4.md')
+		const prompt = read('check.v4.md')
 		expect(prompt).toMatch(/Its kind fits the fact/)
 		expect(prompt).toMatch(/same magnitude/)
 		expect(prompt).toMatch(/lie sounds just as likely/)
 		expect(prompt).toMatch(/quote never names the film/i)
+	})
+
+	it('the check rejects content problems and fixes only the form, keeping the answer', () => {
+		const prompt = read('check.v4.md')
+		for (const verdict of ['`pass`', '`fix`', '`reject`']) expect(prompt).toContain(verdict)
+		expect(prompt).toMatch(/more than one right answer/)
+		expect(prompt).toMatch(/Keep the same fact and the same answer/)
 	})
 })
