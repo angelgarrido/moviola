@@ -1,6 +1,8 @@
 // Motor del juego. Solo lo ejecuta la pantalla: recibe órdenes (de sus propios botones o de
 // los mandos), cambia el estado y avisa con una instantánea que todos los dispositivos pintan.
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
+
+import { fitsDeck } from './catalog'
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, pickWeighted, soundtrackClue } from './clues'
@@ -44,6 +46,8 @@ const TRIES_PER_TURN = 2
 const REFILLS_PER_DRAW = 5
 /** How many films a turn draws past one of a saga already played before it gives up and plays it */
 const SAGA_REDRAWS = 5
+/** Listed films a turn checks against the chosen categories (a details call each) before it draws as usual */
+const LISTED_TRIES = 6
 const HINT_FRAME_MS = 1000
 /** The timed poster reveals itself over this long; its value drops a point every third of it */
 export const POSTER_MS = 15000
@@ -89,10 +93,10 @@ export interface Deps {
 	emojis?: (film: { id: number }) => Promise<{ id: string; emojis: string } | null>
 	/**
 	 * The TMDB ids of the films the bank has content for, per looked-up kind. With it, an «Emojis», «Quiz»
-	 * or «Curiosidades» turn draws one of them from the pool: few films have that content, and a film
-	 * drawn at random almost never does.
+	 * or «Curiosidades» turn draws one of them that fits the chosen categories: few films have that content, and a film
+	 * drawn at random almost never does. Asked once per game, with the chosen categories, for the API's log.
 	 */
-	contentFilms?: () => Promise<ContentFilms>
+	contentFilms?: (cats: number[]) => Promise<ContentFilms>
 	/**
 	 * The bank's questions about the film for a «Quiz» turn and its curiosities for a «Curiosidades» turn,
 	 * answers included (they only ever reach the screen). Without it neither kind is played.
@@ -395,8 +399,10 @@ export class Game {
 	private sagasPlayed = new Set<number>()
 	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
 	private bankGame = 0
-	/** The films the bank has content for, per kind, asked for once per screen (`Deps.contentFilms`) */
+	/** The films the bank has content for, per kind, asked for once per game (`Deps.contentFilms`) */
 	private contentFilmIds: Promise<Record<ListedKind, Set<number>>> | null = null
+	/** Listed films this game found outside the chosen categories, or without what a turn needs */
+	private listedRejected = new Set<number>()
 
 	constructor(
 		private readonly deps: Deps,
@@ -610,6 +616,8 @@ export class Game {
 		this.lightningAsked.clear()
 		this.lightningAbout.clear()
 		this.sagasPlayed.clear()
+		this.contentFilmIds = null
+		this.listedRejected.clear()
 		this.directorFilms.clear()
 		this.extraFilms = []
 		this.bankGame++
@@ -744,9 +752,7 @@ export class Game {
 			// Only awaited for a turn that rolls a listed kind: a plain draw keeps its timing
 			const kind = this.rollListedKind()
 			const listed = kind ? await this.drawListedFilm(kind) : null
-			const { movie, main, extra, detail } = listed ? { movie: listed, ...(await this.loadFrames(listed)) } : await this.drawOutsidePlayedSagas()
-			// A listed film's saga counts as played too, so a later turn doesn't draw its sequel
-			if (listed?.saga) this.sagasPlayed.add(listed.saga.id)
+			const { movie, main, extra, detail } = listed ?? (await this.drawOutsidePlayedSagas())
 			const picked = (listed && kind && (await this.lookUp(kind, movie, detail))) || (await this.lookUpClue(detail, movie))
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
@@ -1874,10 +1880,18 @@ export class Game {
 		return listed(kind) ? (kind as ListedKind) : null
 	}
 
-	private async drawListedFilm(kind: ListedKind): Promise<Movie | null> {
+	/**
+	 * A film for a listed kind, drawn uniformly from every film the bank lists for it that belongs to the
+	 * chosen categories, wherever it sits in the catalog. Before, only the films in the pool (the one or
+	 * two pages fetched so far) could be drawn, so a game kept landing on the few listed films those pages
+	 * held. Never a film this game played; one played in earlier games only when no other is left. Whether
+	 * a film fits the categories is only known from its details, the call a turn makes anyway, so a film
+	 * that doesn't is remembered for the game; after a few misses the turn draws as usual.
+	 */
+	private async drawListedFilm(kind: ListedKind) {
 		const empty = () => ({ emoji: new Set<number>(), quiz: new Set<number>(), curiosities: new Set<number>() })
 		const ids = (list: unknown) => new Set(Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
-		this.contentFilmIds ??= this.deps.contentFilms!().then(
+		this.contentFilmIds ??= this.deps.contentFilms!(this.snap.opts.cats).then(
 			(films) => ({ emoji: ids(films?.emoji), quiz: ids(films?.quiz), curiosities: ids(films?.curiosities) }),
 			() => {
 				// Not kept: a later turn asks again
@@ -1886,25 +1900,62 @@ export class Game {
 			},
 		)
 		const listed = (await this.contentFilmIds)[kind]
-		if (!listed.size) return null
-		// The first turn finds the pool empty: fill it as a draw would
-		if (!this.pool.length && this.decks.some((deck) => !deck.empty)) await this.refill()
-		// From the end, like a draw: the pool is taken from its top
-		let at = this.pool.length - 1
-		while (at >= 0 && !listed.has(this.pool[at].id)) at--
-		if (at < 0) return null
-		const [movie] = this.pool.splice(at, 1)
-		this.deps.played.add(movie.id)
-		return movie
+		const inGame = new Set(this.films.map((film) => film.id))
+		const open = [...listed].filter((id) => !inGame.has(id) && !this.listedRejected.has(id))
+		const unplayed = open.filter((id) => !this.deps.played.has(id))
+		const candidates = unplayed.length ? unplayed : open
+		for (let tries = 0; tries < LISTED_TRIES && candidates.length; tries++) {
+			const [id] = candidates.splice(Math.floor(this.deps.random() * candidates.length), 1)
+			const drawn = await this.takeListed(id)
+			if (drawn) return drawn
+			this.listedRejected.add(id)
+		}
+		return null
+	}
+
+	/** A listed film with its frames when it fits the chosen categories and no saga this game played; null when not */
+	private async takeListed(id: number) {
+		const fetched = this.pool.find((movie) => movie.id === id) ?? this.replays.find((movie) => movie.id === id)
+		let detail: any
+		try {
+			detail = await this.detailsOf(id)
+		} catch {
+			return null
+		}
+		const year = Number(String(detail?.release_date ?? '').slice(0, 4))
+		const movie: Movie | null =
+			fetched ??
+			(detail?.backdrop_path && year && detail.title
+				? { id, title: detail.title, original: detail.original_title, year, poster: detail.poster_path ?? undefined, backdrop: detail.backdrop_path }
+				: null)
+		if (!movie) return null
+		// A film read from a chosen category's page belongs to it, whatever its details say
+		const fits = this.seen.has(id) || this.decks.some((deck) => fitsDeck(detail, deck, this.snap.opts.noShorts !== false) === true)
+		if (!fits) return null
+		const frames = await this.loadFrames(movie, detail)
+		const saga = movie.saga?.id
+		if (saga !== undefined && this.sagasPlayed.has(saga)) return null
+		if (saga !== undefined) this.sagasPlayed.add(saga)
+		this.pool = this.pool.filter((other) => other.id !== id)
+		this.replays = this.replays.filter((other) => other.id !== id)
+		// Marked seen, so a page fetched later doesn't put it back in the deck
+		this.seen.add(id)
+		this.deps.played.add(id)
+		return { movie, ...frames }
+	}
+
+	/** A film's details with its images and credits: the one call a turn makes for its film */
+	private detailsOf(id: number) {
+		return this.deps.tmdb(`/movie/${id}`, { language: 'es-ES', append_to_response: 'images,credits', include_image_language: 'null' })
 	}
 
 	/** Ficha (para la saga) e imágenes en una llamada. Solo fotogramas sin texto. */
-	private async loadFrames(movie: Movie) {
+	private async loadFrames(movie: Movie, known?: unknown) {
 		let paths: string[] = []
 		let detail: any
 		try {
 			// The credits come along for the quiz clues, in the same call
-			detail = await this.deps.tmdb(`/movie/${movie.id}`, { language: 'es-ES', append_to_response: 'images,credits', include_image_language: 'null' })
+			detail = known ?? (await this.detailsOf(movie.id))
 			paths = (detail.images?.backdrops ?? []).filter((b: any) => !b.iso_639_1).map((b: any) => b.file_path)
 			const collection = detail.belongs_to_collection
 			movie.saga = collection ? { id: collection.id, name: collection.name } : null
