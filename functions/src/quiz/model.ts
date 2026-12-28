@@ -171,6 +171,9 @@ export interface Question {
 	createdAt: string
 	/** When its status last changed (hidden on the admin page or by votes), so a newer copy wins an import */
 	updatedAt?: string
+	/** Set when its content was changed by hand on the admin page (admin.ts), never by the pipeline */
+	editedAt?: string
+	editedBy?: 'admin'
 	/** Content fingerprint (fingerprint.ts), set by the store on every put; older items get it on read */
 	hash?: string
 	shown: number

@@ -6,6 +6,7 @@
 
 import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledException } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
+import { type AdminStore, type FeedbackRow, readFeedbackRow } from './admin.js'
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
 import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
@@ -270,4 +271,113 @@ export async function backfillHashes(table: string, client = defaultClient()): P
 	for (const fact of bank.facts) (await store.putFact(fact)) ? result.written++ : result.duplicates.push(`fact ${fact.entity} ${fact.id}`)
 	for (const question of bank.questions) (await store.putQuestion(question)) ? result.written++ : result.duplicates.push(`question ${question.about} ${question.id}`)
 	return result
+}
+
+/**
+ * The admin page's port (admin.ts). Its list scans the whole bank on each request: run by hand, by one
+ * person, on a small table. An edit is one transaction: the new content's `hash#` owner (free, or already
+ * this id), the question (still there) and, when the content changed, the old owner deleted (when it is
+ * this id's or missing). So the fingerprints stay as export/import and the duplicate guard expect.
+ */
+export function adminStore(table: string, client = defaultClient()): AdminStore {
+	const bank = dynamoStore(table, client)
+	return {
+		async scan() {
+			const questions: Question[] = []
+			const names: Record<string, string> = {}
+			let start: Record<string, unknown> | undefined
+			do {
+				const page = await client.send(
+					new ScanCommand({
+						TableName: table,
+						FilterExpression: 'begins_with(pk, :entity) AND (sk = :meta OR begins_with(sk, :q))',
+						ExpressionAttributeValues: { ':entity': 'entity#', ':meta': 'meta', ':q': 'q#' },
+						ExclusiveStartKey: start,
+					}),
+				)
+				for (const item of page.Items ?? []) {
+					const { pk: _pk, sk, v: _v, ...rest } = item
+					if (sk === 'meta') names[String(rest.id)] = String(rest.name)
+					else questions.push(hashedQuestion(readQuestion(rest as Question)))
+				}
+				start = page.LastEvaluatedKey
+			} while (start)
+			return { questions, names }
+		},
+		async question(about, id) {
+			const item = (await client.send(new GetCommand({ TableName: table, Key: { pk: `entity#${about}`, sk: `q#${id}` } }))).Item
+			if (!item) return null
+			const { pk: _pk, sk: _sk, v: _v, ...rest } = item
+			return hashedQuestion(readQuestion(rest as Question))
+		},
+		entity: bank.entity,
+		facts: bank.facts,
+		async replaceQuestion(before, after) {
+			const pk = `entity#${before.about}`
+			const oldHash = before.hash ?? questionHash(before)
+			const newHash = questionHash(after)
+			const owner = { ConditionExpression: 'attribute_not_exists(pk) OR id = :id', ExpressionAttributeValues: { ':id': after.id } }
+			try {
+				await client.send(
+					new TransactWriteCommand({
+						TransactItems: [
+							{ Put: { TableName: table, Item: { pk: `hash#${newHash}`, sk: 'question', id: after.id, of: pk, v: SCHEMA }, ...owner } },
+							{ Put: { TableName: table, Item: { ...after, hash: newHash, pk, sk: `q#${after.id}`, v: SCHEMA }, ConditionExpression: 'attribute_exists(pk)' } },
+							...(oldHash === newHash ? [] : [{ Delete: { TableName: table, Key: { pk: `hash#${oldHash}`, sk: 'question' }, ...owner } }]),
+						],
+					}),
+				)
+				return 'ok'
+			} catch (error) {
+				if (!(error instanceof TransactionCanceledException)) throw error
+				const [hashRow, questionRow] = error.CancellationReasons ?? []
+				if (hashRow?.Code === 'ConditionalCheckFailed') return 'duplicate'
+				if (questionRow?.Code === 'ConditionalCheckFailed') return 'gone'
+				throw error
+			}
+		},
+		async setStatus(about, id, status, now) {
+			try {
+				await client.send(
+					new UpdateCommand({
+						TableName: table,
+						Key: { pk: `entity#${about}`, sk: `q#${id}` },
+						UpdateExpression: 'SET #status = :status, updatedAt = :now',
+						ConditionExpression: 'attribute_exists(pk)',
+						ExpressionAttributeNames: { '#status': 'status' },
+						ExpressionAttributeValues: { ':status': status, ':now': now },
+					}),
+				)
+				return true
+			} catch (error) {
+				if (error instanceof ConditionalCheckFailedException) return false
+				throw error
+			}
+		},
+		async feedback() {
+			// The votes on turns built from TMDB (no bank question): pk `feedback`, sk `<kind>#<film id>`
+			const rows: FeedbackRow[] = []
+			let start: Record<string, unknown> | undefined
+			do {
+				const page = await client.send(new QueryCommand({ TableName: table, KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': 'feedback' }, ExclusiveStartKey: start }))
+				rows.push(...(page.Items ?? []).map(readFeedbackRow))
+				start = page.LastEvaluatedKey
+			} while (start)
+			return rows
+		},
+		async failedLogins(window) {
+			const item = (await client.send(new GetCommand({ TableName: table, Key: { pk: 'admin', sk: `login#${window}` } }))).Item
+			return Number(item?.failed ?? 0)
+		},
+		async addFailedLogin(window, expiresAt) {
+			await client.send(
+				new UpdateCommand({
+					TableName: table,
+					Key: { pk: 'admin', sk: `login#${window}` },
+					UpdateExpression: 'ADD failed :one SET expiresAt = if_not_exists(expiresAt, :ttl)',
+					ExpressionAttributeValues: { ':one': 1, ':ttl': expiresAt },
+				}),
+			)
+		},
+	}
 }

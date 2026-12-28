@@ -1,5 +1,6 @@
 // In-memory stand-ins for the bank's ports, for the pipeline tests. Deterministic: fixed clock, counted ids.
 
+import { type AdminStore, readFeedbackRow } from '../admin'
 import { factHash, questionHash } from '../fingerprint'
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import { type Question, QuestionStatus } from '../model'
@@ -104,6 +105,45 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		waitingRuns: async (limit) => [...data.runs.values()].filter((run) => run.status === 'waiting').slice(0, limit),
 		yearEvents: async (year) => data.years.get(year) ?? null,
 		putYearEvents: async (item) => void data.years.set(item.year, item),
+	}
+}
+
+/**
+ * The admin page's port over a memoryStore's data, with dynamoStore's adminStore semantics: an edit moves
+ * the `hash#` item (refused when another id owns the new content, nothing written then), and a write to a
+ * question that is gone fails.
+ */
+export function memoryAdminStore(store: ReturnType<typeof memoryStore>): AdminStore {
+	const { data } = store
+	const failed = new Map<string, number>()
+	const find = (about: string, id: string) => data.questions.findIndex((q) => q.about === about && q.id === id)
+	return {
+		scan: async () => ({ questions: [...data.questions], names: Object.fromEntries([...data.entities.values()].map((entity) => [entity.id, entity.name])) }),
+		question: async (about, id) => data.questions[find(about, id)] ?? null,
+		entity: store.entity,
+		facts: store.facts,
+		replaceQuestion: async (before, after) => {
+			const at = find(before.about, before.id)
+			if (at < 0) return 'gone'
+			const oldKey = `question#${before.hash ?? questionHash(before)}`
+			const newKey = `question#${questionHash(after)}`
+			const owner = data.hashes.get(newKey)
+			if (owner !== undefined && owner !== after.id) return 'duplicate'
+			if (oldKey !== newKey && data.hashes.get(oldKey) === before.id) data.hashes.delete(oldKey)
+			data.hashes.set(newKey, after.id)
+			data.questions[at] = { ...after, hash: questionHash(after) }
+			return 'ok'
+		},
+		setStatus: async (about, id, status, now) => {
+			const at = find(about, id)
+			if (at < 0) return false
+			data.questions[at] = { ...data.questions[at], status, updatedAt: now }
+			return true
+		},
+		// The rows the game's votes wrote (addFeedback), read as dynamoStore reads them
+		feedback: async () => [...data.feedback].map(([sk, counts]) => readFeedbackRow({ pk: 'feedback', sk, ...counts })),
+		failedLogins: async (window) => failed.get(window) ?? 0,
+		addFailedLogin: async (window) => void failed.set(window, (failed.get(window) ?? 0) + 1),
 	}
 }
 

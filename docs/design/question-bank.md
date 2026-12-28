@@ -233,7 +233,20 @@ The first place bank questions play is the lightning round («ronda relámpago»
 
 ## Admin screen
 
-A hidden page behind an admin secret (`SecretAdminKey`), as in La Gira: search, create, edit, hide, reclassify and delete questions; entities and their exhausted mark; sources and suggested sites; the pipeline's queues, the kill switch, the daily cap; and the import.
+**Built (first part): `/admin`.** A page of the web app (`web/admin.html`, `web/src/admin.ts`) that asks for the host code and `SecretAdminKey` and gets a one-hour admin token (`functions/src/adminAuth.ts`). It lists the questions (filtered by film, kind, status and text; sorted by most «no me gusta», most «incorrecta», most shown or newest; with their vote counters), shows one with its film, sources and facts, edits its text, answer, options and difficulty, and retires (`hidden`) or restores it. Logic in `functions/src/quiz/admin.ts`, store calls in `adminStore` (`dynamoStore.ts`), routes under `/admin/*` in `api.ts`:
+
+| Route | What |
+| --- | --- |
+| `POST /admin/login` | `{ code, key }` → `{ token, exp }`; 403 when either is wrong or missing; 429 after 5 failures in 15 minutes (counter `admin / login#<window>`, expires on its own) |
+| `GET /admin/questions?film&kind&status&q&sort&page` | 50 per page; `kind` is `trivia`, `curiosity` (trivia whose answer is the film), `emoji-plot`, `quote` or `soundtrack`; `status` is `active` or `retired` |
+| `GET /admin/questions/{about}/{id}` | The question, its film entity and the facts it was written from |
+| `POST /admin/questions/{about}/{id}` | An edit: `text`, `answer`, `options`, `difficulty` |
+| `POST /admin/questions/{about}/{id}/status` | `{ status: 'active' \| 'retired' }` |
+| `GET /admin/feedback?sort` | Read-only votes on turns built from TMDB (the rows `feedback / <kind>#<film id>` that the results screen's votes write through `feedbackUpdate`) |
+
+An edit is checked with `validateBody`, the same rule the pipeline and the import apply. For a quote the «text» is the line, for an emoji plot the emojis, and for two truths and a lie the «answer» is the lie; a soundtrack's clip is not editable. It stores `editedAt`, `editedBy: 'admin'` and `updatedAt` (so an import sees the newer copy), recomputes the fingerprint, and in one transaction writes the question (only if it still exists), claims the new `hash#` item (refused, 409, when another question owns that content) and deletes the old one. Retiring and restoring change only `status` and `updatedAt`, so the fingerprint stays put. The list scans the bank on each request: fine for one person on a small table.
+
+Still to do, as in La Gira: create, reclassify and delete questions; entities and their exhausted mark; sources and suggested sites; the pipeline's queues, the kill switch, the daily cap; and the import.
 
 ## What is built
 

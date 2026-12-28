@@ -3,13 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Made-up values: the real ones only exist in a deployed stage
 vi.mock('sst', () => ({
-	Resource: { SecretTmdbToken: { value: 'tmdb-de-prueba' }, SecretRoomTokenKey: { value: 'firma-de-prueba' }, SecretHostCode: { value: 'la casa de la moviola' }, Data: { name: 'tabla-de-prueba' } },
+	Resource: {
+		SecretTmdbToken: { value: 'tmdb-de-prueba' },
+		SecretRoomTokenKey: { value: 'firma-de-prueba' },
+		SecretHostCode: { value: 'la casa de la moviola' },
+		SecretAdminKey: { value: 'llave-de-admin-de-prueba-larga' },
+		Data: { name: 'tabla-de-prueba' },
+	},
 }))
 // The bank in memory: what the soundtrack route keeps stays between the tests of one file
 vi.mock('../quiz/dynamoStore', async () => {
-	const { memoryStore } = await import('../quiz/__tests__/fakes')
+	const { memoryAdminStore, memoryStore } = await import('../quiz/__tests__/fakes')
 	const store = memoryStore()
-	return { dynamoStore: () => store }
+	return { dynamoStore: () => store, adminStore: () => memoryAdminStore(store) }
 })
 
 // The bank is tested on its own (quiz/__tests__); here only who may reach it and what it is given
@@ -371,5 +377,91 @@ describe('the soundtrack lookup', () => {
 		expect((await call('GET', '/soundtrack', { token: await padToken(), query: 'id=348&title=Alien&year=1979' })).status).toBe(403)
 		expect((await call('GET', '/soundtrack', { query: 'id=348&title=Alien&year=1979' })).status).toBe(401)
 		expect(fetchMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('admin routes', () => {
+	const login = (body: unknown) => call('POST', '/admin/login', { body })
+	const adminToken = async () => (await login({ code: 'la casa de la moviola', key: 'llave-de-admin-de-prueba-larga' })).data.token as string
+	const ROUTES: [string, string, unknown?][] = [
+		['GET', '/admin/questions'],
+		['GET', '/admin/feedback'],
+		['GET', '/admin/questions/film:578/q1'],
+		['POST', '/admin/questions/film:578/q1', { text: 'Hola' }],
+		['POST', '/admin/questions/film:578/q1/status', { status: 'retired' }],
+	]
+
+	it.each([
+		['a wrong host code', { code: 'otra', key: 'llave-de-admin-de-prueba-larga' }],
+		['a wrong admin key', { code: 'la casa de la moviola', key: 'otra' }],
+		['no host code', { key: 'llave-de-admin-de-prueba-larga' }],
+		['no admin key', { code: 'la casa de la moviola' }],
+	])('refuses a login with %s', async (_, body) => {
+		const { status, data } = await login(body)
+		expect(status).toBe(403)
+		expect(data.token).toBeUndefined()
+	})
+
+	it('logs in with both values, and the token opens the list', async () => {
+		const token = await adminToken()
+		const { status, data } = await call('GET', '/admin/questions', { token, query: 'sort=wrong' })
+		expect(status).toBe(200)
+		// The in-memory bank holds what the soundtrack tests stored
+		expect(data).toMatchObject({ page: 1, total: data.rows.length })
+	})
+
+	it.each(ROUTES)('refuses %s %s to the screen, a controller, a viewer and no token', async (method, path, body) => {
+		for (const token of [await hostToken(), await padToken(), await viewerToken(), undefined]) {
+			expect((await call(method, path, { token, body })).status).toBe(401)
+		}
+	})
+
+	it('refuses an expired admin token', async () => {
+		const token = await adminToken()
+		vi.setSystemTime(NOW_MS + 2 * 60 * 60 * 1000)
+		expect((await call('GET', '/admin/questions', { token })).status).toBe(401)
+	})
+
+	it('an admin token opens no TMDB route and no room route', async () => {
+		const token = await adminToken()
+		expect((await call('GET', '/tmdb/search/movie', { token, query: 'query=alien' })).status).toBe(401)
+		expect((await call('POST', '/quiz/questions', { token, body: { films: [1] } })).status).toBe(401)
+		expect((await call('POST', '/rooms/BCDFG/invite', { token })).status).toBe(401)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		['a bad filter', 'GET', '/admin/questions', 'sort=alfabetico', undefined, 400],
+		['a question that is not there', 'GET', '/admin/questions/film%3A578/nope', '', undefined, 404],
+		['an edit to a question that is not there', 'POST', '/admin/questions/film:578/nope', '', { text: 'Hola' }, 404],
+		['a status change to a question that is not there', 'POST', '/admin/questions/film:578/nope/status', '', { status: 'active' }, 404],
+		['a body that is not JSON', 'POST', '/admin/questions/film:578/q1', '', '{', 400],
+		['a malformed path', 'GET', '/admin/questions/%E0%A4%A', '', undefined, 400],
+		['an unknown admin route', 'GET', '/admin/otra', '', undefined, 404],
+		['the votes on TMDB turns, empty until they are stored', 'GET', '/admin/feedback', 'sort=dislikes', undefined, 200],
+		['a bad filter on the votes', 'GET', '/admin/feedback', 'sort=x', undefined, 400],
+	])('answers %s', async (_, method, path, query, body, status) => {
+		expect((await call(method as string, path as string, { token: await adminToken(), query: query as string, body })).status).toBe(status)
+	})
+})
+
+describe('admin login throttling', () => {
+	const good = { code: 'la casa de la moviola', key: 'llave-de-admin-de-prueba-larga' }
+	const bad = { code: 'la casa de la moviola', key: 'otra' }
+	const login = (body: unknown) => call('POST', '/admin/login', { body })
+
+	it('answers 429 after five failures in a window, even to the right values, until the next window', async () => {
+		// A window of its own, so the failures of the other tests don't count here
+		const start = Math.ceil(NOW_MS / 1000 / 900) * 900 + 900 * 10
+		vi.setSystemTime(start * 1000)
+		expect((await login(good)).status).toBe(200)
+		for (let i = 0; i < 4; i++) expect((await login(bad)).status).toBe(403)
+		// The fifth failure is still a 403; a success in between didn't reset the count
+		expect((await login(bad)).status).toBe(403)
+		const blocked = await login(good)
+		expect(blocked).toEqual({ status: 429, data: { error: 'Demasiados intentos. Prueba más tarde.' } })
+		expect((await login(bad)).status).toBe(429)
+		vi.setSystemTime((start + 900) * 1000)
+		expect((await login(good)).status).toBe(200)
 	})
 })

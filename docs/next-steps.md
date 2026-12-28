@@ -50,6 +50,8 @@ The four quiz clues (hidden poster, cast, characters, synopsis) use data TMDB al
 
 ## 5. Nice to have
 
+- **The rest of the admin page** (`/admin` lists, edits, retires and restores questions): create, reclassify and delete questions, entities, sources, the pipeline's switches and the import (see `docs/design/question-bank.md`). An edit also does not yet travel to the other stage through export/import: an update there brings only the status.
+
 - **Approve each `prod` deploy by hand**: a required reviewer on the `prod` environment. Optional.
 - **Brand:** the slogan is still open in the brand book.
 - **A shared package with La Gira** for the realtime channel, room tokens, characters and QR, which today are copied. Only once both games have been played for real.

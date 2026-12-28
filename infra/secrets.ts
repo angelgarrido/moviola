@@ -8,5 +8,7 @@ export const tmdbToken = new sst.Secret('SecretTmdbToken')
 export const roomTokenKey = new sst.Secret('SecretRoomTokenKey')
 /** Asked for when creating a room: without it nobody gets the host token that opens the TMDB proxy */
 export const hostCode = new sst.Secret('SecretHostCode')
+/** Asked for, with the host code, by the admin page (`/admin`); it also signs the admin tokens */
+export const adminKey = new sst.Secret('SecretAdminKey')
 /** The question bank's model calls (ADR 0015); only its workers get it */
 export const anthropicKey = new sst.Secret('SecretAnthropicKey')
