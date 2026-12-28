@@ -192,3 +192,116 @@ describe('four believable options for a figure', () => {
 		expect(built.options.map(Number).sort()).toEqual([0, 1, 2, 3])
 	})
 })
+
+describe('lightning questions from the TMDB details', () => {
+	const rich = (i: number, extra: Partial<LightningFilm> = {}): LightningFilm =>
+		film(i, {
+			id: i,
+			cast: ['A', 'B', 'C', 'D', 'E'].map((letter) => ({ name: `Actor ${letter}${i}`, character: `Personaje ${letter}${i}`, profile: `face-${letter}${i}` })),
+			frames: [`frame-${i}-a`, `frame-${i}-b`],
+			revenue: i * 100_000_000,
+			rating: 6 + i * 0.3,
+			votes: 5000,
+			director: { id: i % 2 ? 77 : 88, name: i % 2 ? 'Directora Impar' : 'Director Par' },
+			...extra,
+		})
+	const set = Array.from({ length: 6 }, (_, i) => rich(i + 1))
+	const titleOf = (title: string) => set.find((f) => f.title === title)!
+
+	it('«how was it titled in Spain» shows the original, offers Spanish titles and no film header (the film is the answer)', () => {
+		const [{ question, answer }] = buildLightning(set, seeded(3), { kinds: ['spanish'] })
+		const asked = /^¿Cómo se tituló en España «(.+)»\?$/.exec(question.text)![1]
+		expect(question.film).toBeUndefined()
+		expect(question.options).toHaveLength(4)
+		expect(new Set(question.options).size).toBe(4)
+		expect(titleOf(question.options[answer]).original).toBe(asked)
+		for (const option of question.options) expect(titleOf(option)).toBeDefined()
+	})
+
+	it('«who plays this character» names the character and the film, with actors of that film', () => {
+		const [{ question, answer }] = buildLightning(set, seeded(4), { kinds: ['actor'] })
+		const [, character, title] = /^¿Quién da vida a (.+) en «(.+)»\?$/.exec(question.text)!
+		const f = titleOf(title)
+		expect(question.film).toEqual({ title: f.title, poster: f.poster })
+		expect(question.options.every((name) => f.cast.some((p) => p.name === name))).toBe(true)
+		expect(f.cast.find((p) => p.name === question.options[answer])!.character).toBe(character)
+		expect(question.text).not.toContain(question.options[answer])
+	})
+
+	it('«who is this» shows a lead’s photo and four actors of the same film; the name is not in the snapshot', () => {
+		const [{ question, answer }] = buildLightning(set, seeded(5), { kinds: ['face'] })
+		expect(question.text).toBe('¿Quién sale en esta foto?')
+		expect(question.image?.shape).toBe('face')
+		const f = titleOf(question.film!.title)
+		const person = f.cast.find((p) => p.profile === question.image!.path)!
+		expect(f.cast.indexOf(person)).toBeLessThan(4)
+		expect(question.options[answer]).toBe(person.name)
+		expect(question.options.every((name) => f.cast.some((p) => p.name === name))).toBe(true)
+		expect(question.image!.path).not.toContain(person.name)
+	})
+
+	it('«which film is this frame from» shows one of its other frames big and offers four films seen, without a header', () => {
+		const [{ question, answer }] = buildLightning(set, seeded(6), { kinds: ['frame'] })
+		expect(question.text).toBe('¿De qué película es este fotograma?')
+		expect(question.film).toBeUndefined()
+		expect(question.image?.shape).toBe('frame')
+		expect(titleOf(question.options[answer]).frames).toContain(question.image!.path)
+		expect(new Set(question.options).size).toBe(4)
+	})
+
+	it('«which made more» offers four films with known box office, the highest being right', () => {
+		const [{ question, answer }] = buildLightning([rich(9, { revenue: 0 }), ...set], seeded(7), { kinds: ['revenue'] })
+		expect(question.text).toBe('¿Cuál recaudó más?')
+		expect(question.options).not.toContain('Película 9')
+		const revenues = question.options.map((t) => titleOf(t).revenue!)
+		expect(revenues[answer]).toBe(Math.max(...revenues))
+	})
+
+	it('«which is rated higher» only uses films with enough votes and distinct ratings', () => {
+		const few = rich(9, { rating: 9.9, votes: 10 })
+		const [{ question, answer }] = buildLightning([few, ...set], seeded(8), { kinds: ['rating'] })
+		expect(question.text).toBe('¿Cuál tiene mejor nota en TMDB?')
+		expect(question.options).not.toContain('Película 9')
+		const ratings = question.options.map((t) => titleOf(t).rating!)
+		expect(ratings[answer]).toBe(Math.max(...ratings))
+	})
+
+	it('«which is NOT by» mixes the director’s films (seen or fetched) with one seen film by someone else', () => {
+		const directorFilms = new Map([[77, ['Otra de la Impar', 'Película 1']]])
+		const round = buildLightning(set, seeded(9), { kinds: ['director'], directorFilms, count: 3 })
+		expect(round.length).toBeGreaterThan(0)
+		for (const { question, answer } of round) {
+			const name = /^¿Cuál NO es de (.+)\?$/.exec(question.text)![1]
+			const odd = titleOf(question.options[answer])
+			expect(odd.director!.name).not.toBe(name)
+			expect(new Set(question.options).size).toBe(4)
+			for (const [i, option] of question.options.entries()) {
+				if (i === answer) continue
+				const seen = set.find((f) => f.title === option)
+				expect(seen ? seen.director!.name : name).toBe(name)
+			}
+		}
+	})
+
+	it.each([
+		['spanish', [rich(1), rich(2, { original: 'Película 2' }), rich(3, { original: undefined })]],
+		['actor', [rich(1, { cast: [] })]],
+		['face', [rich(1, { cast: [{ name: 'Ana', character: 'Lola' }] })]],
+		['frame', set.slice(0, 3)],
+		['frame', set.map((f) => ({ ...f, frames: [] }))],
+		['revenue', set.map((f) => ({ ...f, revenue: 0 }))],
+		['rating', set.map((f) => ({ ...f, votes: 50 }))],
+		['rating', set.map((f) => ({ ...f, rating: 7 }))],
+		['director', set.slice(0, 4)],
+		['director', set.map((f) => ({ ...f, director: undefined }))],
+	] as const)('a «%s» question is skipped when the films cannot support it (case %#)', (kind, list) => {
+		expect(buildLightning(list as LightningFilm[], seeded(1), { kinds: [kind] })).toEqual([])
+	})
+
+	it('the default rotation includes the new kinds', () => {
+		const kinds = new Set<string>()
+		const random = seeded(11)
+		for (let i = 0; i < 20; i++) for (const q of buildLightning(set, random, { directorFilms: new Map([[77, ['Otra']]]) })) kinds.add(q.question.kind)
+		for (const kind of ['spanish', 'actor', 'face', 'frame', 'revenue', 'rating', 'director']) expect(kinds).toContain(kind)
+	})
+})

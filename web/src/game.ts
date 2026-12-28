@@ -90,9 +90,24 @@ interface Movie extends Card {
 	saga?: { id: number; name: string } | null
 }
 
-/** A film as the lightning round needs it: from the movie and, when it loaded, its details with the cast */
-function filmFor(movie: Movie, detail: any): LightningFilm {
+/** How many of a film's other frames the lightning round keeps, so a save stays small */
+const LIGHTNING_FRAMES = 3
+/** How many of a director's films to keep for «which is NOT by»: the best known, which people may have seen */
+const DIRECTOR_FILMS = 8
+
+/**
+ * A film as the lightning round needs it: from the movie and, when it loaded, its details with the cast,
+ * crew, images, box office and rating. `shown` are the frames its turn used, which a «which film is this
+ * frame from» must not repeat; if every frame was shown, any but the main one will do.
+ */
+function filmFor(movie: Movie, detail: any, shown: string[]): LightningFilm {
 	const cast = Array.isArray(detail?.credits?.cast) ? detail.credits.cast : []
+	const crew = Array.isArray(detail?.credits?.crew) ? detail.credits.crew : []
+	const director = crew.find((p: any) => p?.job === 'Director' && typeof p.id === 'number' && typeof p.name === 'string')
+	const backdrops: string[] = (detail?.images?.backdrops ?? []).filter((b: any) => !b?.iso_639_1 && typeof b?.file_path === 'string').map((b: any) => b.file_path)
+	const unseen = backdrops.filter((path) => !shown.includes(path))
+	const frames = (unseen.length ? unseen : backdrops.filter((path) => path !== shown[0])).slice(0, LIGHTNING_FRAMES)
+	const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 	return {
 		id: movie.id,
 		title: movie.title,
@@ -102,7 +117,12 @@ function filmFor(movie: Movie, detail: any): LightningFilm {
 		cast: cast
 			.filter((p: any) => typeof p?.name === 'string' && typeof p?.character === 'string')
 			.slice(0, 8)
-			.map((p: any) => ({ name: p.name, character: p.character })),
+			.map((p: any) => ({ name: p.name, character: p.character, ...(typeof p.profile_path === 'string' ? { profile: p.profile_path } : {}) })),
+		frames,
+		revenue: number(detail?.revenue),
+		rating: number(detail?.vote_average),
+		votes: number(detail?.vote_count),
+		...(director ? { director: { id: director.id, name: director.name } } : {}),
 	}
 }
 
@@ -241,6 +261,8 @@ export class Game {
 	 * away where it goes on the timeline.
 	 */
 	private films: LightningFilm[] = []
+	/** The best-known films of each director seen, by TMDB person id, fetched before a lightning round */
+	private directorFilms = new Map<number, string[]>()
 	/** The lightning round in course: its questions with their answers, and each team's picks and score */
 	private blitz: {
 		id: number
@@ -456,6 +478,7 @@ export class Game {
 		this.bankPool = []
 		this.bankAsked.clear()
 		this.bankUsed.clear()
+		this.directorFilms.clear()
 		this.bankGame++
 		try {
 			this.films = []
@@ -590,8 +613,11 @@ export class Game {
 			const answerMs = (s.opts.answerTime ?? 0) * 1000
 			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
 			if (this.gameId !== game) return
-			this.films.push(filmFor(movie, detail))
-			if (this.lightningAfter(s.turn)) this.fetchBank()
+			this.films.push(filmFor(movie, detail, [main, ...extra]))
+			if (this.lightningAfter(s.turn)) {
+				this.fetchBank()
+				this.fetchDirectors()
+			}
 			this.current = {
 				movie,
 				clue,
@@ -1218,6 +1244,32 @@ export class Game {
 		)
 	}
 
+	/**
+	 * Asks TMDB for the other films of the directors seen so far, for «which is NOT by», during the turn
+	 * before a round, like the bank. Once per director and game; a failure only leaves that kind out.
+	 */
+	private fetchDirectors() {
+		const game = this.bankGame
+		for (const film of this.films) {
+			const id = film.director?.id
+			if (!id || this.directorFilms.has(id)) continue
+			this.directorFilms.set(id, [])
+			this.deps.tmdb(`/person/${id}/movie_credits`, { language: 'es-ES' }).then(
+				(credits: any) => {
+					if (this.bankGame !== game) return
+					const crew: any[] = Array.isArray(credits?.crew) ? credits.crew : []
+					const titles = crew
+						.filter((c) => c?.job === 'Director' && typeof c.title === 'string' && c.release_date)
+						.sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0)) // the best known first, so people may know them
+						.slice(0, DIRECTOR_FILMS)
+						.map((c) => c.title as string)
+					this.directorFilms.set(id, titles)
+				},
+				() => {},
+			)
+		}
+	}
+
 	/** Up to two bank questions about films seen in this game, by weight; none played in this game or lately on this screen */
 	private bankRound(): Built[] {
 		const recent = this.deps.bank?.recent
@@ -1234,7 +1286,7 @@ export class Game {
 
 	private startLightning() {
 		const bank = this.bankRound()
-		const generated = buildLightning(this.films, this.deps.random, { count: LIGHTNING_QUESTIONS - bank.length })
+		const generated = buildLightning(this.films, this.deps.random, { count: LIGHTNING_QUESTIONS - bank.length, directorFilms: this.directorFilms })
 		const questions = shuffle([...bank, ...generated], this.deps.random)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()
 		const teams = this.snap.teams.length

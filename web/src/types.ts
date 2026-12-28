@@ -144,7 +144,8 @@ export interface Snapshot {
 		index: number
 		total: number
 		/** `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed */
-		question: { kind: string; text: string; film?: { title: string; poster?: string }; options: string[]; bank?: string }
+		/** `image`: an actor's photo or a frame to answer about, as a TMDB path only (it gives nothing away) */
+		question: { kind: string; text: string; film?: { title: string; poster?: string }; image?: { path: string; shape: 'face' | 'frame' }; options: string[]; bank?: string }
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
 		/** `bank`: the round's bank questions again, to vote on while the summary is up */
