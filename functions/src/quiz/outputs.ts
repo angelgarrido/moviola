@@ -371,3 +371,21 @@ export function parseYearEvents(output: unknown, context: { year: number; page: 
 	const kept = events.slice(0, YEAR_EVENTS_MAX)
 	return { events: kept, dropped: output.events.length - kept.length }
 }
+
+// ── Soundtrack pick: the film's most iconic track among the store's candidates ─
+
+export const SOUNDTRACK_PICK_SCHEMA = obj({ belongs: { type: 'boolean' }, track: { type: 'integer' }, reason: str })
+/** Characters of the reason kept with the pick, for whoever reviews it */
+export const PICK_REASON_LENGTH = 200
+
+/**
+ * The index (from 0) of the candidate the model picked, or null when it says none is from the film. A
+ * number outside the list, or a missing reason, makes the whole answer invalid: it may only choose.
+ */
+export function parseSoundtrackPick(output: unknown, candidateCount: number): { track: number | null; reason: string } | null {
+	if (!isRecord(output) || typeof output.belongs !== 'boolean' || !Number.isInteger(output.track) || !isText(output.reason, PICK_REASON_LENGTH)) return null
+	const reason = (output.reason as string).trim()
+	if (!output.belongs) return { track: null, reason }
+	const track = output.track as number
+	return track >= 1 && track <= candidateCount ? { track: track - 1, reason } : null
+}

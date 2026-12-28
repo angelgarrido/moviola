@@ -21,6 +21,8 @@ export interface SoundtrackTrack {
 	link: string
 	/** The album's cover on the provider, shown once the film is guessed; missing for tracks kept before it */
 	artwork?: string
+	/** Its place on the album, which the model weighs when it picks the iconic track; never stored */
+	trackNumber?: number
 	/** How the provider ranked it against the film's other tracks (higher is better); never stored */
 	score?: number
 }

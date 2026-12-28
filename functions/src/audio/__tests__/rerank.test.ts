@@ -65,6 +65,11 @@ describe('re-ranking the kept soundtrack tracks of a film', () => {
 		})
 	})
 
+	it("never moves a track ahead of the model's pick", () => {
+		const questions = kept([BLACK_EYES, SHALLOW]).map((q, i) => (i === 0 ? { ...q, pickedBy: 'llm' as const } : q))
+		expect(rerankStored(STAR, questions, [scored(SHALLOW, 9), scored(BLACK_EYES, 0)], deps)).toBeNull()
+	})
+
 	it.each([
 		['the best track is already the one played', [SHALLOW, BLACK_EYES], [SHALLOW]],
 		['iTunes finds nothing now', [BLACK_EYES], []],

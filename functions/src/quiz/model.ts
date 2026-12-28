@@ -168,6 +168,9 @@ export interface Question {
 	facts?: string[]
 	/** Whether the film is known when it is asked, or is the answer (then the text never names it) */
 	purpose?: QuestionPurpose
+	/** A soundtrack track the model chose as the film's most recognisable (audio/iconicPick.ts), with `model`, `prompt` and its reason; played first unless voted down */
+	pickedBy?: 'llm'
+	pickReason?: string
 	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
 	fixedByCheck?: { reason: string; prompt: string }
 	createdAt: string

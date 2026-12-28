@@ -62,6 +62,8 @@ export interface StoredTrack {
 	dislikes: number
 	/** When it was kept: a film's tracks are kept one after another, best first, so this keeps their rank */
 	createdAt: string
+	/** The model chose it as the film's most recognisable track (iconicPick.ts) */
+	picked?: boolean
 	track: SoundtrackTrack
 }
 
@@ -78,6 +80,7 @@ export function storedTracks(questions: Question[]): StoredTrack[] {
 			likes: question.likes,
 			dislikes: question.dislikes,
 			createdAt: question.createdAt,
+			...(question.pickedBy === 'llm' ? { picked: true } : {}),
 			track: {
 				provider: 'itunes',
 				id: track.id,
@@ -100,16 +103,18 @@ const votedDown = (track: StoredTrack) => track.dislikes >= VOTED_DOWN && track.
 
 /**
  * The film's most iconic kept track, always the same one: the other pieces were too hard to be fun.
- * A track the players voted down goes last, then a lesser take (a reprise, a demo, dialogue…); then
- * a name that says it is the theme first, then the one kept first (the provider's best: tracks are
+ * A track the players voted down goes last; then the model's pick (iconicPick.ts) first; then a lesser
+ * take (a reprise, a demo, dialogue…) goes last, a name that says it is the theme first, then the one kept first (the provider's best: tracks are
  * kept in rank order), then the lower id. Worked out from what is stored, so tracks kept before this
  * rule play their iconic one without a new lookup. The others stay kept, unused until a vote demotes the first.
  */
 export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
 	const down = (track: StoredTrack) => Number(votedDown(track))
+	const picked = (track: StoredTrack) => Number(!!track.picked)
 	const lesser = (track: StoredTrack) => Number(isLesserTake(track.track.title))
 	const theme = (track: StoredTrack) => Number(isThemeName(track.track.title))
-	const rank = (a: StoredTrack, b: StoredTrack) => down(a) - down(b) || lesser(a) - lesser(b) || theme(b) - theme(a) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+	const rank = (a: StoredTrack, b: StoredTrack) =>
+		down(a) - down(b) || picked(b) - picked(a) || lesser(a) - lesser(b) || theme(b) - theme(a) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
 	return [...tracks].sort(rank)[0] ?? null
 }
 

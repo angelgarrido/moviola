@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerType, QuestionKind, QuestionPurpose, Topic } from '../model'
-import { parseCheck, parseExtract, parsePlan, parseQuotes, parseWrite, quoteIsOnPage } from '../outputs'
+import { parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackPick, parseWrite, quoteIsOnPage } from '../outputs'
 
 const entities = ['film-1', 'person-2']
 
@@ -211,5 +211,21 @@ describe('the plan step: is each fact worth a question, and how', () => {
 
 	it('a malformed answer plans nothing', () => {
 		expect(parsePlan('no', 2)).toEqual([null, null])
+	})
+})
+
+describe('the soundtrack pick: one of the candidates, by number', () => {
+	it.each([
+		['a candidate, as an index from 0', { belongs: true, track: 3, reason: ' The theme. ' }, { track: 2, reason: 'The theme.' }],
+		['none from the film', { belongs: false, track: 0, reason: 'Another film of that name.' }, { track: null, reason: 'Another film of that name.' }],
+		['a number below the list', { belongs: true, track: 0, reason: 'x' }, null],
+		['a number past the list', { belongs: true, track: 4, reason: 'x' }, null],
+		['a number that is not whole', { belongs: true, track: 1.5, reason: 'x' }, null],
+		['an empty reason', { belongs: true, track: 1, reason: ' ' }, null],
+		['a reason over 200 characters', { belongs: true, track: 1, reason: 'x'.repeat(201) }, null],
+		['no belongs', { track: 1, reason: 'x' }, null],
+		['no object', 'track 1', null],
+	])('reads %s', (_, answer, expected) => {
+		expect(parseSoundtrackPick(answer, 3)).toEqual(expected)
 	})
 })
