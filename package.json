@@ -28,6 +28,8 @@
 		"quiz:compare-plan": "esbuild scripts/quiz-compare-plan.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-compare-plan.mjs && SST_TELEMETRY_DISABLED=1 npx sst shell --stage dev -- node .sst/quiz-compare-plan.mjs",
 		"quiz:seed-quotes": "esbuild scripts/quiz-seed-quotes.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-seed-quotes.mjs && node scripts/quiz-shell.mjs .sst/quiz-seed-quotes.mjs",
 		"quiz:year-events": "esbuild scripts/quiz-year-events.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-year-events.mjs && node scripts/quiz-shell.mjs .sst/quiz-year-events.mjs",
+		"quiz:costs": "esbuild scripts/quiz-costs.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-costs.mjs && node scripts/quiz-shell.mjs .sst/quiz-costs.mjs",
+		"quiz:resume": "esbuild scripts/quiz-resume.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-resume.mjs && node scripts/quiz-shell.mjs .sst/quiz-resume.mjs",
 		"quiz:soundtracks": "esbuild scripts/quiz-soundtracks.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks.mjs",
 		"remove": "SST_TELEMETRY_DISABLED=1 npx sst remove",
 		"format": "biome format --write .",

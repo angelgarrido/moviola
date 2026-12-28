@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { type CollectDeps, collectEntity } from '../collect'
-import type { LlmRequest } from '../llm/provider'
+import { LlmLimitError } from '../llm/limits'
+import type { LlmRequest, SearchRequest } from '../llm/provider'
 import { EntityKind, QuestionKind, Topic } from '../model'
+import { stopGate } from '../spend'
+import { RunStatus } from '../store'
 import { sourceKey } from '../text'
 import { clock, counter, memoryStore, scriptedProvider } from './fakes'
 
@@ -307,5 +310,57 @@ describe('collecting facts about a person', () => {
 		store.data.questions.push({ about: 'person:488', status: 'active' } as never)
 		expect(await collectEntity({ entity: 'person:488', trigger: 'seed' }, deps)).toEqual({ outcome: 'enough' })
 		expect(provider.searches).toHaveLength(4)
+	})
+})
+
+describe('what a collect run costs, and the budget', () => {
+	it('books the run on the film and the day, web searches included, and keeps the film total across runs', async () => {
+		const { store, deps } = setup()
+		await store.putRun({ entity: 'film:578', status: RunStatus.Done, misses: 0, pagesRead: 0, factsFound: 0, costUsd: 1 })
+		await collectEntity({ entity: 'film:578', trigger: 'admin' }, deps)
+		// 7 searches at $0.01 and two Opus calls of 100 in and 50 out
+		const cost = 0.07 + (200 * 4 + 100 * 20) / 1_000_000
+		expect(store.data.runs.get('film:578')?.costUsd).toBeCloseTo(1 + cost)
+		expect(store.data.runs.get('film:578')?.lastCostUsd).toBeCloseTo(cost)
+		const [day] = await store.days('2026-12-27', '2026-12-27')
+		expect(day).toMatchObject({ used: 1, questions: 1 }) // the quote
+		expect(day.costUsd).toBeCloseTo(cost)
+	})
+
+	it('a spent budget stops before the daily slot: no call, the film waits with its misses and rest untouched', async () => {
+		const { store, provider, deps } = setup({ settings: { monthlyBudgetUsd: 5 } })
+		await store.putRun({ entity: 'film:578', status: RunStatus.Done, misses: 1, pagesRead: 0, factsFound: 0 })
+		await store.recordSpend({ entity: 'x', day: '2026-12-01', costUsd: 5, questions: 0 })
+		const stopped = { ...deps, router: { ...deps.router, stopped: stopGate(store, deps.now) } }
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, stopped)).toEqual({ outcome: 'budget' })
+		expect(provider.searches).toEqual([])
+		expect(store.data.runs.get('film:578')).toMatchObject({ status: RunStatus.Waiting, misses: 1 })
+		expect(store.data.runs.get('film:578')?.exhaustedUntil).toBeUndefined()
+		expect(store.data.days.get('2026-12-27')).toBeUndefined()
+	})
+
+	it('a spend limit during the searches pauses the bank, books what was spent and leaves the film waiting', async () => {
+		const { store, provider, deps } = setup()
+		let searches = 0
+		const broke = {
+			...deps,
+			router: {
+				...deps.router,
+				providers: {
+					anthropic: {
+						...provider,
+						search: async (request: SearchRequest) => {
+							if (++searches > 2) throw new LlmLimitError('credit', 'spend limit')
+							return provider.search(request)
+						},
+					},
+				},
+			},
+		}
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, broke)).toEqual({ outcome: 'limit' })
+		expect((await store.settings()).pausedUntil).toBe('2027-01-01T00:00:00.000Z')
+		expect(store.data.runs.get('film:578')).toMatchObject({ status: RunStatus.Waiting, misses: 0 })
+		expect(store.data.runs.get('film:578')?.exhaustedUntil).toBeUndefined()
+		expect(store.data.runs.get('film:578')?.costUsd).toBeCloseTo(0.02)
 	})
 })

@@ -6,18 +6,21 @@ import { CreatedBy, Difficulty, Domain, type Question, QuestionCategory, Questio
 import { runTask } from './router.js'
 import { QuizTask } from './tasks.js'
 import { sameText } from './text.js'
+import { addUsage, emptyUsage, type Usage } from './usage.js'
 import type { WriteDeps } from './write.js'
 
 /** Story facts sent with the film, the most interesting first: enough to remind the model of the plot */
 const STORY_FACTS = 5
 
-export type EmojiSummary =
+/** With `usage` once a call has answered, so the write summary can add it (write.ts) */
+export type EmojiSummary = (
 	| { outcome: 'nothing' | 'exists' | 'invalid' | 'failed' | 'disabled' }
 	/** The check said no; the film's next write run tries again */
 	| { outcome: 'rejected'; reason: string }
 	/** The check fixed the emojis into something that is not this film's plot; tried again like a rejection */
 	| { outcome: 'fixFailed'; reason: string }
 	| { outcome: 'done' | 'fixed'; emojis: string }
+) & { usage?: Usage }
 
 export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Promise<EmojiSummary> {
 	const film = await deps.store.entity(job.entity)
@@ -32,19 +35,21 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 	const vars = { film: `${film.name}${extra ? ` (${extra})` : ''}`, facts: story.map((fact) => `- ${fact.statement}`).join('\n') || '(none)' }
 	const result = await runTask(QuizTask.Emoji, vars, deps.router, null)
 	if (!result.ok) return { outcome: result.reason === 'provider' ? 'failed' : result.reason }
+	let usage = addUsage(emptyUsage(), result)
 
 	// The check, like every written question: code can't tell a plot from a picture of the title (🦈 for «Tiburón»)
 	const facts = story.map((fact) => fact.statement).join(' ') || '(solo la identidad de la película)'
 	const review = `0. Argumento en emojis: ${result.output.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`
 	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, 1)
-	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason }
+	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason, usage }
+	usage = addUsage(usage, checked)
 	const verdict = checked.output[0]
-	if (verdict.verdict === 'reject') return { outcome: 'rejected', reason: verdict.reason }
+	if (verdict.verdict === 'reject') return { outcome: 'rejected', reason: verdict.reason, usage }
 	let emojis = result.output.emojis
 	if (verdict.verdict === 'fix') {
 		// Only the pictures may change: still emojis, still this film
 		const fixed = verdict.fixed?.body
-		if (fixed?.kind !== QuestionKind.Emoji || !sameText(fixed.answer, film.name)) return { outcome: 'fixFailed', reason: verdict.reason }
+		if (fixed?.kind !== QuestionKind.Emoji || !sameText(fixed.answer, film.name)) return { outcome: 'fixFailed', reason: verdict.reason, usage }
 		emojis = fixed.emojis
 	}
 
@@ -80,5 +85,5 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 		wrong: 0,
 	}
 	await deps.store.putQuestion(question)
-	return { outcome: verdict.verdict === 'fix' ? 'fixed' : 'done', emojis }
+	return { outcome: verdict.verdict === 'fix' ? 'fixed' : 'done', emojis, usage }
 }

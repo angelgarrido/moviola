@@ -37,9 +37,20 @@ export interface RunItem {
 	lastRunAt?: string
 	pagesRead: number
 	factsFound: number
-	/** What the last run spent, and its estimated cost in dollars (tokens only) */
+	/** What the last collect run spent */
 	usage?: Usage
+	/** Estimated dollars, every collect and write run added up (store.recordSpend) */
 	costUsd?: number
+	/** Estimated dollars of the last collect or write run */
+	lastCostUsd?: number
+}
+
+/** One day's row (`bank / day#<date>`): the daily slots taken, and what the day's runs cost and stored */
+export interface DayItem {
+	day: string
+	used: number
+	costUsd: number
+	questions: number
 }
 
 export interface FactItem extends Fact {
@@ -100,6 +111,10 @@ export interface BankSettings {
 	perGame: number
 	/** Active questions after which an entity is not queued again */
 	targets: Partial<Record<EntityKind, number>>
+	/** Estimated dollars a calendar month (UTC) may spend; once reached, calls stop until the 1st (spend.ts) */
+	monthlyBudgetUsd: number
+	/** Set when the provider said the account is out of credit or over a limit: no calls before it */
+	pausedUntil?: string
 }
 
 export const DEFAULT_SETTINGS: BankSettings = {
@@ -107,6 +122,7 @@ export const DEFAULT_SETTINGS: BankSettings = {
 	dailyCap: 100,
 	perGame: 5,
 	targets: { [EntityKind.Film]: 5, [EntityKind.Saga]: 10, [EntityKind.Person]: 20 },
+	monthlyBudgetUsd: 150,
 }
 
 export interface BankStore {
@@ -117,6 +133,12 @@ export interface BankStore {
 	putEntity(entity: EntityItem): Promise<void>
 	run(entity: string): Promise<RunItem | null>
 	putRun(run: RunItem): Promise<void>
+	/** Adds a run's cost to its entity's run record and to the day's row, atomically, so concurrent runs never overwrite each other */
+	recordSpend(spend: { entity: string; day: string; costUsd: number; questions: number }): Promise<void>
+	/** The day rows from `from` to `to` (YYYY-MM-DD, both included), oldest first */
+	days(from: string, to: string): Promise<DayItem[]>
+	/** Sets or (null) clears the pause */
+	setPausedUntil(until: string | null): Promise<void>
 	facts(entity: string): Promise<FactItem[]>
 	/**
 	 * Stores a fact or a question together with its fingerprint's `hash#` item, in one transaction that

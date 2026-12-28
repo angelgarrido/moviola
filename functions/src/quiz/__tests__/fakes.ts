@@ -3,7 +3,7 @@
 import { factHash, questionHash } from '../fingerprint'
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import { type Question, QuestionStatus } from '../model'
-import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem, type YearEventsItem } from '../store'
+import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem, type YearEventsItem } from '../store'
 
 export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 	data: {
@@ -13,6 +13,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		questions: Question[]
 		sources: Map<string, SourceItem>
 		days: Map<string, number>
+		spend: Map<string, Omit<DayItem, 'day' | 'used'>>
 		hashes: Map<string, string>
 		years: Map<number, YearEventsItem>
 	}
@@ -24,6 +25,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		questions: [] as Question[],
 		sources: new Map<string, SourceItem>(),
 		days: new Map<string, number>(),
+		spend: new Map<string, Omit<DayItem, 'day' | 'used'>>(),
 		hashes: new Map<string, string>(),
 		years: new Map<number, YearEventsItem>(),
 	}
@@ -33,9 +35,14 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		data.hashes.set(key, id)
 		return true
 	}
+	const current: Partial<BankSettings> = { ...settings }
 	return {
 		data,
-		settings: async () => ({ ...DEFAULT_SETTINGS, ...settings }),
+		settings: async () => ({ ...DEFAULT_SETTINGS, ...current }),
+		setPausedUntil: async (until) => {
+			if (until) current.pausedUntil = until
+			else delete current.pausedUntil
+		},
 		reserveDailySlot: async (day, cap) => {
 			const used = data.days.get(day) ?? 0
 			if (used >= cap) return false
@@ -46,6 +53,18 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		putEntity: async (entity) => void data.entities.set(entity.id, entity),
 		run: async (id) => data.runs.get(id) ?? null,
 		putRun: async (run) => void data.runs.set(run.entity, run),
+		// The two ADDs dynamoStore makes: on the run record (created if missing, as an update does) and on the day
+		recordSpend: async ({ entity, day, costUsd, questions }) => {
+			const run = data.runs.get(entity) ?? ({ entity } as RunItem)
+			data.runs.set(entity, { ...run, costUsd: (run.costUsd ?? 0) + costUsd, lastCostUsd: costUsd })
+			const before = data.spend.get(day) ?? { costUsd: 0, questions: 0 }
+			data.spend.set(day, { costUsd: before.costUsd + costUsd, questions: before.questions + questions })
+		},
+		days: async (from, to) =>
+			[...new Set([...data.days.keys(), ...data.spend.keys()])]
+				.filter((day) => day >= from && day <= to)
+				.sort()
+				.map((day) => ({ day, used: data.days.get(day) ?? 0, costUsd: 0, questions: 0, ...data.spend.get(day) })),
 		facts: async (entity) => data.facts.filter((fact) => fact.entity === entity),
 		putFact: async (fact) => {
 			// The `hash#` item's condition, as dynamoStore's transaction has it: taken by another id, nothing is written

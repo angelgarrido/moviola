@@ -14,6 +14,7 @@ import { isAllowedSite } from './sites.js'
 import type { BankStore, EntityItem } from './store.js'
 import { QuizTask } from './tasks.js'
 import { normalise, siteOf } from './text.js'
+import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
 
 export const AFI_URL = 'https://en.wikipedia.org/wiki/AFI%27s_100_Years...100_Movie_Quotes'
 /** A film's year on TMDB may be a year off the one Wikipedia gives (a festival before the release) */
@@ -124,7 +125,7 @@ export interface FamousQuoteDeps {
 export type FamousQuoteSummary =
 	| { outcome: 'disabled' | 'unreadable' }
 	/** `skipped`: already in the bank; `unmatched`: no TMDB film; `dubbed`: stored with the Spanish line */
-	| { outcome: 'done'; quotes: number; stored: number; dubbed: number; skipped: number; unmatched: number }
+	| { outcome: 'done'; quotes: number; stored: number; dubbed: number; skipped: number; unmatched: number; usage: Usage; costUsd: number }
 
 export async function seedFamousQuotes(deps: FamousQuoteDeps): Promise<FamousQuoteSummary> {
 	if (!(await deps.router.aiEnabled())) return { outcome: 'disabled' }
@@ -148,6 +149,7 @@ export async function seedFamousQuotes(deps: FamousQuoteDeps): Promise<FamousQuo
 	const quotes = page ? parseAfiQuotes(page) : []
 	if (!quotes.length) return { outcome: 'unreadable' }
 	const counts = { stored: 0, dubbed: 0, skipped: 0, unmatched: 0 }
+	const spent = { usage: emptyUsage() }
 	for (const afi of quotes) {
 		const tmdbId = matchFilm(await deps.searchFilms(afi.film, afi.year), afi.film, afi.year)
 		const resolved = tmdbId === null ? null : await deps.resolveFilm(tmdbId)
@@ -164,7 +166,7 @@ export async function seedFamousQuotes(deps: FamousQuoteDeps): Promise<FamousQuo
 		if (!(await deps.store.entity(film.id))) await deps.store.putEntity(film)
 		for (const entity of resolved.related) if (!(await deps.store.entity(entity.id))) await deps.store.putEntity(entity)
 
-		const dub = await spanishLine(afi, film, read, deps.router)
+		const dub = await spanishLine(afi, film, read, deps.router, spent)
 		const speaker = afi.speaker && afi.speaker.length <= LIMITS.option ? { speaker: afi.speaker } : {}
 		const question: Question = {
 			id: deps.newId(),
@@ -198,7 +200,7 @@ export async function seedFamousQuotes(deps: FamousQuoteDeps): Promise<FamousQuo
 		counts.stored++
 		if (dub) counts.dubbed++
 	}
-	return { outcome: 'done', quotes: quotes.length, ...counts }
+	return { outcome: 'done', quotes: quotes.length, ...counts, usage: spent.usage, costUsd: estimateCostUsd(spent.usage) }
 }
 
 /**
@@ -211,6 +213,7 @@ async function spanishLine(
 	film: EntityItem,
 	read: (url: string) => Promise<string | null>,
 	router: RouterDeps,
+	spent: { usage: Usage },
 ): Promise<{ quote: string; source: Source; model: string; prompt: string } | null> {
 	const english = await read(afi.filmUrl)
 	const spanishUrl = english && languageLink(english, 'es')
@@ -223,6 +226,7 @@ async function spanishLine(
 	const extra = [film.originalName, film.year].filter(Boolean).join(', ')
 	const vars = { film: `${film.name}${extra ? ` (${extra})` : ''}`, original: afi.quote, speaker: afi.speaker || '(unknown)', page: text }
 	const result = await runTask(QuizTask.Dub, vars, router, text)
+	if (result.ok) spent.usage = addUsage(spent.usage, result)
 	if (!result.ok || !result.output.quote) return null
 	return { quote: result.output.quote, source: { url: quotesUrl, site: siteOf(quotesUrl) }, model: result.model, prompt: result.prompt }
 }

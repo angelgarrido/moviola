@@ -42,7 +42,10 @@ export interface SearchHit {
 }
 
 export interface LlmProvider {
-	/** null on a transport failure, a timeout or a refusal; a configuration fault throws when the provider is built */
+	/**
+	 * null on a transport failure, a timeout or a refusal; a configuration fault throws when the provider is
+	 * built; an account limit (no credit, a spend limit) throws LlmLimitError (limits.ts), and so does search
+	 */
 	complete(request: LlmRequest): Promise<LlmResponse | null>
 	/** The pages a web search found, never the model's own text; null on failure */
 	search(request: SearchRequest): Promise<SearchHit[] | null>

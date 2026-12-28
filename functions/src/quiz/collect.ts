@@ -8,8 +8,9 @@ import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCateg
 import { WORTH_WRITING } from './outputs.js'
 import { queriesFor } from './queries.js'
 import { siteAllowsAi } from './robots.js'
-import { type RouterDeps, runTask } from './router.js'
+import { checkStopped, type RouterDeps, runTask } from './router.js'
 import { isAllowedSite } from './sites.js'
+import { dayOf, handlePause, leaveWaiting, type StopReason } from './spend.js'
 import { type BankStore, type EntityItem, type FactItem, type RunItem, RunStatus, SourceStatus } from './store.js'
 import { QuizTask, SEARCH } from './tasks.js'
 import { cleanUrl, sameText, siteOf, sourceKey } from './text.js'
@@ -56,6 +57,8 @@ export interface CollectDeps {
 
 export type CollectSummary =
 	| { outcome: 'disabled' | 'exhausted' | 'enough' | 'waiting' | 'unknown' }
+	/** Calls are stopped (the month's budget, or a provider limit): the film waits for the nightly job, nothing held against it */
+	| { outcome: StopReason }
 	/** The model provider failed (no credit, an outage): nothing is learnt about the film, so it is not rested */
 	| { outcome: 'failed' }
 	/** Enough good facts were waiting: the write step was queued with them, and nothing was read */
@@ -63,7 +66,11 @@ export type CollectSummary =
 	| { outcome: 'done'; pages: number; facts: number; corroborated: number; quotes: number; usage: Usage; costUsd: number }
 
 const isQuoteSite = (site: string) => site.endsWith('wikiquote.org')
-const dayOf = (date: Date) => date.toISOString().slice(0, 10)
+/** A put replaces the run record: it carries the costs booked so far, which recordSpend then adds to */
+const costsOf = (run: RunItem | null) => ({
+	...(run?.costUsd !== undefined ? { costUsd: run.costUsd } : {}),
+	...(run?.lastCostUsd !== undefined ? { lastCostUsd: run.lastCostUsd } : {}),
+})
 const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000).toISOString()
 
 /** How the extract step sees the entity: a film with its original title and year; a person with their birth year and known films */
@@ -79,7 +86,27 @@ function quoteDifficulty(fame: number): Difficulty {
 	return fame >= 5 ? Difficulty.Easy : fame >= 3 ? Difficulty.Medium : Difficulty.Hard
 }
 
+/** Adds a run's cost to the film and the day (the cost table); a run that spent nothing books nothing */
+export async function bookSpend(deps: { store: BankStore; now(): Date }, entity: string, usage: Usage, questions: number): Promise<number> {
+	const costUsd = estimateCostUsd(usage)
+	if (costUsd > 0 || questions > 0) await deps.store.recordSpend({ entity, day: dayOf(deps.now()), costUsd, questions })
+	return costUsd
+}
+
 export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise<CollectSummary> {
+	const spent = { usage: emptyUsage() }
+	try {
+		return await collectSteps(job, deps, spent)
+	} catch (error) {
+		const stopped = await handlePause(error, deps.store, deps.now())
+		if (!stopped) throw error
+		await leaveWaiting(deps.store, job.entity)
+		await bookSpend(deps, job.entity, spent.usage, 0)
+		return { outcome: stopped }
+	}
+}
+
+async function collectSteps(job: CollectJob, deps: CollectDeps, spent: { usage: Usage }): Promise<CollectSummary> {
 	const { store } = deps
 	const settings = await store.settings()
 	if (!settings.aiEnabled) return { outcome: 'disabled' }
@@ -104,7 +131,10 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		pagesRead: 0,
 		factsFound: 0,
 		...(previous?.exhaustedUntil ? { exhaustedUntil: previous.exhaustedUntil } : {}),
+		...costsOf(previous),
 	}
+	// Before the slot: a stopped run takes none of the day's cap
+	await checkStopped(deps.router)
 	if (!(await store.reserveDailySlot(dayOf(now), settings.dailyCap))) {
 		await store.putRun(run) // the nightly run picks it up when there is room again
 		return { outcome: 'waiting' }
@@ -130,12 +160,12 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	await store.putEntity(film)
 	for (const entity of resolved.related) if (!(await store.entity(entity.id))) await store.putEntity(entity)
 
-	const spent = { usage: emptyUsage() }
 	const search = await findPages(film, deps, spent)
 	// Wikiquote's lines are a film's; a person's page there holds what they said, which is no film quote
 	if (kind === EntityKind.Person) search.quoteUrls = []
 	const failed = async () => {
 		await store.putRun({ ...run, status: RunStatus.Failed, lastRunAt: now.toISOString() })
+		await bookSpend(deps, film.id, spent.usage, 0) // searches cost even when nothing came of them
 		return { outcome: 'failed' } as const
 	}
 	if (search.failed) return failed()
@@ -206,7 +236,6 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	if (newFacts.length) await deps.queueWrite({ entity: film.id, facts: newFacts.map((fact) => fact.id) })
 	const foundAny = newFacts.length + quotes > 0
 	const misses = foundAny ? 0 : run.misses + 1
-	const costUsd = estimateCostUsd(spent.usage)
 	await store.putRun({
 		entity: film.id,
 		status: RunStatus.Done,
@@ -215,9 +244,10 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		factsFound: newFacts.length,
 		lastRunAt: now.toISOString(),
 		usage: spent.usage,
-		costUsd,
+		...costsOf(previous),
 		...(foundAny ? {} : { exhaustedUntil: addDays(now, REST_DAYS[Math.min(misses, REST_DAYS.length) - 1]) }),
 	})
+	const costUsd = await bookSpend(deps, film.id, spent.usage, quotes)
 	return { outcome: 'done', pages, facts: newFacts.length, corroborated: corroborated.count, quotes, usage: spent.usage, costUsd }
 }
 
@@ -232,6 +262,7 @@ async function findPages(film: EntityItem, deps: CollectDeps, spent: { usage: Us
 	const urls: string[] = []
 	let answered = 0
 	for (const query of [...queriesFor(target, 'facts'), ...queriesFor(target, 'quotes')]) {
+		await checkStopped(deps.router) // searches skip the router: the same gate as its calls
 		const hits = await provider.search({ model: SEARCH.model, query, allowedDomains: [...deps.sites], maxUses: SEARCH.maxUses, timeoutMs: SEARCH.timeoutMs })
 		spent.usage = addUsage(spent.usage, { search: true })
 		if (hits) answered++

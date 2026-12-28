@@ -8,13 +8,13 @@ import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledExc
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
-import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
+import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
 import { voteUpdate } from './votes.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
 const SCHEMA = 1
-/** Day counters clean themselves up */
-const DAY_TTL_SECONDS = 7 * 24 * 60 * 60
+/** Day rows clean themselves up, after long enough to read a month's budget and a year of costs (quiz:costs) */
+const DAY_TTL_SECONDS = 400 * 24 * 60 * 60
 
 // Every question and fact carries its fingerprint, so the same content is found again under another id
 // (an import from the other stage). Computed here, the one place every writer goes through.
@@ -103,6 +103,53 @@ export function dynamoStore(table: string, client = defaultClient()): BankStore 
 			return item && strip(item)
 		},
 		putRun: (run) => put(`entity#${run.entity}`, 'run', run),
+		async recordSpend({ entity, day, costUsd, questions }) {
+			// ADD, not a read and a put: a collect and a write of the same day, or of the same film, never lose each other's cost
+			await client.send(
+				new UpdateCommand({
+					TableName: table,
+					Key: { pk: `entity#${entity}`, sk: 'run' },
+					UpdateExpression: 'ADD costUsd :cost SET lastCostUsd = :cost',
+					ExpressionAttributeValues: { ':cost': costUsd },
+				}),
+			)
+			await client.send(
+				new UpdateCommand({
+					TableName: table,
+					Key: { pk: 'bank', sk: `day#${day}` },
+					UpdateExpression: 'ADD costUsd :cost, questions :questions SET expiresAt = if_not_exists(expiresAt, :ttl)',
+					ExpressionAttributeValues: { ':cost': costUsd, ':questions': questions, ':ttl': Math.floor(Date.now() / 1000) + DAY_TTL_SECONDS },
+				}),
+			)
+		},
+		async days(from, to) {
+			const days: DayItem[] = []
+			let start: Record<string, unknown> | undefined
+			do {
+				const page = await client.send(
+					new QueryCommand({
+						TableName: table,
+						KeyConditionExpression: 'pk = :bank AND sk BETWEEN :from AND :to',
+						ExpressionAttributeValues: { ':bank': 'bank', ':from': `day#${from}`, ':to': `day#${to}` },
+						ExclusiveStartKey: start,
+					}),
+				)
+				for (const item of page.Items ?? []) {
+					days.push({ day: String(item.sk).slice('day#'.length), used: Number(item.used ?? 0), costUsd: Number(item.costUsd ?? 0), questions: Number(item.questions ?? 0) })
+				}
+				start = page.LastEvaluatedKey
+			} while (start)
+			return days
+		},
+		async setPausedUntil(until) {
+			await client.send(
+				new UpdateCommand({
+					TableName: table,
+					Key: { pk: 'bank', sk: 'settings' },
+					...(until ? { UpdateExpression: 'SET pausedUntil = :until', ExpressionAttributeValues: { ':until': until } } : { UpdateExpression: 'REMOVE pausedUntil' }),
+				}),
+			)
+		},
 		facts: async (entity) => (await under<FactItem>(`entity#${entity}`, 'fact#')).map((item) => hashedFact(strip(item))),
 		putFact: (fact) => putOwned(`entity#${fact.entity}`, `fact#${fact.id}`, hashedFact(fact) as FactItem & { hash: string }, 'fact'),
 		questions: async (entity) => (await under<Question>(`entity#${entity}`, 'q#')).map((item) => hashedQuestion(readQuestion(strip(item)))),
