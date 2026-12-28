@@ -149,12 +149,15 @@ type Candidate = Required<Pick<ItunesSong, 'trackId' | 'trackName' | 'collection
  * would give the answer away (the music itself is the clue). So are karaoke, covers and tributes, and a
  * second version of a piece already taken. The score, highest first:
  * - an album released the film's year, or the next, above a later reissue (4);
- * - a name that says it is the main theme (2);
- * - a piece the results hold in more than one version or album, which is how a hit shows up (1);
- * - an album's first two tracks, where a score puts its theme (1), but only on an album by a single
- *   artist: on a song album («A Star Is Born») track 2 is just a song, and it outranked «Shallow»;
+ * - on a score (one artist plays most of the album, see `scoreAlbums`), a name that says it is the main theme (2);
+ * - on a song album (several artists), a piece the results hold in more than one version or album,
+ *   which is how a hit shows up (1): «Recuérdame», «Shallow»;
  * - a reprise, demo, dialogue, instrumental, live take or remix goes down (−3).
- * Ties keep iTunes' order, which roughly follows popularity. The game only ever plays the first (bank.ts).
+ * Ties keep iTunes' order, which roughly follows popularity and is the best guide on a score. Neither
+ * the repeated-piece bonus nor an opening-track bonus counts on a score: on real answers they put minor
+ * cues first («We're In the Club Now» over «Married Life», «Totally Fine» over «Portals»).
+ * Each track carries its score, so a re-rank can tell a clear win from a tie (rerank.ts). The game only
+ * ever plays the first (bank.ts).
  */
 export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm, max = 3): SoundtrackTrack[] {
 	const titles = plainTitles(film)
@@ -169,23 +172,21 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 		kept.push({ song: song as Candidate, name })
 	}
 	const versions = countBy(kept, ({ name }) => piece(name))
-	const artists = new Map<string, Set<string>>()
-	for (const { song } of kept) artists.set(song.collectionName, (artists.get(song.collectionName) ?? new Set()).add(song.artistName ?? ''))
+	const scores = scoreAlbums(kept.map(({ song }) => song))
 	const candidates = kept.map(({ song, name }) => {
 		const released = yearOf(song)
+		const isScore = scores.has(song.collectionName)
 		const original = released === film.year || released === film.year + 1 ? 4 : 0
-		const theme = isThemeName(name) ? 2 : 0
-		const known = (versions.get(piece(name)) ?? 0) > 1 ? 1 : 0
-		const score = artists.get(song.collectionName)?.size === 1
-		const opening = score && (song.trackNumber === 1 || song.trackNumber === 2) ? 1 : 0
+		const theme = isScore && isThemeName(name) ? 2 : 0
+		const known = !isScore && (versions.get(piece(name)) ?? 0) > 1 ? 1 : 0
 		const lesser = isLesserTake(name) ? LESSER_PENALTY : 0
-		return { song, name, score: original + theme + known + opening - lesser }
+		return { song, name, score: original + theme + known - lesser }
 	})
 	// A stable sort: equal scores keep iTunes' order
 	candidates.sort((a, b) => b.score - a.score)
 	const taken = new Set<string>()
 	const tracks: SoundtrackTrack[] = []
-	for (const { song, name } of candidates) {
+	for (const { song, name, score } of candidates) {
 		if (tracks.length >= max) break
 		const key = piece(name)
 		if (taken.has(key)) continue
@@ -199,9 +200,29 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 			previewUrl: song.previewUrl,
 			link: song.trackViewUrl ?? '',
 			...(artworkOf(song) ? { artwork: artworkOf(song) } : {}),
+			score,
 		})
 	}
 	return tracks
+}
+
+/**
+ * The albums that are a score: one artist plays more than half of their tracks among the results. A
+ * composer's album can credit a guest on a track or two (Parasite's «Soju One Glass»), while a song
+ * album («Coco», «A Star Is Born») spreads its tracks over several singers.
+ */
+function scoreAlbums(songs: Candidate[]): Set<string> {
+	const scores = new Set<string>()
+	for (const [album, tracks] of countBy(songs, (song) => song.collectionName)) {
+		const top = Math.max(
+			...countBy(
+				songs.filter((song) => song.collectionName === album),
+				(song) => song.artistName ?? '',
+			).values(),
+		)
+		if (top * 2 > tracks) scores.add(album)
+	}
+	return scores
 }
 
 function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {

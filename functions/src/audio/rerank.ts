@@ -7,15 +7,33 @@ import { type BankFilm, pickStoredTrack, soundtrackQuestion, storedTracks } from
 import type { SoundtrackTrack } from './port.js'
 
 /**
- * The question to write so the film plays `fresh[0]` (the provider's best under today's rules), or
- * null when it already does, or there is nothing to fix. A kept track is moved ahead by giving it a
- * time just before the earliest kept one; one never kept is added with that time.
+ * How much higher today's best must score than the track played now before it replaces it. A smaller
+ * lead is mostly iTunes' order or a bonus that misfires on some films, and the dry run that changed on
+ * every such lead was about half worse changes.
  */
-export function rerankStored(film: BankFilm, questions: Question[], fresh: SoundtrackTrack[], deps: { newId: () => string; now: () => Date }): { question: Question; isNew: boolean } | null {
+export const RERANK_MARGIN = 2
+
+/**
+ * The question to write so the film plays `fresh[0]` (the provider's best under today's rules, with
+ * its score), or null when it already does, when it does not beat the track played now by `margin`, or
+ * when there is nothing to fix. `fresh` should hold every candidate, so the track played now is scored
+ * too; one it no longer holds (it gives the title away now, or its album isn't the film's) is replaced.
+ * A kept track is moved ahead by giving it a time just before the earliest kept one; one never kept is
+ * added with that time.
+ */
+export function rerankStored(
+	film: BankFilm,
+	questions: Question[],
+	fresh: SoundtrackTrack[],
+	deps: { newId: () => string; now: () => Date },
+	{ margin = RERANK_MARGIN }: { margin?: number } = {},
+): { question: Question; isNew: boolean } | null {
 	const tracks = storedTracks(questions)
 	const best = fresh[0]
 	const playing = pickStoredTrack(tracks)
 	if (!best || !playing || playing.track.id === best.id) return null
+	const current = fresh.find((track) => track.id === playing.track.id)
+	if (current && (best.score ?? 0) - (current.score ?? 0) < margin) return null
 	const earliest = Math.min(...tracks.map((track) => Date.parse(track.createdAt)))
 	const createdAt = new Date(earliest - 1).toISOString()
 	const kept = questions.find((question) => tracks.some((track) => track.id === question.id && track.track.id === best.id))

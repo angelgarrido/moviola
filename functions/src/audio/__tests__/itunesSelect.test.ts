@@ -38,6 +38,7 @@ describe('choosing an iTunes soundtrack track', () => {
 			album: "Jaws (The Collector's Edition Soundtrack)",
 			previewUrl: preview(6),
 			link: 'https://music.apple.com/es/album/x/1?i=6&uo=4',
+			score: 6,
 		})
 	})
 
@@ -94,9 +95,10 @@ describe('choosing several tracks of a film', () => {
 		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['6', '5', '11'])
 	})
 
-	it("puts the score album's opening track first when no name says it is the theme", () => {
+	// On real scores the opening track is often a minor cue («Totally Fine», «Never an Absolution»)
+	it("keeps iTunes' order on a score when no name says it is the theme, whatever the track number", () => {
 		const results = [song(13, 'The Shark Cage Fugue', album, '1975-06-20', { trackNumber: 7 }), song(14, 'Ballet', album, '1975-06-20', { trackNumber: 1 })]
-		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['14', '13'])
+		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['13', '14'])
 	})
 
 	it('still puts a named theme above an opening track, and the film-year album above both', () => {
@@ -140,7 +142,7 @@ describe('choosing several tracks of a film', () => {
 		expect(pickSoundtrackTracks(results, star).map((track) => track.title)).toEqual(['Shallow', 'Always Remember Us This Way', "I'll Never Love Again (Film Version)"])
 	})
 
-	it('gives the opening-track bonus only to an album by one artist, which is a score', () => {
+	it('gives no bonus to the opening track of a song album', () => {
 		const songs = 'Grease (Original Motion Picture Soundtrack)'
 		const grease = { title: 'Grease', year: 1978 }
 		const results = [
@@ -159,10 +161,21 @@ describe('choosing several tracks of a film', () => {
 		},
 	)
 
-	it('puts a piece found in several versions above one found once, as the better known', () => {
-		const album = "Jaws (The Collector's Edition Soundtrack)"
-		const results = [song(70, 'Shark Cage', album, '1975-06-20'), song(71, 'Out to Sea', album, '1975-06-20'), song(72, 'Out to Sea', 'Jaws (Soundtrack - Deluxe)', '1975-06-20')]
-		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['71', '70'])
+	describe('a piece found in several versions or albums', () => {
+		const grease = { title: 'Grease', year: 1978 }
+		const songs = (artists: string[]) => [
+			song(70, 'Sandy', 'Grease (Original Soundtrack)', '1978-01-01', { artistName: artists[0] }),
+			song(71, 'Summer Nights', 'Grease (Original Soundtrack)', '1978-01-01', { artistName: artists[1] }),
+			song(72, 'Summer Nights', 'Grease (Deluxe Soundtrack)', '1978-01-01', { artistName: artists[1] }),
+		]
+
+		it('ranks above one found once on a song album, as the better-known song', () => {
+			expect(pickSoundtrackTracks(songs(['John Travolta', 'Olivia Newton-John']), grease).map((track) => track.id)).toEqual(['71', '70'])
+		})
+
+		it("gets no bonus on a score, where it is often a minor cue: iTunes' order stays", () => {
+			expect(pickSoundtrackTracks(songs(['John Williams', 'John Williams']), grease).map((track) => track.id)).toEqual(['70', '71'])
+		})
 	})
 
 	it.each([
