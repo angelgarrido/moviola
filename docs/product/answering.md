@@ -10,3 +10,12 @@ Moviola is played in one room, out loud: people talk, shout the answer and steal
 - **Typing** the title is the option for groups that prefer it; it uses the controller's title search.
 
 Honesty is social, not technical: the room keeps the judge fair. The full rules are in [`docs/user/rules.md`](../user/rules.md).
+
+## What the phone shows
+
+The TV and the phone have different jobs. The TV shows the question and its options to the room; a team's phone needs the whole question and its own answer buttons.
+
+- **When the stage is words** (a lightning question, a «Quiz» question, curiosities, a synopsis, characters, and the lightning round's «Fin de la ronda» summary), the phone shows it as a card that wraps at the phone's width, with the film's title and a small poster. Nothing is cut off; if the screen is short, the buttons below scroll.
+- **The options are never in that card.** On a phone they appear only as the A–D buttons, so they're never shown twice. After a lightning answer the phone shows its own small reveal (its pick and the right one) under the question.
+- **Once a «Quiz» question is answered** the phone shows no card: the controls already say how it went and what to do next.
+- **Pictures** (a frame, a poster, faces, emojis, the soundtrack) keep the small copy of the TV screen.

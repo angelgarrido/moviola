@@ -36,6 +36,7 @@ export default defineConfig({
 				'web/src/invite.ts',
 				'web/src/spatial.ts',
 				'web/src/lightning.ts',
+				'web/src/phoneCard.ts',
 				'functions/src/access.ts',
 				'functions/src/adminAuth.ts',
 				'functions/src/audio/itunesSelect.ts',
