@@ -3,7 +3,7 @@
 // the audio: Apple's terms allow streaming previews, not storing them.
 import { CreatedBy, Difficulty, Domain, AudioProvider as Provider, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../quiz/model.js'
 import type { BankStore } from '../quiz/store.js'
-import { isThemeName } from './itunesSelect.js'
+import { isLesserTake, isThemeName } from './itunesSelect.js'
 import type { AudioProvider, SoundtrackFilm, SoundtrackTrack } from './port.js'
 
 /** A film the bank can file a track under: its TMDB id names the entity (`film:<id>`) */
@@ -48,6 +48,9 @@ export function soundtrackQuestion(film: BankFilm, track: SoundtrackTrack, deps:
 export interface StoredTrack {
 	id: string
 	shown: number
+	/** The players' votes on it after a soundtrack turn */
+	likes: number
+	dislikes: number
 	/** When it was kept: a film's tracks are kept one after another, best first, so this keeps their rank */
 	createdAt: string
 	track: SoundtrackTrack
@@ -63,6 +66,8 @@ export function storedTracks(questions: Question[]): StoredTrack[] {
 		tracks.push({
 			id: question.id,
 			shown: question.shown,
+			likes: question.likes,
+			dislikes: question.dislikes,
 			createdAt: question.createdAt,
 			track: { provider: 'itunes', id: track.id, title: track.title, artist: track.artist, album: track.album ?? '', previewUrl: track.preview, link: track.link ?? '' },
 		})
@@ -70,14 +75,23 @@ export function storedTracks(questions: Question[]): StoredTrack[] {
 	return tracks
 }
 
+/** Fewer dislikes than this and a track is not taken as voted down: one player's taste is not enough */
+const VOTED_DOWN = 2
+
+const votedDown = (track: StoredTrack) => track.dislikes >= VOTED_DOWN && track.dislikes > track.likes
+
 /**
  * The film's most iconic kept track, always the same one: the other pieces were too hard to be fun.
- * A name that says it is the theme first, then the one kept first (the provider's best: tracks are
+ * A track the players voted down goes last, then a lesser take (a reprise, a demo, dialogue…); then
+ * a name that says it is the theme first, then the one kept first (the provider's best: tracks are
  * kept in rank order), then the lower id. Worked out from what is stored, so tracks kept before this
- * rule play their iconic one without a new lookup. The others stay kept, unused.
+ * rule play their iconic one without a new lookup. The others stay kept, unused until a vote demotes the first.
  */
 export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
-	const rank = (a: StoredTrack, b: StoredTrack) => Number(isThemeName(b.track.title)) - Number(isThemeName(a.track.title)) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+	const down = (track: StoredTrack) => Number(votedDown(track))
+	const lesser = (track: StoredTrack) => Number(isLesserTake(track.track.title))
+	const theme = (track: StoredTrack) => Number(isThemeName(track.track.title))
+	const rank = (a: StoredTrack, b: StoredTrack) => down(a) - down(b) || lesser(a) - lesser(b) || theme(b) - theme(a) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
 	return [...tracks].sort(rank)[0] ?? null
 }
 

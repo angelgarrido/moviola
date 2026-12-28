@@ -15,7 +15,7 @@ import { attentionKey, padStep, tvLine } from './narrate'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
-import { beat, clockTicks, mosaicCells, REVEAL_DONE, revealShare } from './tempo'
+import { beat, clockTicks, REVEAL_DONE } from './tempo'
 import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb } from './types'
 
 export interface UiContext {
@@ -290,6 +290,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	const TILE_LIFT_SECONDS = 0.5
 
 	/** Covers that lift one by one, in an order every screen agrees on because it comes from the poster's path */
+	/**
+	 * Where the zoom-out starts, picked from the poster's path so every screen zooms on the same spot.
+	 * In the middle band, away from the edges where a poster puts its credits and the detail is often bare.
+	 */
+	function zoomFocus(path: string) {
+		const seed = [...path].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7)
+		return `${30 + (seed % 41)}% ${25 + ((seed >>> 8) % 41)}%`
+	}
+
 	function tilesHtml(path: string) {
 		const COUNT = 35
 		let seed = [...path].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7)
@@ -418,8 +427,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const src = esc(imageUrl(clue.path, 'w780'))
 			if (!clue.effect) return `${kicker}<div class="clue-poster blur-${clue.blur}"><img alt="" src="${src}"></div>`
 			// Timed: the same markup for the whole turn; the reveal runs as animations synced to the clock
-			const cover = clue.effect === 'tiles' ? tilesHtml(clue.path) : clue.effect === 'spotlight' ? '<div class="spot"></div>' : clue.effect === 'pixels' ? '<canvas class="pixels"></canvas>' : ''
-			return `${kicker}<div class="clue-poster timed fx-${clue.effect} blur-${clue.blur}"><img alt="" src="${src}">${cover}</div>`
+			const cover = clue.effect === 'tiles' ? tilesHtml(clue.path) : clue.effect === 'spotlight' ? '<div class="spot"></div>' : ''
+			const focus = clue.effect === 'zoom' ? ` style="transform-origin: ${zoomFocus(clue.path)}"` : ''
+			return `${kicker}<div class="clue-poster timed fx-${clue.effect} blur-${clue.blur}"><img alt="" src="${src}"${focus}>${cover}</div>`
 		}
 		if (clue.kind === 'cast') {
 			const person = (p: { name: string; photo?: string; voice?: boolean }) =>
@@ -474,8 +484,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	const answerClock = localClock()
 	let tickTimer = 0
 	let clockBeats = 0
-	/** Only the latest mosaic loop draws: a resync starts a new one and the old one bows out */
-	let pixelsRun = 0
 
 	/**
 	 * Lines the poster's reveal and the time bar up with the screen's clocks, and pauses them when
@@ -491,7 +499,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				// Restart the animations so they read the new delay
 				for (const el of box.querySelectorAll('.timed img, .timed .spot, .tiles i')) replay(el, 'go')
 			}
-			drawPixels() // one frame even when stopped, so a screen joining mid-turn shows the right mosaic
 		}
 		const timer = s.timer
 		const wasRunning = answerClock.isRunning()
@@ -507,36 +514,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A tick rings when a clock starts or resumes; a resync mid-run keeps the cadence
 			if (ctx.role === 'host') scheduleTick(timer, !wasRunning)
 		}
-	}
-
-	/** The mosaic effect: the poster drawn tiny and blown up, a little finer each frame */
-	function drawPixels() {
-		const canvas = root.querySelector<HTMLCanvasElement>('.fx-pixels canvas')
-		const img = root.querySelector<HTMLImageElement>('.fx-pixels img')
-		if (!canvas || !img) return
-		const run = ++pixelsRun
-		// A freshly inserted poster may still be loading: draw once it has arrived
-		if (!img.complete) return img.addEventListener('load', () => run === pixelsRun && drawPixels(), { once: true })
-		const draw = () => {
-			const unveil = snap?.unveil
-			if (run !== pixelsRun || !unveil || !canvas.isConnected) return
-			const progress = Math.min(1, unveilClock.now() / unveil.total)
-			const whole = revealShare(progress) >= 1 // a little before time is up: the poster itself
-			canvas.hidden = whole
-			canvas.parentElement?.classList.toggle('done', whole)
-			const width = (canvas.width = canvas.clientWidth || 200)
-			const height = (canvas.height = canvas.clientHeight || 300)
-			const cells = mosaicCells(progress) // a few big blocks first, twice as fine at each equal step
-			const g = canvas.getContext('2d')
-			if (g && img.complete && img.naturalWidth) {
-				g.imageSmoothingEnabled = false
-				const rows = Math.max(1, Math.round((cells * height) / width))
-				g.drawImage(img, 0, 0, cells, rows)
-				g.drawImage(canvas, 0, 0, cells, rows, 0, 0, width, height)
-			}
-			if (unveilClock.isRunning() && progress < 1) requestAnimationFrame(draw)
-		}
-		requestAnimationFrame(draw)
 	}
 
 	/** Tension under the clock: a clock's tic-tac that speeds up as time runs out, an alarm at the very end */

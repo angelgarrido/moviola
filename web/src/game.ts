@@ -5,7 +5,7 @@
 import { fitsDeck } from './catalog'
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, pickWeighted, soundtrackClue } from './clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
 import {
 	type BankCuriosity,
 	type BankQuestion,
@@ -22,7 +22,7 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
+import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = {
@@ -72,7 +72,6 @@ const POSTER_STEP_MS = POSTER_MS / 3
 /** The screens open the curtain and count 3-2-1 first: the clock waits for them */
 export const POSTER_LEAD_MS = 2000
 const BUSY_RETRY_MS = 100
-const POSTER_EFFECTS: PosterEffect[] = ['blur', 'pixels', 'tiles', 'spotlight']
 const TRAILER_MS = 6200
 
 export interface Deps {

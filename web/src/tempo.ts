@@ -19,18 +19,6 @@ export function beat(leftMs: number, totalMs: number): { gap: number; alarm: boo
 
 /** The share of the clock at which the poster is completely revealed */
 export const REVEAL_DONE = 0.9
-const MOSAIC_FIRST = 4
-const MOSAIC_LAST = 64
-
-/** How far the reveal has got (0 to 1) when `progress` (0 to 1) of the clock has gone */
-export function revealShare(progress: number): number {
-	return Number.isFinite(progress) ? Math.min(1, Math.max(0, progress / REVEAL_DONE)) : 0
-}
-
-/** Blocks across the mosaic: 4, 8, 16, 32 and 64 at equal steps of the reveal */
-export function mosaicCells(progress: number): number {
-	return Math.round(MOSAIC_FIRST * (MOSAIC_LAST / MOSAIC_FIRST) ** revealShare(progress))
-}
 
 /**
  * Whether the clock ticks on this turn. Not over a soundtrack clip: the tic-tac and the alarm would

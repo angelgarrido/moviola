@@ -84,7 +84,7 @@ describe('a soundtrack track kept in the question bank', () => {
 	})
 
 	it('reads back as the same track', () => {
-		expect(storedTracks([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual([{ id: 'q1', shown: 0, createdAt: '2026-12-27T20:00:00.000Z', track: TRACK }])
+		expect(storedTracks([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual([{ id: 'q1', shown: 0, likes: 0, dislikes: 0, createdAt: '2026-12-27T20:00:00.000Z', track: TRACK }])
 	})
 
 	it.each([
@@ -124,12 +124,16 @@ describe("finding a film's soundtrack", () => {
 	})
 
 	describe('picking the iconic stored track', () => {
-		const t = (id: string, title: string, createdAt: string, shown = 0) => ({ id, shown, createdAt, track: { ...TRACK, title } })
+		const t = (id: string, title: string, createdAt: string, shown = 0, likes = 0, dislikes = 0) => ({ id, shown, likes, dislikes, createdAt, track: { ...TRACK, title } })
 		it.each([
 			['a theme over earlier, less played pieces', [t('a', 'Out to Sea', '2026-12-28T08:00:00.001Z'), t('b', 'Main Title and First Victim', '2026-12-28T08:00:00.050Z', 9)], 'b'],
 			['a Spanish main theme', [t('a', 'El Juego del Tesoro', '2026-12-28T08:00:00.001Z'), t('b', 'Tema Principal (Coro)', '2026-12-28T08:00:00.050Z')], 'b'],
 			['without a theme, the one kept first: the provider ranked it best', [t('b', 'The Lonely Goatherd', '2026-12-28T08:59:07.790Z'), t('a', 'Do Ré Mi', '2026-12-28T08:59:07.746Z', 5)], 'a'],
 			['two themes: the one kept first', [t('b', 'Love Theme', '2026-12-28T08:00:00.050Z'), t('a', 'Opening', '2026-12-28T08:00:00.001Z')], 'a'],
+			['a plain piece over an earlier reprise', [t('a', 'Shallow (Reprise)', '2026-12-28T08:00:00.001Z'), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'b'],
+			['a piece over a theme the players voted down', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z', 5, 0, 3), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'b'],
+			['a theme with one dislike still: one vote is not enough', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z', 5, 0, 1), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'a'],
+			['a theme liked as much as disliked still', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z', 5, 3, 3), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'a'],
 			['the same time: the lower id, so every screen plays the same one', [t('b', 'Kay', '2026-12-28T08:00:00.001Z'), t('a', 'May', '2026-12-28T08:00:00.001Z')], 'a'],
 		])('prefers %s', (_, tracks, id) => {
 			expect(pickStoredTrack(tracks)?.id).toBe(id)
