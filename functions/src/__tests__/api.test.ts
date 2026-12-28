@@ -262,6 +262,19 @@ describe('the films the bank has turn content for', () => {
 	})
 
 	it.each([
+		['the categories it is asked for', { cats: [0, 8] }, [0, 8]],
+		['no categories when they are not a list of whole numbers', { cats: ['x'] }, []],
+		['no categories when none come', undefined, []],
+	])('logs one line per game with %s and how many films each kind has, and no token', async (_, body, cats) => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		const token = await hostToken()
+		await call('POST', '/quiz/content-films', { token, body })
+		expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ route: 'quiz/content-films', cats, emoji: 1, quiz: 1, curiosities: 1 }])
+		expect(JSON.stringify(log.mock.calls)).not.toContain(token)
+		log.mockRestore()
+	})
+
+	it.each([
 		['no token', undefined, 401],
 		['a phone', 'pad', 403],
 		['a viewer', 'viewer', 403],
