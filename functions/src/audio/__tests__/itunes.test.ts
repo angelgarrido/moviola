@@ -97,6 +97,17 @@ describe('finding a film soundtrack on recorded iTunes answers', () => {
 		expect(tracks.map((track) => track.title)).toEqual(['Time Go Fishing', 'A Moment', 'You Were Loved (Burial)'])
 	})
 
+	it.each([
+		[{ title: 'Cadena perpetua', original: 'The Shawshank Redemption', year: 1994 }, 'Shawshank Prison (Stoic Theme)'],
+		[{ title: 'El padrino II', original: 'The Godfather Part II', year: 1974 }, 'Main Title / The Immigrant'],
+		[{ title: 'Parásitos', original: '기생충', year: 2019 }, 'Opening'],
+		[{ title: 'Your name', original: '君の名は。', year: 2016 }, 'Theme of Mitsuha'],
+		[{ title: 'Cinema Paradiso', original: 'Nuovo Cinema Paradiso', year: 1988 }, "Tema d'amore (Love Theme)"],
+	])('%o: the iconic piece comes first, the one the game plays', async (film, title) => {
+		const [first] = await itunesWith(recordedGet([])).soundtracks(film)
+		expect(first.title).toBe(title)
+	})
+
 	it('treats an answer that is not OK as an error', async () => {
 		await expect(itunesWith(async () => new Response('', { status: 503 })).soundtracks({ title: 'X', year: 2000 })).rejects.toThrow('503')
 	})

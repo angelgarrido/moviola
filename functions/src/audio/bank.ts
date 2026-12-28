@@ -3,6 +3,7 @@
 // the audio: Apple's terms allow streaming previews, not storing them.
 import { CreatedBy, Difficulty, Domain, AudioProvider as Provider, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../quiz/model.js'
 import type { BankStore } from '../quiz/store.js'
+import { isThemeName } from './itunesSelect.js'
 import type { AudioProvider, SoundtrackFilm, SoundtrackTrack } from './port.js'
 
 /** A film the bank can file a track under: its TMDB id names the entity (`film:<id>`) */
@@ -47,6 +48,8 @@ export function soundtrackQuestion(film: BankFilm, track: SoundtrackTrack, deps:
 export interface StoredTrack {
 	id: string
 	shown: number
+	/** When it was kept: a film's tracks are kept one after another, best first, so this keeps their rank */
+	createdAt: string
 	track: SoundtrackTrack
 }
 
@@ -60,15 +63,22 @@ export function storedTracks(questions: Question[]): StoredTrack[] {
 		tracks.push({
 			id: question.id,
 			shown: question.shown,
+			createdAt: question.createdAt,
 			track: { provider: 'itunes', id: track.id, title: track.title, artist: track.artist, album: track.album ?? '', previewUrl: track.preview, link: track.link ?? '' },
 		})
 	}
 	return tracks
 }
 
-/** The track played least, so a film's pieces take turns; the first one on a tie */
+/**
+ * The film's most iconic kept track, always the same one: the other pieces were too hard to be fun.
+ * A name that says it is the theme first, then the one kept first (the provider's best: tracks are
+ * kept in rank order), then the lower id. Worked out from what is stored, so tracks kept before this
+ * rule play their iconic one without a new lookup. The others stay kept, unused.
+ */
 export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
-	return tracks.reduce<StoredTrack | null>((best, stored) => (!best || stored.shown < best.shown ? stored : best), null)
+	const rank = (a: StoredTrack, b: StoredTrack) => Number(isThemeName(b.track.title)) - Number(isThemeName(a.track.title)) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+	return [...tracks].sort(rank)[0] ?? null
 }
 
 /** Where a lookup's track came from, for the API's log: a failed provider call is otherwise silent */
@@ -76,7 +86,7 @@ export type SoundtrackOutcome = { outcome: 'bank-hit' | 'provider-hit' | 'none' 
 
 /**
  * A track for the film's turn: from the bank when it has some, else from the provider, keeping all it
- * finds. A track played from the bank counts as shown, which is what makes the next turn pick another.
+ * finds. A track played from the bank counts as shown, for the bank's numbers.
  * The bank only saves calls: a bank that can't be read or written still lets the turn play.
  */
 export async function findSoundtrack(

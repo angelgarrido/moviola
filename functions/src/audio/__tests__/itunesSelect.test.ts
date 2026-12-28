@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ItunesSong, itunesSearchUrl, itunesTerms, pickSoundtrackTrack, pickSoundtrackTracks } from '../itunesSelect'
+import { type ItunesSong, isThemeName, itunesSearchUrl, itunesTerms, pickSoundtrackTrack, pickSoundtrackTracks } from '../itunesSelect'
 
 const preview = (n: number) => `https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/8a/mzaf_${n}.plus.aac.p.m4a`
 const song = (trackId: number, trackName: string, collectionName: string, releaseDate: string, extra: Partial<ItunesSong> = {}): ItunesSong => ({
@@ -78,6 +78,28 @@ describe('choosing several tracks of a film', () => {
 		const results = [...JAWS, song(11, 'The Shark Cage Fugue', album, '1975-06-20T07:00:00Z'), song(12, 'Main Title (Theme From Jaws)', album, '1975-06-20T07:00:00Z')]
 		// 12 is named after the film ("Theme From Jaws"): left out, so the theme is "Main Title and First Victim"
 		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['6', '5', '11'])
+	})
+
+	it("puts the score album's opening track first when no name says it is the theme", () => {
+		const results = [song(13, 'The Shark Cage Fugue', album, '1975-06-20', { trackNumber: 7 }), song(14, 'Ballet', album, '1975-06-20', { trackNumber: 1 })]
+		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['14', '13'])
+	})
+
+	it('still puts a named theme above an opening track, and the film-year album above both', () => {
+		const results = [
+			song(15, 'Shark Attack', 'Jaws (Original Motion Picture Score - Remastered)', '2025-06-20', { trackNumber: 1 }),
+			song(16, 'Ballet', album, '1975-06-20', { trackNumber: 1 }),
+			song(17, 'Main Theme', album, '1975-06-20', { trackNumber: 9 }),
+		]
+		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['17', '16', '15'])
+	})
+
+	it.each(['Main Title', 'Main Titles', 'Theme of Mitsuha', 'Opening', 'Prologue', 'Tema principal', 'Overture'])('takes «%s» for a theme', (name) => {
+		expect(isThemeName(name)).toBe(true)
+	})
+
+	it.each(['End Title', 'End Credits', 'Out to Sea'])('does not take «%s» for a theme', (name) => {
+		expect(isThemeName(name)).toBe(false)
 	})
 
 	it('keeps at most the number asked for, three by default', () => {
