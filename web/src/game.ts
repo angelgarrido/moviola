@@ -4,7 +4,7 @@
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, pickWeighted, soundtrackClue } from './clues'
-import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, pickBank } from './lightning'
+import { type BankQuestion, type Built, buildLightning, countFilm, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, perFilmCap, pickBank } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
@@ -28,6 +28,8 @@ export const MAX_TEAMS = 6
 const TRIES_PER_TURN = 2
 /** Past this, a draw replays a played movie rather than keep the screen waiting on more pages */
 const REFILLS_PER_DRAW = 5
+/** How many films a turn draws past one of a saga already played before it gives up and plays it */
+const SAGA_REDRAWS = 5
 const HINT_FRAME_MS = 1000
 /** The timed poster reveals itself over this long; its value drops a point every third of it */
 export const POSTER_MS = 15000
@@ -69,6 +71,11 @@ export interface Deps {
 	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 	/** The film's plot in emojis from the question bank, or null. Without it no turn is an «Emojis» turn. */
 	emojis?: (film: { id: number }) => Promise<string | null>
+	/**
+	 * The TMDB ids of the films the bank has emojis for. With it, an «Emojis» turn draws one of them from
+	 * the pool: few films have emojis, and a film drawn at random almost never does.
+	 */
+	emojiFilms?: () => Promise<number[]>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
 	/** The solo player's best score on this screen; without it a solo game keeps no record */
@@ -310,8 +317,12 @@ export class Game {
 	private yearHints = new Map<number, string[]>()
 	/** The keys of every lightning question asked in this game (`Built.keys`), so none comes back in a later round */
 	private lightningAsked = new Set<string>()
+	/** The TMDB collections (sagas) of the films played in this game's turns, so a game has one film of each */
+	private sagasPlayed = new Set<number>()
 	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
 	private bankGame = 0
+	/** The films with emojis in the bank, asked for once per screen (`Deps.emojiFilms`) */
+	private emojiFilmIds: Promise<Set<number>> | null = null
 
 	constructor(
 		private readonly deps: Deps,
@@ -519,6 +530,7 @@ export class Game {
 		this.bankUsed.clear()
 		this.yearHints.clear()
 		this.lightningAsked.clear()
+		this.sagasPlayed.clear()
 		this.directorFilms.clear()
 		this.bankGame++
 		try {
@@ -580,7 +592,7 @@ export class Game {
 			if (s.phase !== 'end') return
 			return cmd.a === 'again' ? this.start() : this.backToLobby()
 		}
-		if (s.phase === 'lightning') return cmd.a === 'pick' ? this.pick(teamId, cmd.i) : undefined
+		if (s.phase === 'lightning') return cmd.a === 'pick' ? this.pick(teamId, cmd.i) : cmd.a === 'next' ? this.skipLightningWait() : undefined
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
 		if ((s.phase === 'reveal' || s.phase === 'pass') && cmd.a === 'wait') return this.holdAutoPress()
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
@@ -643,9 +655,10 @@ export class Game {
 		this.emit()
 		const game = this.gameId
 		try {
-			const movie = await this.draw()
-			const { main, extra, detail } = await this.loadFrames(movie)
-			const picked = await this.lookUpClue(detail, movie)
+			// Only awaited for an «Emojis» turn: a plain draw keeps its timing
+			const listed = this.rollsEmojiFilm() ? await this.drawEmojiFilm() : null
+			const { movie, main, extra, detail } = listed ? { movie: listed, ...(await this.loadFrames(listed)) } : await this.drawOutsidePlayedSagas()
+			const picked = (listed && (await this.emojiLevels(movie, detail))) || (await this.lookUpClue(detail, movie))
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
 			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
@@ -1347,28 +1360,36 @@ export class Game {
 	}
 
 	/** Up to two bank questions about films seen in this game, by weight; none played in this game or lately on this screen */
-	private bankRound(): Built[] {
+	private bankRound(perFilm: Map<string, number>): Built[] {
 		const recent = this.deps.bank?.recent
 		const candidates = pickBank(this.bankPool, this.bankPool.length, (id) => this.bankUsed.has(id) || !!recent?.has(id), this.deps.random)
 		const out: Built[] = []
-		for (const q of candidates) {
-			const film = this.films.find((f) => f.id === q.film)
-			const built = film && fromBank(q, film, this.deps.random, this.films)
-			// The bank may keep the same question twice under different ids, or one the game asked already
-			if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
-			for (const key of built.keys) this.lightningAsked.add(key)
-			out.push(built)
-			if (out.length >= BANK_PER_ROUND) break
+		// A film with many bank questions would otherwise take both places: first one per film, then any
+		for (const most of [1, perFilmCap(this.films.length)]) {
+			for (const q of candidates) {
+				if (out.length >= BANK_PER_ROUND) break
+				const film = this.films.find((f) => f.id === q.film)
+				if (!film || (perFilm.get(film.title) ?? 0) >= most || out.some((built) => built.question.bank === q.id)) continue
+				const built = fromBank(q, film, this.deps.random, this.films)
+				// The bank may keep the same question twice under different ids, or one the game asked already
+				if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
+				for (const key of built.keys) this.lightningAsked.add(key)
+				countFilm(perFilm, built.film)
+				out.push(built)
+			}
 		}
 		return out
 	}
 
 	private startLightning() {
-		const bank = this.bankRound()
+		// The round's questions about each film, the bank's and the generated ones, so no film takes it
+		const perFilm = new Map<string, number>()
+		const bank = this.bankRound(perFilm)
 		const generated = buildLightning(this.films, this.deps.random, {
 			count: LIGHTNING_QUESTIONS - bank.length,
 			directorFilms: this.directorFilms,
 			asked: this.lightningAsked,
+			perFilm,
 			yearHints: this.yearHints,
 		})
 		const questions = shuffle([...bank, ...generated], this.deps.random)
@@ -1394,7 +1415,7 @@ export class Game {
 			this.bankUsed.add(banked)
 			this.deps.bank?.recent.add(banked)
 		}
-		Object.assign(this.snap, { phase: 'lightning', timer: { total: LIGHTNING_ASK_MS, elapsed: 0, running: true } })
+		Object.assign(this.snap, { phase: 'lightning', timer: { total: LIGHTNING_ASK_MS, elapsed: 0, running: true }, autoPress: undefined })
 		this.snap.lightning = { index, total: blitz.questions.length, question: blitz.questions[index].question, answered: [] }
 		this.emit()
 		void this.deps.sleep(LIGHTNING_ASK_MS).then(() => {
@@ -1430,14 +1451,41 @@ export class Game {
 		const picks = this.snap.teams.map((team) => blitz.picks.get(team.id)?.i ?? null)
 		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b), picks }
 		this.snap.timer = undefined
+		const wait = blitz.questions[index].question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS
+		// The phones draw this countdown on their «Siguiente», which skips it (`skipLightningWait`)
+		this.snap.autoPress = { total: wait, paused: false }
 		this.emit()
-		void this.deps.sleep(blitz.questions[index].question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS).then(() => {
-			if (this.blitz?.id !== id || this.blitz.index !== index) return
-			if (index + 1 < this.blitz.questions.length) {
-				this.blitz.index++
-				this.askLightning()
-			} else this.endLightning()
+		void this.deps.sleep(wait).then(() => {
+			if (this.blitz?.id === id && this.blitz.index === index && !this.snap.lightning?.done) this.afterReveal()
 		})
+	}
+
+	/** From a revealed answer to the next question, or to the summary after the last one */
+	private afterReveal() {
+		const blitz = this.blitz!
+		if (blitz.index + 1 < blitz.questions.length) {
+			blitz.index++
+			this.askLightning()
+		} else this.endLightning()
+	}
+
+	/**
+	 * «Siguiente» from any team: the revealed answer or the summary moves on now instead of after its
+	 * wait. The waits check the question and the round, so the one skipped does nothing when it ends.
+	 */
+	private skipLightningWait() {
+		const l = this.snap.lightning
+		if (!this.blitz || !l) return
+		if (l.done) return this.closeLightning()
+		if (l.reveal) this.afterReveal()
+	}
+
+	/** The summary goes and the game carries on */
+	private closeLightning() {
+		this.blitz = null
+		this.snap.lightning = undefined
+		this.snap.autoPress = undefined
+		this.toNextTurn()
 	}
 
 	/**
@@ -1469,12 +1517,11 @@ export class Game {
 		this.snap.lightning!.done = solo
 			? { right: [...blitz.right], bonus: null, fastest: null, perfect, ...(bank.length ? { bank } : {}) }
 			: { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
+		const wait = bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS
+		this.snap.autoPress = { total: wait, paused: false }
 		this.emit()
-		void this.deps.sleep(bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS).then(() => {
-			if (this.blitz?.id !== id) return
-			this.blitz = null
-			this.snap.lightning = undefined
-			this.toNextTurn()
+		void this.deps.sleep(wait).then(() => {
+			if (this.blitz?.id === id) this.closeLightning()
 		})
 	}
 
@@ -1612,6 +1659,59 @@ export class Game {
 		}
 		const movie = this.pool.pop() ?? this.replays.pop()
 		if (!movie) throw new Error(this.seen.size ? 'Se han acabado las películas de estas categorías.' : 'No hay películas suficientes en las categorías elegidas.')
+		this.deps.played.add(movie.id)
+		return movie
+	}
+
+	/**
+	 * A film and its frames, drawing again while it belongs to a collection already played in this game:
+	 * a page of the most voted films can bring a whole saga («Jungla de cristal» 1 to 5). The collection
+	 * is only known from the details, so each redraw costs a details call; after a few the film plays anyway.
+	 * Only the turns' films count: the first cards are drawn without their details.
+	 */
+	private async drawOutsidePlayedSagas() {
+		for (let redraws = 0; ; redraws++) {
+			const movie = await this.draw()
+			const frames = await this.loadFrames(movie)
+			const saga = movie.saga?.id
+			if (saga !== undefined && this.sagasPlayed.has(saga) && redraws < SAGA_REDRAWS) {
+				this.replays.unshift(movie) // not lost: it comes back, last of all, once nothing else is left
+				continue
+			}
+			if (saga !== undefined) this.sagasPlayed.add(saga)
+			return { movie, ...frames }
+		}
+	}
+
+	/**
+	 * For a turn whose kind rolls «Emojis», a film from the pool that the bank has emojis for, or null to
+	 * draw as usual. The kind is rolled with the same weights as the clue itself, so «Emojis» comes up as
+	 * often as it would if every film had emojis. Only with `Deps.emojiFilms`.
+	 */
+	private rollsEmojiFilm(): boolean {
+		const chosen = this.snap.opts.clues ?? []
+		if (!this.deps.emojis || !this.deps.emojiFilms || !chosen.includes('emoji')) return false
+		return pickWeighted(chosen, (kind) => CLUE_WEIGHTS[kind], this.deps.random()) === 'emoji'
+	}
+
+	private async drawEmojiFilm(): Promise<Movie | null> {
+		this.emojiFilmIds ??= this.deps.emojiFilms!().then(
+			(ids) => new Set(Array.isArray(ids) ? ids : []),
+			() => {
+				// Not kept: a later turn asks again
+				this.emojiFilmIds = null
+				return new Set<number>()
+			},
+		)
+		const ids = await this.emojiFilmIds
+		if (!ids.size) return null
+		// The first turn finds the pool empty: fill it as a draw would
+		if (!this.pool.length && this.decks.some((deck) => !deck.empty)) await this.refill()
+		// From the end, like a draw: the pool is taken from its top
+		let at = this.pool.length - 1
+		while (at >= 0 && !ids.has(this.pool[at].id)) at--
+		if (at < 0) return null
+		const [movie] = this.pool.splice(at, 1)
 		this.deps.played.add(movie.id)
 		return movie
 	}

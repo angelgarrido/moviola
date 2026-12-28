@@ -125,6 +125,61 @@ describe('the lightning round questions', () => {
 	})
 })
 
+describe('a round spreads its questions over the films seen', () => {
+	/** How many of the round's questions are about each film (the film above it, or the one it asks to name) */
+	const about = ({ question, answer }: ReturnType<typeof buildLightning>[number]) =>
+		question.film?.title ?? (question.kind === 'frame' || question.kind === 'spanish' ? question.options[answer] : undefined)
+	const perFilm = (round: ReturnType<typeof buildLightning>) => {
+		const counts = new Map<string, number>()
+		for (const built of round) {
+			const title = about(built)
+			if (title) counts.set(title, (counts.get(title) ?? 0) + 1)
+		}
+		return counts
+	}
+
+	it.each([1, 2, 3, 4, 5, 6, 7, 8])('no film gets more than ceil(5 / films) questions (seed %i)', (seed) => {
+		const five = films.slice(0, 5)
+		const round = buildLightning(five, seeded(seed))
+		expect(round).toHaveLength(5)
+		for (const count of perFilm(round).values()) expect(count).toBeLessThanOrEqual(1)
+	})
+
+	it.each([1, 2, 3, 4])('a film with far more data than the rest does not take the round (seed %i)', (seed) => {
+		// As early in a game: the first cards have no cast, frames or box office, only the films of the turns do
+		const rich = film(1, { frames: ['f1', 'f2'], revenue: 10, rating: 7, votes: 900 })
+		const poor = [2, 3, 4, 5].map((i) => film(i, { cast: [] }))
+		const round = buildLightning([rich, ...poor], seeded(seed))
+		expect(round.length).toBeGreaterThanOrEqual(3)
+		expect(perFilm(round).get(rich.title) ?? 0).toBeLessThanOrEqual(1)
+	})
+
+	it('with a single film it may ask about it every time: there is no other', () => {
+		const round = buildLightning([films[0]], seeded(2), { kinds: ['year', 'actor', 'character', 'face'] })
+		expect(round.length).toBeGreaterThan(1)
+		expect(perFilm(round).get(films[0].title)).toBe(round.length)
+	})
+
+	it.each([1, 2, 3, 4, 5, 6])('one actor who leads every film is not the subject of most questions (seed %i)', (seed) => {
+		// A saga's star: the same lead in every film, as in a game with several «Jungla de cristal»
+		const star = { name: 'Estrella', character: 'Héroe', profile: 'star' }
+		const saga = [1, 2, 3, 4, 5].map((i) => film(i, { cast: [star, ...film(i).cast.map((p) => ({ ...p, profile: `p${p.name}` }))] }))
+		const round = buildLightning(saga, seeded(seed), { kinds: ['actor', 'character', 'face'] })
+		expect(round.length).toBeGreaterThanOrEqual(3)
+		const aboutStar = round.filter(({ question, answer }) => question.text.includes(star.name) || question.text.includes(star.character) || question.options[answer] === star.name)
+		expect(aboutStar.length).toBeLessThanOrEqual(1)
+	})
+
+	it('counts the bank questions already in the round', () => {
+		const five = films.slice(0, 5)
+		const perFilmSoFar = new Map([[five[0].title, 1]])
+		for (let seed = 1; seed <= 6; seed++) {
+			const round = buildLightning(five, seeded(seed), { count: 4, perFilm: new Map(perFilmSoFar) })
+			expect(round.some((built) => about(built) === five[0].title)).toBe(false)
+		}
+	})
+})
+
 describe('no question repeats inside a round or across the rounds of a game', () => {
 	it('never asks the same kind of question twice about the same film in a round', () => {
 		const round = buildLightning([film(1)], seeded(3), { kinds: ['actor'], count: 3 })

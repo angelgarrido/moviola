@@ -13,8 +13,12 @@ vi.mock('../quiz/dynamoStore', async () => {
 })
 
 // The bank is tested on its own (quiz/__tests__); here only who may reach it and what it is given
-const bankMock = vi.hoisted(() => ({ questionsForFilms: vi.fn(async () => ({ questions: [{ id: 'q1' }], emojis: [] as unknown[], queued: 1 })), votes: vi.fn(async () => {}) }))
-vi.mock('../quiz/bankRoute', () => ({ bankQuestions: bankMock.questionsForFilms, bankVotes: bankMock.votes }))
+const bankMock = vi.hoisted(() => ({
+	questionsForFilms: vi.fn(async () => ({ questions: [{ id: 'q1' }], emojis: [] as unknown[], queued: 1 })),
+	votes: vi.fn(async () => {}),
+	emojiFilms: vi.fn(async () => [578, 680]),
+}))
+vi.mock('../quiz/bankRoute', () => ({ bankQuestions: bankMock.questionsForFilms, bankVotes: bankMock.votes, emojiFilms: bankMock.emojiFilms }))
 
 import { handler } from '../api'
 import { inviteFor, signToken, verifyToken } from '../token'
@@ -245,6 +249,26 @@ describe('the question bank', () => {
 	])('refuses %s', async (_, body) => {
 		expect((await call('POST', '/quiz/questions', { token: await hostToken(), body })).status).toBe(400)
 		expect(bankMock.questionsForFilms).not.toHaveBeenCalled()
+	})
+})
+
+describe('the films with an emoji plot', () => {
+	afterEach(() => bankMock.emojiFilms.mockClear())
+
+	it('gives the screen the TMDB ids of the films it can play an «Emojis» turn for, and only the ids', async () => {
+		const { status, data } = await call('POST', '/quiz/emoji-films', { token: await hostToken() })
+		expect(status).toBe(200)
+		expect(data).toEqual({ films: [578, 680] })
+	})
+
+	it.each([
+		['no token', undefined, 401],
+		['a phone', 'pad', 403],
+		['a viewer', 'viewer', 403],
+	])('refuses %s', async (_, who, status) => {
+		const token = who === 'pad' ? await padToken() : who === 'viewer' ? await viewerToken() : undefined
+		expect((await call('POST', '/quiz/emoji-films', { token })).status).toBe(status)
+		expect(bankMock.emojiFilms).not.toHaveBeenCalled()
 	})
 })
 

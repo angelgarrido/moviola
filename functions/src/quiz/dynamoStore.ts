@@ -182,6 +182,31 @@ export async function scanBank(table: string, client = defaultClient()): Promise
 }
 
 /**
+ * Where every emoji plot is filed and whether it is active, for `emojiFilmIds` (forGame.ts), by a
+ * filtered scan: the table has no index by type. The API keeps the answer for a while (bankRoute.ts),
+ * so it runs seldom. Not part of BankStore, like scanBank.
+ */
+export async function scanEmojiPlots(table: string, client = defaultClient()): Promise<Pick<Question, 'about' | 'status'>[]> {
+	const plots: Pick<Question, 'about' | 'status'>[] = []
+	let start: Record<string, unknown> | undefined
+	do {
+		const page = await client.send(
+			new ScanCommand({
+				TableName: table,
+				FilterExpression: 'begins_with(pk, :entity) AND begins_with(sk, :q) AND #type = :emoji',
+				ProjectionExpression: 'about, #status',
+				ExpressionAttributeNames: { '#type': 'type', '#status': 'status' },
+				ExpressionAttributeValues: { ':entity': 'entity#', ':q': 'q#', ':emoji': 'emoji-plot' },
+				ExclusiveStartKey: start,
+			}),
+		)
+		plots.push(...((page.Items ?? []) as Pick<Question, 'about' | 'status'>[]))
+		start = page.LastEvaluatedKey
+	} while (start)
+	return plots
+}
+
+/**
  * Writes the `hash#` owner item of every fact and question stored before fingerprints existed
  * (`npm run quiz:backfill-hash`). Idempotent. When two old items share content, the first keeps it and
  * the other is reported, not deleted: the admin decides.

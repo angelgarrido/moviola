@@ -13,6 +13,8 @@ export interface ItunesSong {
 	previewUrl?: string
 	trackViewUrl?: string
 	releaseDate?: string
+	/** The track's place on its album: a score usually opens with its main theme */
+	trackNumber?: number
 }
 
 const ALBUM_WORDS = ['soundtrack', 'motion picture', 'original score', 'banda sonora', 'film score', 'music from the film']
@@ -61,7 +63,7 @@ export function itunesLookupUrl(collectionId: number): string {
 // A version made by someone else, or for singing along: not the film's own music
 const NOT_ORIGINAL = ['karaoke', 'tribute', 'cover', 'made famous', 'originally performed', 'in the style of']
 // Names that say the track is the film's theme, which most players recognise first
-const THEME_WORDS = ['main title', 'main theme', 'theme', 'opening', 'prologue', 'tema principal']
+const THEME_WORDS = ['main title', 'main titles', 'main theme', 'theme', 'opening', 'prologue', 'overture', 'tema principal']
 // A note saying which film a track comes from, as in 'Time Go Fishing (from "Project Hail Mary")'. It
 // names the film, so it is cut from the name before the name is checked or kept.
 const FROM_NOTE = /\s*(\(from\s[^)]*\)|\[from\s[^\]]*\]|-\s+from\s.*$)/gi
@@ -72,6 +74,9 @@ const ARTICLE = /^(the|a|an|el|la|los|las|il|le|les|der|die|das) /
 const piece = (name: string) => plain(name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+-\s+.*$/, ''))
 
 const has = (text: string, words: string[]) => words.some((word) => ` ${plain(text)} `.includes(` ${word} `))
+
+/** Whether a track's name says it is the film's theme, the piece most players recognise first */
+export const isThemeName = (name: string) => has(name, THEME_WORDS)
 
 /** The film's titles in plain words. A title in another script (기생충) has none and is left out. */
 function plainTitles(film: SoundtrackFilm): string[] {
@@ -126,8 +131,9 @@ type Candidate = Required<Pick<ItunesSong, 'trackId' | 'trackName' | 'collection
  * none. A track named after the film or its album, even without the article, is left out: its name
  * would give the answer away (the music itself is the clue). So are karaoke, covers and tributes, and a
  * second version of a piece already taken. A track from an album released the film's year, or the next,
- * ranks above a later reissue, and then the main theme above the other pieces; otherwise iTunes' order,
- * which roughly follows popularity.
+ * ranks above a later reissue, then the main theme above the other pieces, then the album's first two
+ * tracks (where a score puts its theme); otherwise iTunes' order, which roughly follows popularity
+ * (what a song-driven film's most known song needs). The game only ever plays the first (bank.ts).
  */
 export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm, max = 3): SoundtrackTrack[] {
 	const titles = plainTitles(film)
@@ -140,9 +146,10 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 		const giveaways = [...titles, piece(song.collectionName)].filter((title) => title.length >= 2).flatMap((title) => [title, title.replace(ARTICLE, '')])
 		if (!name || has(name, giveaways)) continue
 		if (has(`${song.trackName} ${song.collectionName} ${song.artistName ?? ''}`, NOT_ORIGINAL)) continue
-		const original = released === film.year || released === film.year + 1 ? 2 : 0
-		const theme = has(name, THEME_WORDS) ? 1 : 0
-		candidates.push({ song: song as Candidate, name, score: original + theme })
+		const original = released === film.year || released === film.year + 1 ? 4 : 0
+		const theme = isThemeName(name) ? 2 : 0
+		const opening = song.trackNumber === 1 || song.trackNumber === 2 ? 1 : 0
+		candidates.push({ song: song as Candidate, name, score: original + theme + opening })
 	}
 	// A stable sort: equal scores keep iTunes' order
 	candidates.sort((a, b) => b.score - a.score)

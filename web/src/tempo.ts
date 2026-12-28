@@ -31,3 +31,11 @@ export function revealShare(progress: number): number {
 export function mosaicCells(progress: number): number {
 	return Math.round(MOSAIC_FIRST * (MOSAIC_LAST / MOSAIC_FIRST) ** revealShare(progress))
 }
+
+/**
+ * Whether the clock ticks on this turn. Not over a soundtrack clip: the tic-tac and the alarm would
+ * play on top of the song the room is trying to recognise. The time bar still shows the clock.
+ */
+export function clockTicks(s: { clue?: { kind: string } }): boolean {
+	return s.clue?.kind !== 'soundtrack'
+}

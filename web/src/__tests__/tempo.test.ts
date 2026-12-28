@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALARM_MS, beat, FASTEST_MS, mosaicCells, REVEAL_DONE, revealShare, SLOWEST_MS } from '../tempo'
+import { ALARM_MS, beat, clockTicks, FASTEST_MS, mosaicCells, REVEAL_DONE, revealShare, SLOWEST_MS } from '../tempo'
 
 describe('tension under the clock', () => {
 	it.each([
@@ -62,5 +62,16 @@ describe('the hidden poster keeps pace with its clock', () => {
 
 	it('by a third of the time the mosaic already shows more than twice the detail it began with', () => {
 		expect(mosaicCells(1 / 3)).toBeGreaterThan(8)
+	})
+})
+
+describe('the ticking under the clock', () => {
+	it.each([
+		['a frame', undefined, true],
+		['a quiz clue', { kind: 'cast' as const }, true],
+		['the hidden poster', { kind: 'poster' as const }, true],
+		['a soundtrack clip, which the ticking would play over', { kind: 'soundtrack' as const }, false],
+	])('ticks on %s: %s', (_, clue, ticks) => {
+		expect(clockTicks({ clue })).toBe(ticks)
 	})
 })
