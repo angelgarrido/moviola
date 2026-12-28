@@ -3,7 +3,22 @@
 // Changing a model is one line and a deploy; a new prompt version is a new file plus one line.
 
 import { type Effort, LlmProviderCode } from './llm/provider.js'
-import { CHECK_SCHEMA, EXTRACT_SCHEMA, PLAN_SCHEMA, parseCheck, parseExtract, parsePlan, parseQuotes, parseWrite, QUOTE_SCHEMA, WRITE_SCHEMA } from './outputs.js'
+import {
+	CHECK_SCHEMA,
+	DUB_SCHEMA,
+	EMOJI_SCHEMA,
+	EXTRACT_SCHEMA,
+	PLAN_SCHEMA,
+	parseCheck,
+	parseDub,
+	parseEmoji,
+	parseExtract,
+	parsePlan,
+	parseQuotes,
+	parseWrite,
+	QUOTE_SCHEMA,
+	WRITE_SCHEMA,
+} from './outputs.js'
 
 export enum QuizTask {
 	Extract = 'extract',
@@ -11,6 +26,10 @@ export enum QuizTask {
 	Write = 'write',
 	Check = 'check',
 	Quote = 'quote',
+	/** Which Spanish line on a Wikiquote page is the dub of a famous original one */
+	Dub = 'dub',
+	/** A film's plot in a few emojis */
+	Emoji = 'emoji',
 }
 
 interface TaskProfile<Context, Output> {
@@ -68,7 +87,7 @@ export const TASKS = {
 		effort: 'medium',
 		maxOutputTokens: 8000,
 		timeoutMs: 120_000,
-		prompt: 'check.v1.md',
+		prompt: 'check.v2.md',
 		schema: CHECK_SCHEMA,
 		parse: (json, questionCount: number) => parseCheck(json, questionCount),
 	}),
@@ -81,6 +100,31 @@ export const TASKS = {
 		prompt: 'quote.v1.md',
 		schema: QUOTE_SCHEMA,
 		parse: (json, context: { page: string; entities: string[] }) => parseQuotes(json, context.page, context.entities),
+	}),
+	// Opus, not Haiku: a dub is often a loose translation, and picking the wrong line puts a wrong quote in
+	// the bank that no code check catches (the verbatim check only proves the line is on the page). It runs
+	// once per famous quote, about a hundred calls in all.
+	[QuizTask.Dub]: profile({
+		provider: LlmProviderCode.Anthropic,
+		model: OPUS,
+		effort: 'medium',
+		maxOutputTokens: 2000,
+		timeoutMs: 120_000,
+		prompt: 'dub.v1.md',
+		schema: DUB_SCHEMA,
+		parse: (json, page: string) => parseDub(json, page),
+	}),
+	// Opus: a creative task. A plot in pictures that is guessable but not obvious is where a cheaper model
+	// is weakest, and it is one short call per film.
+	[QuizTask.Emoji]: profile({
+		provider: LlmProviderCode.Anthropic,
+		model: OPUS,
+		effort: 'medium',
+		maxOutputTokens: 2000,
+		timeoutMs: 60_000,
+		prompt: 'emoji.v1.md',
+		schema: EMOJI_SCHEMA,
+		parse: (json, _context: null) => parseEmoji(json),
 	}),
 }
 

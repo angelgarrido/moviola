@@ -2,7 +2,7 @@
 // again: the schema shapes the answer, but only these checks decide what is kept. A malformed answer is
 // null; a bad item inside a good answer is dropped and counted, so a bad prompt shows in the numbers.
 
-import { AnswerType, Difficulty, LIMITS, type QuestionBody, QuestionKind, QuestionPurpose, Topic, validateBody } from './model.js'
+import { AnswerType, Difficulty, emojiProblem, LIMITS, type QuestionBody, QuestionKind, QuestionPurpose, Topic, validateBody } from './model.js'
 
 const str = { type: 'string' }
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -247,4 +247,28 @@ export function parseQuotes(output: unknown, page: string, entities: string[]): 
 			(q.fame as number) <= 5,
 	)
 	return { quotes, dropped: output.quotes.length - quotes.length }
+}
+
+// ── Dub: the Spanish line of a famous original one ─────────────────────────
+
+export const DUB_SCHEMA = obj({ found: { type: 'boolean' }, quote: str })
+
+/**
+ * The Spanish line the model picked, only if it is on the page word for word: it may choose which line
+ * matches the original, never translate or reword one. `quote: null` when there is none to keep.
+ */
+export function parseDub(output: unknown, page: string): { quote: string | null } | null {
+	if (!isRecord(output) || typeof output.found !== 'boolean' || typeof output.quote !== 'string') return null
+	const kept = output.found && isText(output.quote, LIMITS.quote) && quoteIsOnPage(output.quote, page)
+	return { quote: kept ? (output.quote as string).trim() : null }
+}
+
+// ── Emoji: the plot in a few emojis ─────────────────────────────────────────
+
+export const EMOJI_SCHEMA = obj({ emojis: str })
+
+/** The emojis without spaces, or null when they break the rules (letters, digits, flags, too few or many) */
+export function parseEmoji(output: unknown): { emojis: string } | null {
+	if (!isRecord(output) || typeof output.emojis !== 'string' || emojiProblem(output.emojis)) return null
+	return { emojis: output.emojis.replace(/\s+/g, '') }
 }

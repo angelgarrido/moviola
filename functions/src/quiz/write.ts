@@ -47,6 +47,8 @@ export function describeBody(body: QuestionBody): string {
 			return `«${body.quote}»\nRespuesta: ${body.answer}`
 		case QuestionKind.Audio:
 			return `${body.track.title} (${body.track.artist})\nRespuesta: ${body.answer}`
+		case QuestionKind.Emoji:
+			return `${body.emojis}\nRespuesta: ${body.answer}`
 	}
 }
 
@@ -61,6 +63,7 @@ function shownText(body: QuestionBody): string {
 		case QuestionKind.Quote:
 			return body.quote
 		case QuestionKind.Audio:
+		case QuestionKind.Emoji:
 			return ''
 		default:
 			return body.text

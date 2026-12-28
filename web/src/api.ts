@@ -54,9 +54,17 @@ export const joinRoom = (room: string, invite: string): Promise<Session> =>
 export const fetchInvite = (session: Session): Promise<string> =>
 	DEMO ? Promise.resolve(demoInvite(demoRandom)) : post<{ invite: string }>(`rooms/${encodeURIComponent(session.room)}/invite`, {}, session.token).then((data) => data.invite)
 
-/** Demo mode: two made-up bank questions per film, so the lightning round and the votes can be tried without a server */
+/** Demo mode: made-up bank questions per film, so the lightning round and the votes can be tried without a server */
 const demoBank = (films: number[]): BankQuestion[] =>
 	films.flatMap((film) => [
+		{
+			id: `demo-${film}-q`,
+			film,
+			text: '¿De qué película es esta frase?',
+			weight: 1,
+			quote: { line: 'Nunca subestimes a un hombre con un plan y un paraguas.', original: 'Never underestimate a man with a plan and an umbrella.' },
+			answer: { kind: 'film' as const, wrong: [] },
+		},
 		{ id: `demo-${film}-tf`, film, text: 'En el rodaje se usaron más de cien decorados.', weight: 1, answer: { kind: 'true-false' as const, value: film % 2 === 0 } },
 		{ id: `demo-${film}-c`, film, text: '¿Qué animal aparece en la primera escena?', weight: 1, answer: { kind: 'choice' as const, right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
 	])
@@ -64,6 +72,17 @@ const demoBank = (films: number[]): BankQuestion[] =>
 /** The bank's questions about the game's films, answers included: only the screen's token gets them */
 export const fetchBankQuestions = (session: Session, films: number[]): Promise<BankQuestion[]> =>
 	DEMO ? Promise.resolve(demoBank(films)) : post<{ questions: BankQuestion[] }>('quiz/questions', { films }, session.token).then((data) => (Array.isArray(data.questions) ? data.questions : []))
+
+/**
+ * A film's plot in emojis for an «Emojis» turn, from the same bank route as the lightning round (its
+ * `emojis` field); null when the bank has none. Demo mode: the same made-up emojis for every film.
+ */
+export const fetchEmojiPlot = (session: Session, film: number): Promise<string | null> =>
+	DEMO
+		? Promise.resolve('🕵️🌂🚂💎')
+		: post<{ emojis?: { film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) =>
+				Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null,
+			)
 
 /** A lightning round's vote counts, anonymous; demo mode only shows them in the console */
 export const sendBankVotes = (session: Session, votes: BankVoteCounts[]): Promise<void> =>

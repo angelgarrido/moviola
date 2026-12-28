@@ -10,7 +10,7 @@ export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
 export type PosterEffect = 'blur' | 'pixels' | 'tiles' | 'spotlight'
-export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack'
+export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji'
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
 export interface SoundtrackClip {
@@ -28,6 +28,8 @@ export type Clue =
 	| { kind: 'synopsis'; text: string; extra: string[] }
 	/** Played on the screen only. No store link: its address names the album, and so the film. */
 	| { kind: 'soundtrack'; audio: { url: string; by: string }; extra: string[] }
+	/** The plot in emojis, from the question bank */
+	| { kind: 'emoji'; emojis: string; extra: string[] }
 
 export interface Card {
 	year: number
@@ -143,9 +145,20 @@ export interface Snapshot {
 	lightning?: {
 		index: number
 		total: number
-		/** `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed */
-		/** `image`: an actor's photo or a frame to answer about, as a TMDB path only (it gives nothing away) */
-		question: { kind: string; text: string; film?: { title: string; poster?: string }; image?: { path: string; shape: 'face' | 'frame' }; options: string[]; bank?: string }
+		/**
+		 * `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed.
+		 * `image`: an actor's photo or a frame to answer about, as a TMDB path only (it gives nothing away).
+		 * `quote`: what a quote question shows instead of naming its film.
+		 */
+		question: {
+			kind: string
+			text: string
+			film?: { title: string; poster?: string }
+			image?: { path: string; shape: 'face' | 'frame' }
+			quote?: { line: string; original?: string }
+			options: string[]
+			bank?: string
+		}
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
 		/** `bank`: the round's bank questions again, to vote on while the summary is up */

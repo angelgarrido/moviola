@@ -32,6 +32,8 @@ export enum QuestionKind {
 	Quote = 'quote',
 	/** A clip of music: «¿De qué película es esta banda sonora?» */
 	Audio = 'audio',
+	/** «¿Qué película cuentan estos emojis?»: the plot in a few emojis */
+	Emoji = 'emoji',
 }
 
 export enum Topic {
@@ -57,7 +59,8 @@ export enum QuestionType {
 	Trivia = 'trivia',
 	Quote = 'quote',
 	Soundtrack = 'soundtrack',
-	// Room for more: 'title', 'emoji-plot', 'actor-photo', 'frame', 'higher-lower', 'odd-one-out', 'match-character'
+	EmojiPlot = 'emoji-plot',
+	// Room for more: 'title', 'actor-photo', 'frame', 'higher-lower', 'odd-one-out', 'match-character'
 }
 
 export enum Difficulty {
@@ -122,8 +125,14 @@ export type QuestionBody =
 	| { kind: QuestionKind.Number; text: string; answer: number }
 	| { kind: QuestionKind.TrueFalse; text: string; answer: boolean }
 	| { kind: QuestionKind.Truths; text: string; truths: string[]; lie: string }
-	| { kind: QuestionKind.Quote; quote: string; speaker?: string; answer: string; options: string[] }
+	/**
+	 * `quote` is the line as players hear it (the Spanish dub when there is one) and `original` the same
+	 * line in the film's own language, when both are known. Older quotes have only `quote`.
+	 */
+	| { kind: QuestionKind.Quote; quote: string; original?: string; speaker?: string; answer: string; options: string[] }
 	| { kind: QuestionKind.Audio; track: AudioTrack; answer: string; options: string[] }
+	/** `emojis` without spaces; no stored options is fine, the game takes other films from its own pool */
+	| { kind: QuestionKind.Emoji; emojis: string; answer: string; options: string[] }
 
 export interface Source {
 	url: string
@@ -171,12 +180,36 @@ export interface Question {
  * (ADR 0008: readers cope with the old shape): they were all cinema, and their type follows the body.
  */
 export function readQuestion(stored: Question): Question {
-	const fallback = stored.body?.kind === QuestionKind.Quote ? QuestionType.Quote : stored.body?.kind === QuestionKind.Audio ? QuestionType.Soundtrack : QuestionType.Trivia
+	const byKind: Partial<Record<QuestionKind, QuestionType>> = {
+		[QuestionKind.Quote]: QuestionType.Quote,
+		[QuestionKind.Audio]: QuestionType.Soundtrack,
+		[QuestionKind.Emoji]: QuestionType.EmojiPlot,
+	}
+	const fallback = (stored.body && byKind[stored.body.kind]) ?? QuestionType.Trivia
 	return { ...stored, category: stored.category ?? QuestionCategory.Cinema, type: stored.type ?? fallback }
 }
 
 /** Longest texts, in characters, so a question fits the TV and a phone */
 export const LIMITS = { text: 200, answer: 80, option: 80, quote: 240, statement: 160 }
+
+/** How many emojis tell a plot: fewer is a guess, more is a rebus */
+export const EMOJI_COUNT = { min: 3, max: 6 }
+
+/** What may make up one emoji: pictographs and the joiners, selectors, skin tones and tags that build them */
+const EMOJI_PART = /^(?:\p{Extended_Pictographic}|\u200D|\uFE0E|\uFE0F|[\u{1F3FB}-\u{1F3FF}]|[\u{E0020}-\u{E007F}])+$/u
+/**
+ * Pictographs that are letters in disguise (🅰️ 🅱️ ℹ️ Ⓜ️ © ® ™), which could spell the title. Flags are
+ * pairs of regional-indicator letters and keycaps carry a digit, so EMOJI_PART already refuses those.
+ */
+const LETTER_LIKE = /[\u00A9\u00AE\u2122\u2139\u24C2\u{1F100}-\u{1F1FF}]/u
+
+/** What is wrong with an emoji plot, or null: only emojis, between 3 and 6, spaces not counted */
+export function emojiProblem(emojis: string): string | null {
+	const graphemes = [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(emojis.replace(/\s+/g, ''))].map((part) => part.segment)
+	if (graphemes.some((part) => !EMOJI_PART.test(part) || LETTER_LIKE.test(part) || !/\p{Extended_Pictographic}/u.test(part))) return 'emojis: only emoji, no letters, digits or flags'
+	if (graphemes.length < EMOJI_COUNT.min || graphemes.length > EMOJI_COUNT.max) return `emojis: ${EMOJI_COUNT.min} to ${EMOJI_COUNT.max}`
+	return null
+}
 
 const isText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max
 
@@ -229,6 +262,7 @@ export function validateBody(body: unknown): string[] {
 		}
 		case QuestionKind.Quote:
 			if (!isText(b.quote, LIMITS.quote)) problems.push(`quote: required, up to ${LIMITS.quote} characters`)
+			if (b.original !== undefined && !isText(b.original, LIMITS.quote)) problems.push(`original: up to ${LIMITS.quote} characters`)
 			if (b.speaker !== undefined && !isText(b.speaker, LIMITS.option)) problems.push('speaker: up to 80 characters')
 			// No stored options is fine: the game can take three other films from its own pool
 			needAnswer()
@@ -239,6 +273,13 @@ export function validateBody(body: unknown): string[] {
 			const providers: unknown[] = Object.values(AudioProvider)
 			if (!track || !providers.includes(track.provider) || !isText(track.id, 100) || !isText(track.title, LIMITS.answer) || !isText(track.artist, LIMITS.answer))
 				problems.push('track: provider, id, title and artist')
+			needAnswer()
+			checkOptions(b.answer, b.options, [0, 3], problems)
+			break
+		}
+		case QuestionKind.Emoji: {
+			const problem = typeof b.emojis === 'string' ? emojiProblem(b.emojis) : 'emojis: required'
+			if (problem) problems.push(problem)
 			needAnswer()
 			checkOptions(b.answer, b.options, [0, 3], problems)
 			break

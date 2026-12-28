@@ -1,7 +1,7 @@
 // What the screen gets of a stored question for the lightning round: only questions that work as
-// options on the phones (never a free-text answer), and only questions about a film, because the screen
-// names the film above each question. The screen builds the options; the answer travels with them but
-// only ever to the screen.
+// options on the phones (never a free-text answer), and only questions about a film. The screen names
+// that film above the question, except when the film is the answer (a quote). The
+// screen builds the options; the answer travels with them but only ever to the screen.
 
 import { AnswerType, type Question, QuestionKind } from './model.js'
 import { voteFactor } from './ranking.js'
@@ -16,6 +16,8 @@ export type GameAnswer =
 	| { kind: 'figure'; value: number }
 	/** Two truths and a lie, asked as «¿Cuál es la mentira?» with the three statements as options */
 	| { kind: 'lie'; lie: string; truths: string[] }
+	/** The film itself is the answer: the screen puts its title among other films' (or these stored ones) */
+	| { kind: 'film'; wrong: string[] }
 
 export interface GameQuestion {
 	id: string
@@ -25,6 +27,16 @@ export interface GameQuestion {
 	/** How likely it is to be picked: the votes so far (there is no stored interest score yet) */
 	weight: number
 	answer: GameAnswer
+	/** A quote's line as players hear it and, when known, in the film's own language; never who says it */
+	quote?: { line: string; original?: string }
+}
+
+/** A film's plot in emojis, for the screen's «Emojis» turn clue: said aloud, never a lightning question */
+export interface GameEmojiPlot {
+	id: string
+	/** The TMDB id of the film it tells */
+	film: number
+	emojis: string
 }
 
 /** Years cinema can have; a number outside them is never a year */
@@ -40,7 +52,9 @@ function isYear(value: number, text: string, answerType?: AnswerType): boolean {
 	return answerType === AnswerType.Year || ASKS_FOR_DATE.test(plain(text))
 }
 
-function playable(q: Question, answerType?: AnswerType): { text: string; answer: GameAnswer } | null {
+type Playable = Pick<GameQuestion, 'text' | 'answer' | 'quote'>
+
+function playable(q: Question, answerType?: AnswerType): Playable | null {
 	const body = q.body
 	switch (body.kind) {
 		case QuestionKind.Choice:
@@ -57,6 +71,13 @@ function playable(q: Question, answerType?: AnswerType): { text: string; answer:
 			if (!Number.isFinite(body.answer) || body.answer < 0) return null
 			if (isYear(body.answer, body.text, answerType)) return { text: body.text, answer: { kind: 'year', year: body.answer } }
 			return { text: body.text, answer: { kind: 'figure', value: body.answer } }
+		case QuestionKind.Quote:
+			// The speaker stays out: a character's name often gives the film away
+			return {
+				text: '¿De qué película es esta frase?',
+				quote: { line: body.quote, ...(body.original ? { original: body.original } : {}) },
+				answer: { kind: 'film', wrong: body.options },
+			}
 		default:
 			return null
 	}
@@ -84,4 +105,15 @@ export async function gameQuestions(questions: Question[], store: Pick<BankStore
 		for (const fact of await store.facts(q.about)) if (fact.plan) answerTypes.set(fact.id, fact.plan.answerType)
 	}
 	return questions.flatMap((q) => forGame(q, q.facts?.map((id) => answerTypes.get(id)).find(Boolean)) ?? [])
+}
+
+/** The emoji plots among the questions, the first one per film; only films, which the screen can draw a turn for */
+export function emojiPlots(questions: Question[]): GameEmojiPlot[] {
+	const plots: GameEmojiPlot[] = []
+	for (const q of questions) {
+		const film = /^film:(\d+)$/.exec(q.about)
+		if (q.body.kind !== QuestionKind.Emoji || !film || plots.some((plot) => plot.film === Number(film[1]))) continue
+		plots.push({ id: q.id, film: Number(film[1]), emojis: q.body.emojis })
+	}
+	return plots
 }
