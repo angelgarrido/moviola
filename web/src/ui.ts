@@ -316,7 +316,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			.join('')
 		// A frame shows big, as on a turn; a face as a portrait
 		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p><ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		// A quote shows the line as dubbed, the original smaller below
+		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${quote}<ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
@@ -382,6 +384,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (clue.kind === 'characters') {
 			return `${kicker}<ul class="clue-characters">${clue.names.map((name) => `<li>${esc(name)}</li>`).join('')}</ul>${extra}`
 		}
+		if (clue.kind === 'emoji') return `${kicker}<p class="clue-emojis" aria-label="Emojis">${esc(clue.emojis)}</p>${extra}`
 		if (clue.kind === 'soundtrack') {
 			// Apple's terms for iTunes previews: say who provides it
 			return `${kicker}<p class="clue-music" aria-hidden="true">🎵</p>${extra}<p class="clue-credit">Vista previa cortesía de ${esc(clue.audio.by)}</p>`

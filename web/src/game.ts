@@ -3,8 +3,8 @@
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, pickWeighted, soundtrackClue } from './clues'
-import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, pickBank } from './lightning'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, pickWeighted, soundtrackClue } from './clues'
+import { type BankQuestion, type Built, buildLightning, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, type LightningQuestion, pickBank } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
@@ -53,6 +53,8 @@ export interface Deps {
 	onChange: (snapshot: Snapshot) => void
 	/** A clip from the film's soundtrack, or null. Without it no turn is a soundtrack turn. */
 	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
+	/** The film's plot in emojis from the question bank, or null. Without it no turn is an «Emojis» turn. */
+	emojis?: (film: { id: number }) => Promise<string | null>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
 }
@@ -605,6 +607,8 @@ export class Game {
 			let { kind, clue: picked } = this.pickClue(detail, movie)
 			// The soundtrack needs a lookup; without a clip the turn takes one of the other kinds
 			if (kind === 'soundtrack') picked = (await this.soundtrackLevels(movie, detail)) ?? this.pickClue(detail, movie, 'soundtrack').clue
+			// So do the emojis, from the bank
+			if (kind === 'emoji') picked = (await this.emojiLevels(movie, detail)) ?? this.pickClue(detail, movie, 'emoji').clue
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
 			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
@@ -1277,7 +1281,7 @@ export class Game {
 		const out: Built[] = []
 		for (const q of candidates) {
 			const film = this.films.find((f) => f.id === q.film)
-			const built = film && fromBank(q, film, this.deps.random)
+			const built = film && fromBank(q, film, this.deps.random, this.films)
 			if (built) out.push(built)
 			if (out.length >= BANK_PER_ROUND) break
 		}
@@ -1370,7 +1374,17 @@ export class Game {
 		const fastest = Number.isFinite(quickest) ? only(scorers, quickest) : null
 		if (bonus !== null) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
 		if (fastest !== null) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
-		const bank = blitz.questions.flatMap(({ question }) => (question.bank ? [{ id: question.bank, text: question.text, ...(question.film ? { film: question.film } : {}) }] : []))
+		// A question whose answer was the film didn't name it while asked; the summary does, now that it's over
+		const filmOf = (question: LightningQuestion) => {
+			if (question.film) return question.film
+			const id = this.bankPool.find((q) => q.id === question.bank)?.film
+			const film = this.films.find((f) => f.id === id)
+			return film && { title: film.title, ...(film.poster ? { poster: film.poster } : {}) }
+		}
+		const bank = blitz.questions.flatMap(({ question }) => {
+			const film = question.bank ? filmOf(question) : undefined
+			return question.bank ? [{ id: question.bank, text: question.text, ...(film ? { film } : {}) }] : []
+		})
 		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
 		this.emit()
 		void this.deps.sleep(bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS).then(() => {
@@ -1510,15 +1524,15 @@ export class Game {
 
 	/**
 	 * One of the chosen clue kinds that this film has material for; a null clue means the frame. The
-	 * soundtrack comes back without its levels: whether there is a clip is only known after a lookup.
+	 * soundtrack and the emojis come back without their levels: whether there is any is only known after a lookup.
 	 */
 	private pickClue(detail: unknown, movie: Movie, without?: ClueKind): { kind: ClueKind; clue: Clue[] | null } {
 		const chosen = this.snap.opts.clues?.length ? this.snap.opts.clues : ['frame' as const]
 		const options: { kind: ClueKind; clue: Clue[] | null }[] = []
 		for (const kind of chosen) {
 			if (kind === without) continue
-			if (kind === 'soundtrack') {
-				if (this.deps.soundtrack) options.push({ kind, clue: null })
+			if (kind === 'soundtrack' || kind === 'emoji') {
+				if (kind === 'soundtrack' ? this.deps.soundtrack : this.deps.emojis) options.push({ kind, clue: null })
 				continue
 			}
 			const clue = kind === 'frame' ? null : buildClue(kind, detail, movie)
@@ -1527,6 +1541,16 @@ export class Game {
 		// With nothing to choose from there is no draw, so a frames-only game uses no extra randomness
 		if (options.length < 2) return options[0] ?? { kind: 'frame', clue: null }
 		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random())
+	}
+
+	/** The «Emojis» turn's levels, or null when the bank has none for the film or can't be reached */
+	private async emojiLevels(movie: Movie, detail: unknown): Promise<Clue[] | null> {
+		try {
+			const emojis = await this.deps.emojis!({ id: movie.id })
+			return emojis ? emojiClue(emojis, detail) : null
+		} catch {
+			return null
+		}
 	}
 
 	/** The soundtrack turn's levels, or null when no clip is found or the lookup fails */

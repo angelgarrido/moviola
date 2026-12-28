@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { forGame, gameQuestions } from '../forGame'
-import { AnswerType, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
+import { emojiPlots, forGame, gameQuestions } from '../forGame'
+import { AnswerType, AudioProvider, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import type { FactItem } from '../store'
 import { memoryStore } from './fakes'
 
@@ -60,7 +60,8 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 		],
 		['an open question with no options, never free text', { kind: QuestionKind.Open, text: '¿Quién?', answer: 'Neo', options: [] }, null],
 		['two truths and a lie, played as «which is the lie»', { kind: QuestionKind.Truths, text: '¿Cuál es mentira?', truths: ['a', 'b'], lie: 'c' }, { kind: 'lie', lie: 'c', truths: ['a', 'b'] }],
-		['a quote', { kind: QuestionKind.Quote, quote: 'Hola', answer: 'Matrix', options: [] }, null],
+		['a quote, whose answer is the film itself', { kind: QuestionKind.Quote, quote: 'Hola', answer: 'Matrix', options: [] }, { kind: 'film', wrong: [] }],
+		['an audio clip, which is a turn of its own', { kind: QuestionKind.Audio, track: { provider: AudioProvider.ITunes, id: '1', title: 't', artist: 'a' }, answer: 'Matrix', options: [] }, null],
 	] as [string, QuestionBody, unknown][])('%s', (_, body, answer) => {
 		const got = forGame(question(body))
 		if (answer === null) expect(got).toBeNull()
@@ -86,6 +87,46 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 			['a', { kind: 'year', year: 1999 }],
 			['b', { kind: 'figure', value: 1999 }],
 			['c', { kind: 'figure', value: 1999 }],
+			['d', { kind: 'film', wrong: [] }],
+		])
+	})
+
+	it('a quote shows the dubbed line and the original, never the speaker, and asks for the film', () => {
+		const q = question(
+			{
+				kind: QuestionKind.Quote,
+				quote: 'Francamente, querida, me importa un bledo.',
+				original: "Frankly, my dear, I don't give a damn.",
+				speaker: 'Rhett Butler',
+				answer: 'Lo que el viento se llevó',
+				options: ['Casablanca', 'Rebeca', 'Laura'],
+			},
+			'film:770',
+		)
+		expect(forGame(q)).toEqual({
+			id: 'q1',
+			film: 770,
+			text: '¿De qué película es esta frase?',
+			weight: 0.6,
+			quote: { line: 'Francamente, querida, me importa un bledo.', original: "Frankly, my dear, I don't give a damn." },
+			answer: { kind: 'film', wrong: ['Casablanca', 'Rebeca', 'Laura'] },
+		})
+	})
+
+	it('a quote without its original shows the line alone', () => {
+		expect(forGame(question({ kind: QuestionKind.Quote, quote: 'Hola', answer: 'Matrix', options: [] }))?.quote).toEqual({ line: 'Hola' })
+	})
+
+	it('the plot in emojis is a turn clue said aloud, never a lightning question', () => {
+		expect(forGame(question({ kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] }, 'film:578'))).toBeNull()
+	})
+
+	it('the emoji plots go apart, one per film, only for films', () => {
+		const emoji = (id: string, about: string, emojis: string) => question({ kind: QuestionKind.Emoji, emojis, answer: 'x', options: [] }, about, { id, type: QuestionType.EmojiPlot })
+		const trivia = question({ kind: QuestionKind.TrueFalse, text: 'x', answer: true }, 'film:578', { id: 't' })
+		expect(emojiPlots([emoji('a', 'film:578', '🦈🩸🏖️👥'), emoji('b', 'film:578', '🦈🚤🎣'), emoji('c', 'person:1', '🎬🎬🎬'), trivia, emoji('d', 'film:603', '💊🕶️🐇')])).toEqual([
+			{ id: 'a', film: 578, emojis: '🦈🩸🏖️👥' },
+			{ id: 'd', film: 603, emojis: '💊🕶️🐇' },
 		])
 	})
 

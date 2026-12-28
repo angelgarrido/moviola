@@ -34,6 +34,8 @@ describe('the prompt files', () => {
 		[QuizTask.Plan]: { entity: 'x', facts: 'x' },
 		[QuizTask.Check]: { questions: 'x' },
 		[QuizTask.Quote]: { entities: 'x', page: 'x' },
+		[QuizTask.Dub]: { film: 'x', original: 'x', speaker: 'x', page: 'x' },
+		[QuizTask.Emoji]: { film: 'x', facts: 'x' },
 	}
 
 	it.each(Object.values(QuizTask))('the %s prompt exists, has a system and a user part, and renders with its inputs', (task) => {

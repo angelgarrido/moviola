@@ -1310,6 +1310,74 @@ describe('soundtrack turns («Banda sonora»)', () => {
 	})
 })
 
+describe('emoji turns («Emojis»)', () => {
+	const PLOT = '🦈🩸🏖️👥'
+
+	async function emojiGame(answer: () => Promise<string | null>, options: Partial<Options> = {}, random?: () => number) {
+		const asked: number[] = []
+		const emojis: Deps['emojis'] = (film) => {
+			asked.push(film.id)
+			return answer()
+		}
+		const game = await newGame({ clues: ['emoji'], ...options }, 2, { emojis, ...(random ? { random } : {}) })
+		return { ...game, asked }
+	}
+
+	it("shows the film's plot in emojis from the bank, looked up by the film while the turn loads", async () => {
+		const { game, s, asked } = await emojiGame(async () => PLOT)
+		expect(asked).toEqual([secret(game).id])
+		expect(s.phase).toBe('guess')
+		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, extra: [] })
+		expect(s.frame).toBeUndefined()
+	})
+
+	it('adds the genres with «Más pista» and the lead with the last clue, for 3, 2 and 1 points, guessed as any turn', async () => {
+		const { game, s } = await emojiGame(async () => PLOT)
+		await game.command(0, { a: 'open' })
+		expect((s.clue as { extra: string[] }).extra).toHaveLength(1)
+		await game.command(0, { a: 'hint' })
+		expect((s.clue as { extra: string[] }).extra).toEqual([expect.any(String), expect.stringMatching(/^Con /)])
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams.map((t) => t.score)).toEqual([POINTS.hinted + POINTS.placed, 0])
+	})
+
+	it('never publishes the title, the year or the decade before the reveal, at any level', async () => {
+		const { game, snapshots } = await emojiGame(async () => PLOT)
+		const { title, year } = secret(game)
+		await game.command(0, { a: 'open' })
+		await game.command(0, { a: 'hint' })
+		const decade = String(year).slice(2, 3)
+		for (const snapshot of snapshots) {
+			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
+			const clue = JSON.stringify(snapshot.clue ?? {})
+			// No date hint at all, not even the decade: the timeline asks for the year
+			expect(clue).not.toContain(String(year))
+			expect(clue).not.toMatch(new RegExp(`\\b(19|20)?${decade}0s?\\b|años ${decade}0|\\bd[ée]cada\\b`, 'i'))
+		}
+	})
+
+	it.each([
+		['finds nothing', async () => null],
+		[
+			'fails',
+			async () => {
+				throw new Error('offline')
+			},
+		],
+	])('picks another kind when the bank %s', async (_, answer) => {
+		const { s, asked } = await emojiGame(answer, { clues: ['emoji', 'synopsis'] }, () => 0.01)
+		expect(asked).toHaveLength(1)
+		expect(s.clue?.kind).toBe('synopsis')
+	})
+
+	it('is never chosen on a screen without the bank', async () => {
+		const { s } = await newGame({ clues: ['emoji'] })
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+})
+
 describe('quiz clues', () => {
 	const QUIZ_KINDS: ClueKind[] = ['poster', 'cast', 'characters', 'synopsis']
 
@@ -1440,7 +1508,7 @@ describe('quiz clues', () => {
 
 	it('offers every kind by default', async () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack'])
+		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack', 'emoji'])
 	})
 })
 
@@ -2198,6 +2266,38 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(s.lightning!.done).toBeDefined()
 		expect(seen.filter((q) => q.bank)).toHaveLength(2)
 		expect(new Set(seen.map((q) => q.text)).size).toBe(5)
+	})
+
+	it('a famous quote from the bank shows the line, not the film, and its options are the films in the game; the summary names it', async () => {
+		const line = { line: 'Francamente, querida, me importa un bledo.', original: "Frankly, my dear, I don't give a damn." }
+		const bank = fakeBank((film) => [{ id: `f${film}`, film, text: '¿De qué película es esta frase?', weight: 1, quote: line, answer: { kind: 'film', wrong: [] } }])
+		const { game, s, time, toRound, answerOf, films } = await bankGame(bank.deps)
+		await toRound()
+		while (!s.lightning!.question.bank) {
+			await game.command(0, { a: 'pick', i: 0 })
+			await game.command(1, { a: 'pick', i: 0 })
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		const q = s.lightning!.question
+		const film = films().find((f) => `f${f.id}` === q.bank)!
+		expect(q).toMatchObject({ text: '¿De qué película es esta frase?', quote: line })
+		expect(q.film).toBeUndefined()
+		expect([...q.options].sort()).toEqual(
+			films()
+				.map((f) => f.title)
+				.sort(),
+		)
+		expect(q.options[answerOf()]).toBe(film.title)
+		expect(JSON.stringify(s.lightning)).not.toMatch(/"answer"|"right"|"weight"/)
+		await game.command(0, { a: 'pick', i: answerOf() })
+		await game.command(1, { a: 'pick', i: (answerOf() + 1) % 4 })
+		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0] })
+		while (!s.lightning!.done) {
+			await game.command(0, { a: 'pick', i: 0 })
+			await game.command(1, { a: 'pick', i: 0 })
+			await time.advance(LIGHTNING_VOTE_MS)
+		}
+		expect(s.lightning!.done!.bank).toContainEqual({ id: q.bank, text: q.text, film: expect.objectContaining({ title: film.title }) })
 	})
 
 	it('a true-or-false from the bank has two options, and a pick beyond them is ignored', async () => {

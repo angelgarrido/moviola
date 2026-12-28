@@ -10,10 +10,11 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'characters', name: 'Personajes' },
 	{ id: 'synopsis', name: 'Sinopsis' },
 	{ id: 'soundtrack', name: 'Banda sonora' },
+	{ id: 'emoji', name: 'Emojis' },
 ]
 
 /** How often each kind comes up when chosen: the pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1 }
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1 }
 
 /** One of `items` by weight, for a draw `r` in [0, 1) */
 export function pickWeighted<T>(items: T[], weight: (item: T) => number, r: number): T {
@@ -170,4 +171,12 @@ export function soundtrackClue(clip: SoundtrackClip, detail: any, movie: Titles)
 		{ kind: 'soundtrack', audio, extra: second },
 		{ kind: 'soundtrack', audio, extra: third },
 	]
+}
+
+/**
+ * The levels of an «Emojis» turn: the plot in emojis alone, then the genres, then the lead too. The
+ * emojis come from the question bank, whose check refuses a literal picture of the title; never the year.
+ */
+export function emojiClue(emojis: string, detail: any): Clue[] {
+	return extras(detail ?? {}).map((extra) => ({ kind: 'emoji' as const, emojis, extra }))
 }
