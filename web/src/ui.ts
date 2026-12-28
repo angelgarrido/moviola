@@ -302,10 +302,18 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		const q = l.question
 		const film = q.film ? `<div class="blitz-film">${q.film.poster ? `<img alt="" src="${esc(imageUrl(q.film.poster, 'w185'))}">` : ''}<b>${esc(q.film.title)}</b></div>` : ''
+		// On the reveal each team's character pops in on the option it chose, one by one (`--i` staggers them),
+		// and only then is the answer coloured: the CSS delays it, so the room sees who chose what first
+		const pickers = (i: number) =>
+			s.teams
+				.filter((team) => l.reveal?.picks?.[team.id] === i)
+				.map((team) => `<i class="blitz-chip${l.reveal!.right.includes(team.id) ? ' hit' : ''}" style="--i:${team.id}" title="${esc(team.name)}">${chr(team, 'happy')}</i>`)
+				.join('')
 		const options = q.options
 			.map((option, i) => {
 				const state = l.reveal ? (i === l.reveal.answer ? ' right' : ' dim') : ''
-				return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}</li>`
+				const chips = l.reveal ? `<span class="blitz-chips">${pickers(i)}</span>` : ''
+				return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}${chips}</li>`
 			})
 			.join('')
 		const teams = s.teams
@@ -318,7 +326,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
 		// A quote shows the line as dubbed, the original smaller below
 		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${quote}<ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${quote}<ol class="blitz-options${l.reveal ? ' revealing' : ''}">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
@@ -354,7 +362,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
 				if (l.reveal) {
 					const right = l.reveal.right.includes(team.id)
-					return `${label}<p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
+					// A small copy of the TV's reveal: this team's pick marked, then the answer coloured
+					const pick = l.reveal.picks?.[team.id]
+					const options = l.question.options
+						.map((option, i) => `<li class="blitz-opt${i === l.reveal!.answer ? ' right' : ' dim'}${i === pick ? ' mine' : ''}"><span>${LETTERS[i]}</span>${esc(option)}</li>`)
+						.join('')
+					return `${label}<ol class="blitz-options mini revealing">${options}</ol><p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
 				}
 				if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
 				const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')
@@ -919,6 +932,23 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<button class="ghost small" data-ui="forget">Olvidar películas jugadas</button></p>`
 	}
 
+	/**
+	 * The bank questions played, with their right answer: a phone votes on each (its own vote stays
+	 * pressed), the TV shows the anonymous totals. Generated questions never get here.
+	 */
+	function bankReviewHtml(s: Snapshot) {
+		if (!s.bankReview) return ''
+		const items = s.bankReview.map((q) => {
+			const film = q.film ? `<b>${esc(q.film.title)}</b> · ` : ''
+			const tally = ctx.vote
+				? `<div class="row">${VOTE_BUTTONS.map(([vote, label]) => `<button class="ghost small" data-ui="vote" data-q="${esc(q.id)}" data-v="${vote}" aria-pressed="${myVotes.get(q.id) === vote}">${label}</button>`).join('')}</div>`
+				: `<p class="muted">${VOTE_BUTTONS.map(([vote, label]) => `${label} ${q.votes[vote]}`).join(' · ')}</p>`
+			return `<li><p>${film}${esc(q.text)}</p><p class="muted">Respuesta: <b>${esc(q.answer)}</b></p>${tally}</li>`
+		})
+		const hint = ctx.vote ? 'Votad desde el móvil: el voto es anónimo y podéis cambiarlo hasta empezar otra partida.' : 'Se vota desde los móviles; el voto es anónimo.'
+		return `<h2>¿Qué tal las preguntas?</h2><p class="muted">${hint}</p><ol class="bank-review">${items.join('')}</ol>`
+	}
+
 	function endHtml(s: Snapshot) {
 		const sorted = [...s.teams].sort((a, b) => b.score - a.score || b.timeline.length - a.timeline.length)
 		const top = Math.max(1, ...sorted.map((t) => t.score))
@@ -930,6 +960,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
 			<h2>Líneas de tiempo</h2>
 			${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
+			${bankReviewHtml(s)}
 			${ctx.host ? '<div class="row"><button class="primary" data-ui="start">Jugar otra</button><button class="ghost" data-ui="lobby">Cambiar equipos o ajustes</button></div>' : ''}
 			${creditsHtml()}
 		</div>`
@@ -1095,7 +1126,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'vote' && data.q && data.v) {
 			myVotes.set(data.q, data.v as BankVote)
 			ctx.vote?.(data.q, data.v as BankVote)
-			return renderControls(snap)
+			return snap.phase === 'end' ? setHtml('full', endHtml(snap)) : renderControls(snap)
 		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))

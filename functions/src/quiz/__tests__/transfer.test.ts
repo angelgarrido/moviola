@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { factHash, questionHash } from '../fingerprint'
-import { CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
+import { AudioProvider, CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../model'
 import type { EntityItem, FactItem } from '../store'
 import { exportLines, importLines, mergeDecision, parseLine, TRANSFER_VERSION } from '../transfer'
 import { memoryStore } from './fakes'
@@ -236,5 +236,102 @@ describe('importing lines into a store', () => {
 		expect(store.data.facts).toEqual([])
 		expect(store.data.questions).toEqual([])
 		expect(store.data.hashes.size).toBe(0)
+	})
+})
+
+describe('every kind the bank stores survives an export and an import', () => {
+	const options = ['Encuentros en la tercera fase', 'E.T.', 'Parque Jurásico']
+	const track = (id: string, title: string) => ({
+		provider: AudioProvider.ITunes,
+		id,
+		title,
+		artist: 'John Williams',
+		album: 'Jaws (Original Motion Picture Soundtrack)',
+		preview: `https://audio.example.com/${id}.m4a`,
+		link: `https://music.example.com/${id}`,
+	})
+	// As the soundtrack path writes it: no related ids, and no entity row for its film
+	const soundtrack = (id: string, trackId: string, extra: Partial<Question> = {}) =>
+		question({
+			id,
+			related: [],
+			type: QuestionType.Soundtrack,
+			topic: Topic.Soundtrack,
+			difficulty: Difficulty.Medium,
+			purpose: QuestionPurpose.GuessFilm,
+			body: { kind: QuestionKind.Audio, track: track(trackId, trackId === 't1' ? 'Main Title' : 'Out to Sea'), answer: 'Tiburón', options: [] },
+			sources: [{ url: `https://music.example.com/${trackId}`, site: 'music.example.com' }],
+			...extra,
+		})
+	const quote = (extra: Partial<Question> = {}) => question({ type: QuestionType.Quote, topic: Topic.Quote, purpose: QuestionPurpose.GuessFilm, ...extra })
+	const reset = { shown: 0, asked: 0, correct: 0, likes: 0, dislikes: 0, wrong: 0 }
+
+	it.each<[string, Question]>([
+		['choice', question({ body: { kind: QuestionKind.Choice, text: '¿Cómo se llamaba el tiburón mecánico?', answer: 'Bruce', options: ['Bob', 'Jaws', 'Willy'] } })],
+		['open', question({ body: { kind: QuestionKind.Open, text: '¿Cómo se llamaba el tiburón mecánico?', answer: 'Bruce', options: [] } })],
+		['number', question({ refersTo: '1975', body: { kind: QuestionKind.Number, text: '¿En qué año se estrenó?', answer: 1975 } })],
+		['true or false', question()],
+		[
+			'truths',
+			question({ body: { kind: QuestionKind.Truths, text: 'Dos verdades y una mentira', truths: ['El tiburón se llamaba Bruce.', 'Se rodó en Martha’s Vineyard.'], lie: 'Se rodó en un estudio.' } }),
+		],
+		[
+			'an AFI quote',
+			quote({ body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', original: "You're gonna need a bigger boat.", speaker: 'Brody', answer: 'Tiburón', options } }),
+		],
+		[
+			'a dubbed quote with its English',
+			quote({ body: { kind: QuestionKind.Quote, quote: 'Vas a necesitar un barco más grande.', original: "You're gonna need a bigger boat.", answer: 'Tiburón', options: [] } }),
+		],
+		['an English-only quote', quote({ lang: 'en', body: { kind: QuestionKind.Quote, quote: "You're gonna need a bigger boat.", answer: 'Jaws', options: [] } })],
+		[
+			'an emoji plot',
+			question({ type: QuestionType.EmojiPlot, topic: Topic.Story, purpose: QuestionPurpose.GuessFilm, body: { kind: QuestionKind.Emoji, emojis: '🦈🏖️🚤', answer: 'Tiburón', options: [] } }),
+		],
+		['a soundtrack track', soundtrack('q-t1', 't1')],
+		['a question the check fixed', question({ model: 'claude-haiku-5-5', prompt: 'write.v3', facts: ['f1'], fixedByCheck: { reason: 'the text named the answer', prompt: 'check.v2' } })],
+	])('%s: exported, parsed with its hash, imported equal with the counts reset', async (_, original) => {
+		const lines = exportLines({ entities: [film, director], facts: [], questions: [original] }, 'questions')
+		expect(parseLine(lines[lines.length - 1])).toEqual({ ok: true, type: 'question', item: hashedQ(original) })
+		const store = memoryStore()
+		const summary = await importLines(lines.join('\n'), store, { keepCounts: false })
+		expect(summary.invalid).toEqual([])
+		expect(summary.added.question).toBe(1)
+		expect(store.data.questions).toEqual([hashedQ({ ...original, ...reset })])
+	})
+
+	it('imports a soundtrack track whose film has no entity row anywhere, and writes no entity for it', async () => {
+		const lines = exportLines({ entities: [], facts: [], questions: [soundtrack('q-t1', 't1')] }, 'questions')
+		const store = memoryStore()
+		const summary = await importLines(lines.join('\n'), store, { keepCounts: false })
+		expect(summary.invalid).toEqual([])
+		expect(store.data.questions).toEqual([hashedQ({ ...soundtrack('q-t1', 't1'), ...reset })])
+		expect(store.data.entities.size).toBe(0)
+	})
+
+	it('still refuses a trivia question whose entity is in neither the file nor the stage', async () => {
+		const store = memoryStore()
+		const summary = await importLines(json('question', question()), store, { keepCounts: false })
+		expect(summary.invalid).toEqual([{ line: 1, problems: ['about: entity film:578 is not in the file or the stage'] }])
+		expect(store.data.questions).toEqual([])
+	})
+
+	it('keeps two different tracks of one film and skips the same track twice as a duplicate', async () => {
+		const store = memoryStore()
+		const text = [soundtrack('q-t1', 't1'), soundtrack('q-t2', 't2'), soundtrack('q-again', 't1')].map((q) => json('question', q)).join('\n')
+		const summary = await importLines(text, store, { keepCounts: false })
+		expect(summary.added.question).toBe(2)
+		expect(summary.duplicates).toEqual([{ line: 3, type: 'question', id: 'q-again', sameAs: 'q-t1' }])
+		expect(store.data.questions.map((q) => q.id)).toEqual(['q-t1', 'q-t2'])
+	})
+
+	it('with the counts kept, each track keeps how often it was shown, so rotation carries over', async () => {
+		const store = memoryStore()
+		const text = [soundtrack('q-t1', 't1', { shown: 4 }), soundtrack('q-t2', 't2', { shown: 1 })].map((q) => json('question', q)).join('\n')
+		await importLines(text, store, { keepCounts: true })
+		expect(store.data.questions.map((q) => [q.id, q.shown])).toEqual([
+			['q-t1', 4],
+			['q-t2', 1],
+		])
 	})
 })

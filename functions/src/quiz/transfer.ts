@@ -210,7 +210,10 @@ export async function importLines(text: string, store: BankStore, options: Impor
 			continue
 		}
 		const about = parsed.type === 'fact' ? parsed.item.entity : parsed.item.about
-		if (!(await hasEntity(about))) {
+		// The soundtrack path files a track under `film:<tmdb id>` without writing an entity row (the
+		// game only reads questions by `about`), so its questions may come with no entity at all
+		const needsEntity = parsed.type === 'fact' || parsed.item.type !== QuestionType.Soundtrack
+		if (needsEntity && !(await hasEntity(about))) {
 			summary.invalid.push({ line: index + 1, problems: [`about: entity ${about} is not in the file or the stage`] })
 			continue
 		}
