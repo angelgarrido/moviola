@@ -1052,7 +1052,6 @@ export class Game {
 	}
 
 	private nobodyTakesRebound() {
-		const s = this.snap
 		const { kind } = this.closeOffer()
 		this.log('Nadie pide el rebote.', 'info')
 		if (kind === 'rebound') this.endQuestion(null)
