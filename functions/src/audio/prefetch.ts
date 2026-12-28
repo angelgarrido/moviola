@@ -7,7 +7,7 @@ import type { BankStore } from '../quiz/store.js'
 import { type BankFilm, soundtrackQuestion, storedTracks } from './bank.js'
 import type { AudioProvider } from './port.js'
 
-/** The main theme and one or two other pieces: enough for a film to come back sounding different */
+/** The main theme, which is what the game plays, and one or two other pieces kept in case they are wanted */
 export const MAX_TRACKS = 3
 
 export interface PrefetchSummary {

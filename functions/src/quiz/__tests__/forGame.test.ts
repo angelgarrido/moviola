@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emojiPlots, forGame, gameQuestions } from '../forGame'
+import { emojiFilmIds, emojiPlots, forGame, gameQuestions } from '../forGame'
 import { AnswerType, AudioProvider, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
 import type { FactItem } from '../store'
 import { memoryStore } from './fakes'
@@ -128,6 +128,18 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 			{ id: 'a', film: 578, emojis: '🦈🩸🏖️👥' },
 			{ id: 'd', film: 603, emojis: '💊🕶️🐇' },
 		])
+	})
+
+	it('lists each film with an active emoji plot once, so the screen can draw one for an «Emojis» turn', () => {
+		const plots = [
+			{ about: 'film:578', status: QuestionStatus.Active },
+			{ about: 'film:578', status: QuestionStatus.Active },
+			{ about: 'film:603', status: QuestionStatus.Hidden },
+			{ about: 'person:1', status: QuestionStatus.Active },
+			{ about: 'film:abc', status: QuestionStatus.Active },
+			{ about: 'film:680', status: QuestionStatus.Active },
+		]
+		expect(emojiFilmIds(plots)).toEqual([578, 680])
 	})
 
 	it.each(['person:6384', 'saga:2344', 'film:abc'])('skips one about %s: the screen must be able to name its film', (about) => {

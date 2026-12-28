@@ -71,6 +71,11 @@ export interface Deps {
 	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 	/** The film's plot in emojis from the question bank, or null. Without it no turn is an «Emojis» turn. */
 	emojis?: (film: { id: number }) => Promise<string | null>
+	/**
+	 * The TMDB ids of the films the bank has emojis for. With it, an «Emojis» turn draws one of them from
+	 * the pool: few films have emojis, and a film drawn at random almost never does.
+	 */
+	emojiFilms?: () => Promise<number[]>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
 	/** The solo player's best score on this screen; without it a solo game keeps no record */
@@ -312,6 +317,8 @@ export class Game {
 	private sagasPlayed = new Set<number>()
 	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
 	private bankGame = 0
+	/** The films with emojis in the bank, asked for once per screen (`Deps.emojiFilms`) */
+	private emojiFilmIds: Promise<Set<number>> | null = null
 
 	constructor(
 		private readonly deps: Deps,
@@ -643,8 +650,10 @@ export class Game {
 		this.emit()
 		const game = this.gameId
 		try {
-			const { movie, main, extra, detail } = await this.drawOutsidePlayedSagas()
-			const picked = await this.lookUpClue(detail, movie)
+			// Only awaited for an «Emojis» turn: a plain draw keeps its timing
+			const listed = this.rollsEmojiFilm() ? await this.drawEmojiFilm() : null
+			const { movie, main, extra, detail } = listed ? { movie: listed, ...(await this.loadFrames(listed)) } : await this.drawOutsidePlayedSagas()
+			const picked = (listed && (await this.emojiLevels(movie, detail))) || (await this.lookUpClue(detail, movie))
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
 			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
@@ -1639,6 +1648,39 @@ export class Game {
 			if (saga !== undefined) this.sagasPlayed.add(saga)
 			return { movie, ...frames }
 		}
+	}
+
+	/**
+	 * For a turn whose kind rolls «Emojis», a film from the pool that the bank has emojis for, or null to
+	 * draw as usual. The kind is rolled with the same weights as the clue itself, so «Emojis» comes up as
+	 * often as it would if every film had emojis. Only with `Deps.emojiFilms`.
+	 */
+	private rollsEmojiFilm(): boolean {
+		const chosen = this.snap.opts.clues ?? []
+		if (!this.deps.emojis || !this.deps.emojiFilms || !chosen.includes('emoji')) return false
+		return pickWeighted(chosen, (kind) => CLUE_WEIGHTS[kind], this.deps.random()) === 'emoji'
+	}
+
+	private async drawEmojiFilm(): Promise<Movie | null> {
+		this.emojiFilmIds ??= this.deps.emojiFilms!().then(
+			(ids) => new Set(Array.isArray(ids) ? ids : []),
+			() => {
+				// Not kept: a later turn asks again
+				this.emojiFilmIds = null
+				return new Set<number>()
+			},
+		)
+		const ids = await this.emojiFilmIds
+		if (!ids.size) return null
+		// The first turn finds the pool empty: fill it as a draw would
+		if (!this.pool.length && this.decks.some((deck) => !deck.empty)) await this.refill()
+		// From the end, like a draw: the pool is taken from its top
+		let at = this.pool.length - 1
+		while (at >= 0 && !ids.has(this.pool[at].id)) at--
+		if (at < 0) return null
+		const [movie] = this.pool.splice(at, 1)
+		this.deps.played.add(movie.id)
+		return movie
 	}
 
 	/** Ficha (para la saga) e imágenes en una llamada. Solo fotogramas sin texto. */
