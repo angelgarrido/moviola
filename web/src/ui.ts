@@ -302,10 +302,18 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		const q = l.question
 		const film = q.film ? `<div class="blitz-film">${q.film.poster ? `<img alt="" src="${esc(imageUrl(q.film.poster, 'w185'))}">` : ''}<b>${esc(q.film.title)}</b></div>` : ''
+		// On the reveal each team's character pops in on the option it chose, one by one (`--i` staggers them),
+		// and only then is the answer coloured: the CSS delays it, so the room sees who chose what first
+		const pickers = (i: number) =>
+			s.teams
+				.filter((team) => l.reveal?.picks?.[team.id] === i)
+				.map((team) => `<i class="blitz-chip${l.reveal!.right.includes(team.id) ? ' hit' : ''}" style="--i:${team.id}" title="${esc(team.name)}">${chr(team, 'happy')}</i>`)
+				.join('')
 		const options = q.options
 			.map((option, i) => {
 				const state = l.reveal ? (i === l.reveal.answer ? ' right' : ' dim') : ''
-				return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}</li>`
+				const chips = l.reveal ? `<span class="blitz-chips">${pickers(i)}</span>` : ''
+				return `<li class="blitz-opt${state}"><span>${LETTERS[i]}</span>${esc(option)}${chips}</li>`
 			})
 			.join('')
 		const teams = s.teams
@@ -318,7 +326,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const picture = q.image ? `<img class="blitz-img ${q.image.shape}" alt="" src="${esc(imageUrl(q.image.path, q.image.shape === 'frame' ? 'w1280' : 'h632'))}">` : ''
 		// A quote shows the line as dubbed, the original smaller below
 		const quote = q.quote ? `<blockquote class="blitz-quote">«${esc(q.quote.line)}»${q.quote.original ? `<small>${esc(q.quote.original)}</small>` : ''}</blockquote>` : ''
-		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${quote}<ol class="blitz-options">${options}</ol><p class="blitz-teams">${teams}</p></div>`
+		return `<div class="blitz"><p class="clue-kind">Ronda relámpago · ${l.index + 1}/${l.total}</p>${film}${picture}<p class="blitz-q">${esc(q.text)}</p>${quote}<ol class="blitz-options${l.reveal ? ' revealing' : ''}">${options}</ol><p class="blitz-teams">${teams}</p></div>`
 	}
 
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
@@ -354,7 +362,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				const label = playing.length > 1 || ctx.role === 'host' ? `<p class="blitz-who" style="color:${team.color}">${esc(team.name)}</p>` : ''
 				if (l.reveal) {
 					const right = l.reveal.right.includes(team.id)
-					return `${label}<p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
+					// A small copy of the TV's reveal: this team's pick marked, then the answer coloured
+					const pick = l.reveal.picks?.[team.id]
+					const options = l.question.options
+						.map((option, i) => `<li class="blitz-opt${i === l.reveal!.answer ? ' right' : ' dim'}${i === pick ? ' mine' : ''}"><span>${LETTERS[i]}</span>${esc(option)}</li>`)
+						.join('')
+					return `${label}<ol class="blitz-options mini revealing">${options}</ol><p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
 				}
 				if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
 				const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')

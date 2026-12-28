@@ -2042,7 +2042,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 			expect(s.lightning).toMatchObject({ index: i, answered: [0] })
 			expect(s.lightning!.reveal).toBeUndefined() // still waiting for team 1
 			await game.command(1, { a: 'pick', i: (right + 1) % 4 })
-			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0] }) // everyone answered: shown at once
+			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0], picks: [right, (right + 1) % 4] }) // everyone answered: shown at once
 			await time.advance(LIGHTNING_SHOW_MS)
 		}
 		expect(s.lightning!.done).toEqual({ right: [5, 0], bonus: 0, fastest: 0 })
@@ -2114,7 +2114,22 @@ describe('the lightning round («ronda relámpago»)', () => {
 		await game.command(0, { a: 'pick', i: (right + 1) % 4 })
 		await game.command(0, { a: 'pick', i: right })
 		await game.command(1, { a: 'pick', i: right })
-		expect(s.lightning!.reveal).toEqual({ answer: right, right: [1] })
+		expect(s.lightning!.reveal).toEqual({ answer: right, right: [1], picks: [(right + 1) % 4, right] })
+	})
+
+	it("keeps every team's pick out of the snapshot until the reveal, then shows who chose what", async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		const wrong = (answerOf() + 2) % 4
+		await game.command(0, { a: 'pick', i: wrong })
+		expect(s.lightning!.answered).toEqual([0])
+		expect(JSON.stringify(s.lightning)).not.toContain('"picks"')
+		expect(JSON.stringify(s)).not.toContain(`"i":${wrong}`)
+		await time.advance(LIGHTNING_ASK_MS)
+		// Team 1 never answered: null, not a made-up option
+		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [], picks: [wrong, null] })
 	})
 
 	it("when time runs out the answer is shown, and a team that didn't answer scores nothing", async () => {
@@ -2291,7 +2306,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(JSON.stringify(s.lightning)).not.toMatch(/"answer"|"right"|"weight"/)
 		await game.command(0, { a: 'pick', i: answerOf() })
 		await game.command(1, { a: 'pick', i: (answerOf() + 1) % 4 })
-		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0] })
+		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0], picks: [answerOf(), (answerOf() + 1) % 4] })
 		while (!s.lightning!.done) {
 			await game.command(0, { a: 'pick', i: 0 })
 			await game.command(1, { a: 'pick', i: 0 })
@@ -2315,7 +2330,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(s.lightning!.answered).toEqual([])
 		await game.command(0, { a: 'pick', i: 1 })
 		await game.command(1, { a: 'pick', i: 0 })
-		expect(s.lightning!.reveal).toEqual({ answer: 1, right: [0] })
+		expect(s.lightning!.reveal).toEqual({ answer: 1, right: [0], picks: [1, 0] })
 	})
 
 	it('when the bank fails the generated questions fill the round', async () => {

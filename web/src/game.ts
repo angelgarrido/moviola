@@ -1344,7 +1344,9 @@ export class Game {
 			blitz.right[teamId]++
 			this.award(this.snap.teams[teamId], POINTS.lightning)
 		}
-		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b) }
+		// Who chose what, only now: while asked, a team could copy another's answer
+		const picks = this.snap.teams.map((team) => blitz.picks.get(team.id)?.i ?? null)
+		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b), picks }
 		this.snap.timer = undefined
 		this.emit()
 		void this.deps.sleep(blitz.questions[index].question.bank ? LIGHTNING_VOTE_MS : LIGHTNING_SHOW_MS).then(() => {
