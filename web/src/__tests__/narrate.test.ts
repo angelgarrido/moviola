@@ -86,6 +86,18 @@ describe('TV line', () => {
 describe('step on each phone', () => {
 	it.each([
 		['the answering team, aloud', snapshot(), 0, 'Os toca. Si la sabéis, pulsad «¡Lo sé!» y decidla en voz alta; si no, «No lo sé».'],
+		[
+			'the answering team on a «Quiz» turn, aloud too',
+			snapshot({ clue: { kind: 'quiz', film: { title: 'Tiburón' }, text: '¿Qué animal sale?', options: ['Un gato', 'Un perro'] } }),
+			0,
+			'Os toca: elegid la respuesta; si no la sabéis, «No lo sé».',
+		],
+		[
+			'a rival on a «Quiz» turn',
+			snapshot({ clue: { kind: 'quiz', film: { title: 'Tiburón' }, text: '¿Qué animal sale?', options: ['Un gato', 'Un perro'] }, guess: guess({ stealable: false }) }),
+			1,
+			'Responde Rojos. Esperad vuestro turno.',
+		],
 		['the answering team, typing', snapshot({ opts: { ...defaultOptions(), aloud: false } }), 0, 'Os toca: escribid el título y elegidlo de la lista.'],
 		['the answering team after «¡Lo sé!»', snapshot({ guess: guess({ claimed: true }) }), 0, 'Decid la película en voz alta. Un rival la destapará.'],
 		['the answering team once uncovered', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), 0, 'Un rival decide si la habéis acertado.'],
