@@ -74,8 +74,8 @@ async function setup(answer: unknown, verdict: unknown = PASS) {
 
 describe('the check prompt judges emoji plots', () => {
 	it('is a new version that rejects literal pictures of the title and asks for the plot', () => {
-		expect(TASKS[QuizTask.Check].prompt).toBe('check.v2.md')
-		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v2.md'), 'utf8')
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v3.md')
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v3.md'), 'utf8')
 		expect(prompt).toMatch(/emoji/i)
 		expect(prompt).toContain('🦈')
 		expect(prompt).toMatch(/literal/i)

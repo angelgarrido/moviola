@@ -34,8 +34,8 @@ flowchart TD
     subgraph W["3–5 · Write worker (one film per run)"]
         P["Plan · Haiku<br/>worth 1–5, purpose, kinds,<br/>answer type, per fact"] --> S["Select<br/>worth 3+, up to 20,<br/>spread across topics"]
         S --> WR["Write · Opus<br/>questions following each plan"]
-        WR --> CC["Code checks<br/>format, limits, options,<br/>kinds the plan asked for,<br/>never the film's name when<br/>the film is the answer"]
-        CC --> CK["Check · Opus<br/>one verdict per question"]
+        WR --> CC["Code checks<br/>format, limits, options,<br/>only years as number,<br/>never the film's name when<br/>the film is the answer"]
+        CC --> CK["Check · Opus<br/>one verdict per question,<br/>kind fit and options too"]
         CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film, then the check"]
     end
 
@@ -83,20 +83,20 @@ The write worker takes every fact of the film **not yet written from**, and plan
 | --- | --- |
 | `worth` | 1 to 5: one short clear answer, checkable, fun at a party, within reach of friends who like films. 1–2 means it isn't written. |
 | `purpose` | `about-film`: the players know the film and the question is about it. `guess-film`: the film is the answer. `about-person`: for a person, always, set in code. |
-| `kinds` | Which kinds of question fit: choice, number (years only: a plan with answer type `number` gets choice instead), true or false, two truths and a lie, open. |
+| `kinds` | Which kinds of question are suggested (a preference, not a filter: the writer may choose another): choice, number (years only: a plan with answer type `number` gets choice instead), true or false, two truths and a lie, open. |
 | `answerType` | Year, number, person, film, place, organisation, character, statement or other; later used to take wrong options from real data. |
 
 The plan is kept on the fact, so no fact is planned twice. Planning is classification over short texts, which is why it runs on the cheapest model; whether Haiku plans as well as Opus is measured with `npm run quiz:compare-plan` before relying on it.
 
 ### 4. Write: from plans to questions (Opus)
 
-The facts worth 3 or more are ranked by worth and spread across topics; the best **20** are written. Opus writes each one in the kinds its plan names, for its purpose, in Spanish, aiming for mostly easy and medium questions and true-or-false statements about half false. Every fact sent to be written is marked **used**; the ones that didn't make the 20 stay for a later run.
+The facts worth 3 or more are ranked by worth and spread across topics; the best **20** are written. Opus writes each one guided by its plan: the plan's kinds are a suggestion from a quick first pass, and Opus may use another playable kind when it fits the fact better (`write.v6.md`). It writes for its purpose, in Spanish, aiming for mostly easy and medium questions and true-or-false statements about half false. Every fact sent to be written is marked **used**; the ones that didn't make the 20 stay for a later run.
 
 ### 5. Check and store
 
-Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, only the kinds the plan asked for, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
+Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, a `number` only for a year (or when the plan itself asked for one, which it never does for a figure), only kinds the game can play, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away, and (`check.v3.md`) that its kind fits the fact: a figure as a choice with believable wrong options of the same magnitude, a true or false that can't be guessed from its wording, two truths and a lie with a plausible lie, a quote that never names the film; wrong options plausible and clearly wrong, Spanish natural, nothing the players see leaking the answer. The write summary counts the check's rejections per kind (`rejectedByKind`) and the questions written in a kind their plan didn't suggest (`offPlan`, written and rejected), to see whether the plan's kind choice holds up. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
 
-Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v2.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails), and stored as a guess-the-film question for the «Emojis» turn clue.
+Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v3.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails), and stored as a guess-the-film question for the «Emojis» turn clue.
 
 The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes -- --stage prod` (dev by default) (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
 

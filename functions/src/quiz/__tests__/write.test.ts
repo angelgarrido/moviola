@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { LlmRequest } from '../llm/provider'
 import { AnswerType, EntityKind, QuestionKind, QuestionPurpose, Topic } from '../model'
 import type { FactItem } from '../store'
+import { QuizTask, TASKS } from '../tasks'
 import { describeBody, type WriteDeps, writeEntity } from '../write'
 import { clock, counter, memoryStore, scriptedProvider } from './fakes'
 
@@ -95,7 +98,7 @@ describe('writing and checking questions for a film', () => {
 				sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }],
 				refersTo: '1975',
 				model: 'claude-opus-5-5',
-				prompt: 'write.v5.md',
+				prompt: 'write.v6.md',
 				facts: ['f1'],
 				purpose: QuestionPurpose.AboutFilm,
 				shown: 0,
@@ -194,16 +197,64 @@ describe('planning each fact before writing', () => {
 		expect(store.data.questions[0].purpose).toBe(QuestionPurpose.GuessFilm)
 	})
 
-	it("drops a question of a kind its fact's plan did not ask for", async () => {
+	it("keeps a question of a playable kind its fact's plan only suggested other kinds for, and counts it as off-plan", async () => {
+		// Plan kinds are a preference: the writer may pick another kind that fits the fact better
 		const truths = { ...choice, kind: 'truths', text: 'Sobre el rodaje', truths: ['a', 'b'], lie: 'c', options: [] }
-		const { deps } = await setup(
+		const { store, deps } = await setup(
 			[
 				{ question: 0, ok: true, reason: '' },
 				{ question: 1, ok: true, reason: '' },
+				{ question: 2, ok: false, reason: 'la mentira es obvia' },
 			],
 			{ questions: [choice, number, truths] },
 		)
-		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 2, dropped: 1 })
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({
+			written: 3,
+			passed: 2,
+			rejected: 1,
+			dropped: 0,
+			rejectedByKind: { truths: 1 },
+			offPlan: { written: 1, rejected: 1 },
+		})
+		expect(store.data.questions.map((q) => q.body.kind)).toEqual([QuestionKind.Choice, QuestionKind.Number])
+	})
+
+	it('counts the check rejections by kind', async () => {
+		const tf = { ...choice, kind: 'true-false', text: 'El tiburón se llamaba Bruce.', truth: true, options: [] }
+		const { deps } = await setup(
+			[
+				{ question: 0, ok: false, reason: 'opciones absurdas' },
+				{ question: 1, ok: true, reason: '' },
+				{ question: 2, ok: false, reason: 'demasiado fácil' },
+				{ question: 3, ok: false, reason: 'demasiado fácil' },
+			],
+			{ questions: [choice, number, tf, { ...tf, text: 'El tiburón no se llamaba Bruce.', truth: false }] },
+		)
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({
+			passed: 1,
+			rejected: 3,
+			rejectedByKind: { choice: 1, 'true-false': 2 },
+			offPlan: { written: 2, rejected: 2 },
+		})
+	})
+
+	it('drops a figure written as a number, even though the plan kinds are only a preference', async () => {
+		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { questions: [{ ...number, text: '¿Cuántos millones costó?', number: 9 }] })
+		const plan = store.data.facts[0]
+		plan.plan = { worth: 4, purpose: QuestionPurpose.AboutFilm, kinds: [QuestionKind.Choice], answerType: AnswerType.Number, reason: '', model: 'm', prompt: 'plan.v2.md' }
+		expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 0, dropped: 1 })
+		expect(store.data.questions).toEqual([])
+	})
+
+	it.each([
+		['a year', AnswerType.Year, [QuestionKind.Choice], 1],
+		['a plan that asked for a number', AnswerType.Other, [QuestionKind.Number], 1],
+		['anything else', AnswerType.Other, [QuestionKind.Choice], 0],
+	])('keeps a number question only for %s', async (_, answerType, kinds, kept) => {
+		const { store, deps } = await setup([{ question: 0, ok: true, reason: '' }], { questions: [number] })
+		store.data.facts[0].plan = { worth: 4, purpose: QuestionPurpose.AboutFilm, kinds, answerType, reason: '', model: 'm', prompt: 'plan.v2.md' }
+		await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)
+		expect(store.data.questions).toHaveLength(kept)
 	})
 })
 
@@ -258,5 +309,24 @@ describe('how a question reads for the check', () => {
 		['a music clip', { kind: QuestionKind.Audio, track: { provider: 'itunes', id: '1', title: 'Tema', artist: 'J. Williams' }, answer: 'F', options: [] }, 'Tema (J. Williams)\nRespuesta: F'],
 	])('%s', (_, body, text) => {
 		expect(describeBody(body as never)).toBe(text)
+	})
+})
+
+describe('the write and check prompts', () => {
+	const read = (file: string) => readFileSync(join(__dirname, '..', '..', '..', 'prompts', file), 'utf8')
+
+	it('the writer treats the plan kinds as a suggestion', () => {
+		expect(TASKS[QuizTask.Write].prompt).toBe('write.v6.md')
+		expect(read('write.v6.md')).toMatch(/not an order/)
+		expect(read('write.v6.md')).not.toMatch(/and no others/)
+	})
+
+	it('the check judges whether the kind fits and whether the wrong options are plausible', () => {
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v3.md')
+		const prompt = read('check.v3.md')
+		expect(prompt).toMatch(/Its kind fits the fact/)
+		expect(prompt).toMatch(/same magnitude/)
+		expect(prompt).toMatch(/lie sounds just as likely/)
+		expect(prompt).toMatch(/quote never names the film/i)
 	})
 })
