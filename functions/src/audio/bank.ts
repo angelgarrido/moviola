@@ -29,7 +29,16 @@ export function soundtrackQuestion(film: BankFilm, track: SoundtrackTrack, deps:
 		createdAt: deps.now().toISOString(),
 		body: {
 			kind: QuestionKind.Audio,
-			track: { provider: Provider.ITunes, id: track.id, title: track.title, artist: track.artist, album: track.album, preview: track.previewUrl, link: track.link },
+			track: {
+				provider: Provider.ITunes,
+				id: track.id,
+				title: track.title,
+				artist: track.artist,
+				album: track.album,
+				preview: track.previewUrl,
+				link: track.link,
+				...(track.artwork ? { artwork: track.artwork } : {}),
+			},
 			// The game takes the other films from its own pool
 			answer: film.title,
 			options: [],
@@ -69,7 +78,16 @@ export function storedTracks(questions: Question[]): StoredTrack[] {
 			likes: question.likes,
 			dislikes: question.dislikes,
 			createdAt: question.createdAt,
-			track: { provider: 'itunes', id: track.id, title: track.title, artist: track.artist, album: track.album ?? '', previewUrl: track.preview, link: track.link ?? '' },
+			track: {
+				provider: 'itunes',
+				id: track.id,
+				title: track.title,
+				artist: track.artist,
+				album: track.album ?? '',
+				previewUrl: track.preview,
+				link: track.link ?? '',
+				...(track.artwork ? { artwork: track.artwork } : {}),
+			},
 		})
 	}
 	return tracks

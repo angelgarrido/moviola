@@ -37,4 +37,14 @@ describe('what a phone draws above its controls', () => {
 	it.each(['place', 'reveal'] as const)('an answered «Quiz» question draws nothing in %s: the controls say how it went', (phase) => {
 		expect(phoneStage(snap(phase, { ...quiz, answer: 1 }))).toBe('none')
 	})
+
+	it.each([
+		['a frame', undefined],
+		['emojis', emoji],
+		['a soundtrack', soundtrack],
+		['a «Quiz» question', { ...quiz, answer: 1 }],
+		['curiosities', curiosities],
+	] as [string, Clue | undefined][])('«Era esta película» after %s draws nothing: the controls are the solution card, with room for it', (_name, clue) => {
+		expect(phoneStage(snap('answer', clue))).toBe('none')
+	})
 })

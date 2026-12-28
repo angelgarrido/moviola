@@ -304,6 +304,10 @@ button.slot.aimed { background: color-mix(in srgb, var(--c) 40%, transparent); b
 .aim-label { font-family: var(--display); font-size: clamp(26px, 3.4vw, 44px); letter-spacing: .04em; color: var(--c); margin: 4px 0; }
 .reveal { display: flex; gap: 14px; align-items: flex-start; }
 .reveal img { width: 96px; border-radius: 8px; flex: none; box-shadow: 0 14px 30px -14px #000; animation: flip .7s ease-out both; }
+/* A soundtrack turn's track, under the title once the question is over */
+.track { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.track img, .reveal .track img { width: 48px; height: 48px; border-radius: 4px; flex: none; box-shadow: none; animation: none; }
+.track small { display: block; opacity: .7; }
 @keyframes flip { from { transform: perspective(600px) rotateY(80deg); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Claqueta de cambio de turno */

@@ -38,6 +38,12 @@ describe('re-ranking the kept soundtrack tracks of a film', () => {
 		expect(change?.question).toMatchObject({ id: 'new', about: 'film:332562', createdAt: '2026-12-28T18:20:02.847Z', body: { track: { id: SHALLOW.id, title: 'Shallow' } } })
 	})
 
+	it("keeps a new best track's album cover with it", () => {
+		const covered = { ...SHALLOW, artwork: 'https://is1-ssl.mzstatic.com/image/shallow/300x300bb.jpg' }
+		const change = rerankStored(STAR, kept([BLACK_EYES]), [covered], deps)
+		expect(change?.question.body).toMatchObject({ track: { id: SHALLOW.id, artwork: covered.artwork } })
+	})
+
 	it.each([
 		['the best track is already the one played', [SHALLOW, BLACK_EYES], [SHALLOW]],
 		['iTunes finds nothing now', [BLACK_EYES], []],

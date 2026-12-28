@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { turnClip } from '../clues'
 import { demoTmdb } from '../demo'
 import { AUTO_PRESS_MS, type Deps, defaultOptions, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, lineItems, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS } from '../game'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
@@ -42,9 +43,23 @@ function instantTime() {
 	return { sleep: (ms: number) => (ms === AUTO_PRESS_MS ? new Promise<void>(() => {}) : Promise.resolve(void (now += ms))), now: () => now }
 }
 
+/**
+ * Most tests are about answering, placing and scoring, not about «Era esta película» (the card between
+ * a question nobody guessed and the timeline, which has its own tests): an order to place sent while it
+ * shows presses «Continuar» first, as its countdown would.
+ */
+function pressingContinue(game: Game) {
+	const command = game.command.bind(game)
+	game.command = async (teamId, cmd) => {
+		if (game.snap.phase === 'answer' && (cmd.a === 'slot' || cmd.a === 'skip' || cmd.a === 'aim')) await command(game.snap.owner, { a: 'next' })
+		return command(teamId, cmd)
+	}
+	return game
+}
+
 async function newGame(options: Partial<Options> = {}, teams = 2, deps: Partial<Deps> = {}) {
 	const snapshots: Snapshot[] = []
-	const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1')
+	const game = pressingContinue(new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1'))
 	while (game.snap.teams.length < teams) game.addTeam()
 	// The frame is the clue unless a test asks for another: these tests are about the turn rules
 	// No lightning round unless a test asks for one: these tests are about the turns
@@ -155,7 +170,7 @@ describe('rebote de película', () => {
 		await game.command(0, { a: 'giveup' })
 		await game.command(1, { a: 'giveup' })
 		expect(s.teams.map((t) => t.score)).toEqual([0, 0])
-		expect(s.phase).toBe('place')
+		expect(s.phase).toBe('answer')
 	})
 })
 
@@ -184,7 +199,7 @@ describe('the saga point when the title is typed by a rebound team or a thief', 
 		expect(s.teams[rival].score).toBe(scores[rival] + POINTS.saga)
 		expect(s.teams[owner].score).toBe(scores[owner])
 		// Its one attempt is spent: the team in turn places, as after any rebound
-		expect([s.phase, s.actor, s.kind]).toEqual(['place', owner, 'turn'])
+		expect([s.phase, s.actor, s.kind]).toEqual(['answer', owner, 'turn'])
 	})
 
 	it('a thief that types another film of the saga gets the saga point, not the −3, and the turn goes back', async () => {
@@ -316,7 +331,8 @@ describe('voice mode: «¡Lo sé!» and a rival judges', () => {
 		await game.command(0, { a: 'judge', v: 'right' }) // the answering team can't judge itself
 		expect(s.phase).toBe('guess')
 		await game.command(2, { a: 'judge', v: verdict })
-		expect([s.phase, s.actor, s.kind]).toEqual(['place', 0, 'turn'])
+		// Right goes on to the timeline; otherwise «Era esta película» comes first
+		expect([s.phase, s.actor, s.kind]).toEqual([verdict === 'right' ? 'place' : 'answer', 0, 'turn'])
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
 		expect(s.teams.map((t) => t.score)).toEqual([total, 0, 0])
 	})
@@ -338,7 +354,7 @@ describe('voice mode: «¡Lo sé!» and a rival judges', () => {
 		await game.command(1, { a: 'know' })
 		await game.command(0, { a: 'uncover' })
 		await game.command(0, { a: 'judge', v: 'wrong' })
-		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['place', 0, POINTS.wrong])
+		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['answer', 0, POINTS.wrong])
 	})
 
 	it('a thief who claims and is judged wrong loses 3', async () => {
@@ -347,7 +363,7 @@ describe('voice mode: «¡Lo sé!» and a rival judges', () => {
 		await game.command(1, { a: 'know' })
 		await game.command(0, { a: 'uncover' })
 		await game.command(0, { a: 'judge', v: 'wrong' })
-		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['place', 0, POINTS.stealPenalty])
+		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['answer', 0, POINTS.stealPenalty])
 	})
 
 	it.each([
@@ -377,7 +393,7 @@ describe('voice mode: «¡Lo sé!» and a rival judges', () => {
 		await game.command(0, { a: 'uncover' })
 		expect(s.guess?.answer?.saga).toBe('Saga de Prueba')
 		await game.command(0, { a: 'judge', v: 'saga' })
-		expect([s.phase, s.actor, s.kind, s.teams[team].score, s.teams[0].score]).toEqual(['place', 0, 'turn', POINTS.saga, 0])
+		expect([s.phase, s.actor, s.kind, s.teams[team].score, s.teams[0].score]).toEqual(['answer', 0, 'turn', POINTS.saga, 0])
 	})
 
 	it('ignores «saga» when the movie has no saga', async () => {
@@ -418,7 +434,7 @@ describe('scoring for wrong answers and «No lo sé»', () => {
 		const { game, s } = await newGame({ steal: false })
 		await game.command(0, { a: 'giveup' })
 		await game.command(1, answers ? wrongGuess(game) : { a: 'giveup' })
-		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['place', 0, points])
+		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['answer', 0, points])
 	})
 
 	it.each([
@@ -905,8 +921,9 @@ describe('time to answer', () => {
 		const { game, s, clock } = await timedGame({ steal: false })
 		await game.command(0, { a: 'giveup' })
 		await clock.advance(15000)
-		expect([s.phase, s.actor, s.teams[1].score]).toEqual(['place', 0, 0])
-		expect([s.timer?.total, s.timer?.running]).toEqual([30000, true]) // now the time to place
+		expect([s.phase, s.actor, s.teams[1].score, s.timer]).toEqual(['answer', 0, 0, undefined])
+		await game.command(0, { a: 'next' })
+		expect([s.phase, s.timer?.total, s.timer?.running]).toEqual(['place', 30000, true]) // now the time to place
 	})
 
 	it('a thief gets half the time; running out fails the steal and the team in turn carries on where it was', async () => {
@@ -1050,6 +1067,7 @@ describe('the title once the guessing ends', () => {
 		const { game, s } = await newGame({ steal: false })
 		const { title, year } = secret(game)
 		await play(game)
+		if (s.phase === 'answer') await game.command(0, { a: 'next' }) // past «Era esta película»
 		expect([s.phase, s.place?.title]).toEqual(['place', title])
 		expect(Object.keys(s.place!)).not.toContain('year')
 		expect(JSON.stringify(s.place)).not.toContain(String(year))
@@ -2122,7 +2140,7 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 		expect(s.phase).toBe('rebound')
 		expect(s.offer).toEqual({ kind: 'rebound', from: 0 })
 		expect(s.guess).toBeUndefined()
-		expect(s.timer).toEqual({ total: REBOUND_OFFER_MS, elapsed: 0, running: true })
+		expect(s.timer).toEqual({ total: REBOUND_OFFER_MS, elapsed: 0, running: true, id: expect.any(Number) })
 		expect(JSON.stringify(s)).not.toContain(title) // the film is still to be guessed
 	})
 
@@ -2154,7 +2172,7 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 		const offers = () => snapshots.filter((snapshot) => snapshot.phase === 'rebound').length
 		const before = offers()
 		await game.command(1, wrongGuess(game))
-		expect([s.phase, s.actor, s.kind]).toEqual(['place', 0, 'turn'])
+		expect([s.phase, s.actor, s.kind]).toEqual(['answer', 0, 'turn'])
 		expect(s.teams.map((team) => team.score)).toEqual([0, POINTS.wrong, 0])
 		expect(offers()).toBe(before)
 	})
@@ -2165,12 +2183,12 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 		await time.advance(REBOUND_OFFER_MS - 1)
 		expect(s.phase).toBe('rebound')
 		await time.advance(1)
-		expect([s.phase, s.actor, s.kind]).toEqual(['place', 0, 'turn'])
+		expect([s.phase, s.actor, s.kind]).toEqual(['answer', 0, 'turn'])
 		expect(s.offer).toBeUndefined()
 		expect(s.teams.map((team) => team.score)).toEqual([0, 0, 0])
 		// Too late now
 		await game.command(1, { a: 'rebound' })
-		expect([s.phase, s.actor]).toEqual(['place', 0])
+		expect([s.phase, s.actor]).toEqual(['answer', 0])
 	})
 
 	it('a rebound taken just in time is not cancelled by the offer running out', async () => {
@@ -2249,7 +2267,7 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 		expect(await restored.restore(game.save())).toBe(true)
 		expect(restored.snap.phase).toBe('rebound')
 		await again.advance(REBOUND_OFFER_MS)
-		expect([restored.snap.phase, restored.snap.actor]).toEqual(['place', 0])
+		expect([restored.snap.phase, restored.snap.actor]).toEqual(['answer', 0])
 		void time
 	})
 })
@@ -2517,7 +2535,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 		expect(s.phase).toBe('lightning')
 		expect(s.lightning).toMatchObject({ index: 0, total: 5, answered: [] })
 		expect(s.lightning!.question.options).toHaveLength(4)
-		expect(s.timer).toEqual({ total: LIGHTNING_ASK_MS, elapsed: 0, running: true })
+		expect(s.timer).toEqual({ total: LIGHTNING_ASK_MS, elapsed: 0, running: true, id: expect.any(Number) })
 		for (let i = 0; i < 5; i++) {
 			const right = answerOf()
 			await game.command(0, { a: 'pick', i: right })
@@ -2602,7 +2620,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 		}
 		/** Solo, a round after the first turn: only two films seen, the first card and the turn's */
 		async function soloRound(tmdb: Deps['tmdb'], options: Partial<Options> = {}) {
-			const game = new Game({ tmdb, ...steppedTime(), random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1')
+			const game = pressingContinue(new Game({ tmdb, ...steppedTime(), random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1'))
 			game.playSolo()
 			game.setOptions({ rounds: 3, aloud: true, clues: ['frame'], answerTime: 0, lightning: 1, ...options })
 			await game.start()
@@ -2664,7 +2682,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 
 		it('a later round asks about films no earlier round was about', async () => {
 			const time = steppedTime()
-			const game = new Game({ tmdb: wideTmdb(), ...time, random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1')
+			const game = pressingContinue(new Game({ tmdb: wideTmdb(), ...time, random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1'))
 			game.playSolo()
 			game.setOptions({ rounds: 4, aloud: true, clues: ['frame'], answerTime: 0, lightning: 1 })
 			await game.start()
@@ -3246,7 +3264,7 @@ describe('solo mode («Modo solitario»)', () => {
 	async function soloGame(options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
 		const snapshots: Snapshot[] = []
 		const time = steppedTime()
-		const game = new Game({ tmdb: demoTmdb, ...time, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1')
+		const game = pressingContinue(new Game({ tmdb: demoTmdb, ...time, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1'))
 		game.addTeam()
 		game.addTeam()
 		game.playSolo()
@@ -3282,7 +3300,7 @@ describe('solo mode («Modo solitario»)', () => {
 		await game.command(0, { a: 'steal' })
 		expect([s.kind, s.teams[0].steals]).toEqual(['turn', 2])
 		await game.command(0, { a: 'giveup' })
-		expect([s.phase, s.kind, s.actor, s.teams[0].score]).toEqual(['place', 'turn', 0, 0])
+		expect([s.phase, s.kind, s.actor, s.teams[0].score]).toEqual(['answer', 'turn', 0, 0])
 		await game.command(0, { a: 'skip' })
 		expect(s.phase).toBe('reveal') // no line rebound either
 		expect(s.offer).toBeUndefined()
@@ -3304,7 +3322,7 @@ describe('solo mode («Modo solitario»)', () => {
 		await game.command(0, { a: 'know' })
 		await game.command(0, { a: 'uncover' })
 		await game.command(0, { a: 'judge', v: 'wrong' })
-		expect([s.phase, s.kind, s.teams[0].score]).toEqual(['place', 'turn', POINTS.wrong])
+		expect([s.phase, s.kind, s.teams[0].score]).toEqual(['answer', 'turn', POINTS.wrong])
 	})
 
 	it('the next turn starts at once, without a clapperboard, and the game ends after the rounds', async () => {
@@ -3538,7 +3556,7 @@ describe('the results list every question of the game in play order, with its an
 					await game.command(1, { a: 'pick', i: (answer + 1) % s.lightning!.question.options.length })
 					await time!.advance(LIGHTNING_ASK_MS)
 				}
-			} else if (s.phase === 'reveal') await game.command(s.owner, { a: 'next' })
+			} else if (s.phase === 'reveal' || s.phase === 'answer') await game.command(s.owner, { a: 'next' })
 			else if (s.phase === 'place') await game.command(s.actor, { a: 'skip' })
 			else if (s.phase === 'loading')
 				await new Promise((resolve) => setTimeout(resolve, 0)) // a solo game loads the next turn at once
@@ -3643,5 +3661,236 @@ describe('the results list every question of the game in play order, with its an
 				votes: [`q${film.id}`],
 			})),
 		)
+	})
+})
+
+describe('the turn shell: every regular turn ends its question the same way', () => {
+	const TRACK = { title: 'Tema principal', artist: 'Lola Compositora', album: 'Banda sonora original', artwork: 'https://is1-ssl.mzstatic.com/image/a/300x300bb.jpg' }
+	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes', track: TRACK }
+	const soundtrack: Deps['soundtrack'] = async () => CLIP
+	const emojis: Deps['emojis'] = async () => ({ id: 'e1', emojis: '🦈🌊🚤' })
+	const turnQuestions: Deps['turnQuestions'] = async (film) => ({
+		quiz: [{ id: `q${film.id}`, film: film.id, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } }],
+		curiosities: [],
+	})
+	type Time = ReturnType<typeof steppedTime>
+
+	/** A timed game (30 s to answer) on stepped time, past the curtain, so the clock is running */
+	async function timedGame(options: Partial<Options> = {}, teams = 2, deps: Partial<Deps> = {}) {
+		const time = steppedTime()
+		const snapshots: Snapshot[] = []
+		const game = new Game({ tmdb: demoTmdb, ...time, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), soundtrack, emojis, turnQuestions, ...deps }, 'TEST1')
+		while (game.snap.teams.length < Math.max(teams, 2)) game.addTeam()
+		if (teams === 1) game.playSolo()
+		game.setOptions({ rounds: 3, aloud: false, clues: ['frame'], answerTime: 30, lightning: 0, steal: false, ...options })
+		await game.start()
+		await time.advance(POSTER_LEAD_MS)
+		return { game, s: game.snap, snapshots, time }
+	}
+	const quizAnswer = (s: Snapshot) => (s.clue as Extract<Clue, { kind: 'quiz' }>).options.indexOf('Un gato')
+
+	it('solo «Emojis»: «No lo sé» stops the clock at once, shows «Era esta película», then places with a fresh clock', async () => {
+		const { game, s, snapshots, time } = await timedGame({ clues: ['emoji'], aloud: true }, 1)
+		expect([s.clue?.kind, s.timer?.running]).toEqual(['emoji', true])
+		await time.advance(5000)
+		await game.command(0, { a: 'giveup' })
+		const { title, year } = secret(game)
+		expect([s.phase, s.timer, s.guess]).toEqual(['answer', undefined, undefined])
+		expect(s.solution).toMatchObject({ title })
+		expect(s.solution?.poster).toBeTruthy()
+		expect(JSON.stringify(snapshots.at(-1))).not.toContain(`"year":${year}`)
+		expect(s.autoPress).toEqual({ total: AUTO_PRESS_MS, paused: false })
+		// The stopped clock never runs out behind the card
+		await time.advance(AUTO_PRESS_MS - 1)
+		expect(s.phase).toBe('answer')
+		await time.advance(1)
+		expect([s.phase, s.actor, s.kind]).toEqual(['place', 0, 'turn'])
+		expect([s.timer?.total, s.timer?.elapsed, s.timer?.running]).toEqual([30000, 0, true])
+		await time.advance(29999)
+		expect(s.phase).toBe('place')
+	})
+
+	it.each([
+		['a «Quiz» pick', { clues: ['quiz'] }, (game: Game) => game.command(0, { a: 'pick', i: quizAnswer(game.snap) })],
+		['a typed title', {}, (game: Game) => game.command(0, rightGuess(game))],
+		[
+			'«No lo sé», once the answer card goes',
+			{},
+			async (game: Game) => {
+				await game.command(0, { a: 'giveup' })
+				await game.command(0, { a: 'next' })
+			},
+		],
+	] as [string, Partial<Options>, (game: Game) => Promise<void>][])('after %s the time to place is a new clock the screens can tell from the guessing one', async (_, options, answer) => {
+		const { game, s } = await timedGame({ rebound: false, ...options })
+		const guessing = s.timer!
+		await answer(game)
+		expect(s.phase).toBe('place')
+		expect([s.timer?.total, s.timer?.elapsed, s.timer?.running]).toEqual([30000, 0, true])
+		expect(s.timer).not.toEqual(guessing)
+		expect(s.timer!.id).not.toBe(guessing.id)
+	})
+
+	it.each([
+		['a quick right guess', (game: Game) => game.command(0, rightGuess(game))],
+		['«No lo sé»', (game: Game) => game.command(0, { a: 'giveup' })],
+		[
+			'two wrong titles',
+			async (game: Game) => {
+				await game.command(0, wrongGuess(game))
+				await game.command(0, wrongGuess(game))
+			},
+		],
+		['the time running out', (_: Game, time: Time) => time.advance(30000)],
+		['the end of the game from the screen', async (game: Game) => game.backToLobby()],
+	] as [string, (game: Game, time: Time) => Promise<void>][])('«Banda sonora»: the clip stops when the question ends by %s', async (_, end) => {
+		const { game, s, time } = await timedGame({ clues: ['soundtrack'], rebound: false })
+		expect(turnClip(s)).toBe(CLIP.url)
+		expect(s.solution).toBeUndefined()
+		await end(game, time)
+		expect(turnClip(s)).toBeNull()
+		expect(s.timer?.running ?? false).toBe(s.phase === 'place') // only the time to place may count now
+	})
+
+	it('«Banda sonora»: the track, its artist and its cover come out with the film once the question is over, never before', async () => {
+		const { game, s, snapshots } = await timedGame({ clues: ['soundtrack'], rebound: false })
+		expect(snapshots.some((snap) => JSON.stringify(snap).includes(TRACK.title) || JSON.stringify(snap).includes(TRACK.artwork))).toBe(false)
+		await game.command(0, rightGuess(game))
+		expect(s.phase).toBe('place')
+		expect(s.solution).toMatchObject({ title: secret(game).title, poster: expect.any(String), track: TRACK })
+		expect(s.solution).not.toHaveProperty('year')
+	})
+
+	it('the clip keeps playing while a rebound is on offer and taken: the film can still be guessed', async () => {
+		const { game, s } = await timedGame({ clues: ['soundtrack'], rebound: true }, 3)
+		await game.command(0, { a: 'giveup' })
+		expect(s.phase).toBe('rebound')
+		expect(turnClip(s)).toBe(CLIP.url)
+		await game.command(1, { a: 'rebound' })
+		expect(turnClip(s)).toBe(CLIP.url)
+	})
+
+	it.each([
+		[
+			'the team in turn says «No lo sé» and the rebound passes',
+			{ rebound: true },
+			2,
+			async (game: Game) => {
+				await game.command(0, { a: 'giveup' })
+				await game.command(1, { a: 'giveup' })
+			},
+		],
+		[
+			'two wrong titles with no rebound',
+			{ rebound: false },
+			2,
+			async (game: Game) => {
+				await game.command(0, wrongGuess(game))
+				await game.command(0, wrongGuess(game))
+			},
+		],
+		['the time runs out with no rebound', { rebound: false }, 2, (_: Game, time: Time) => time.advance(30000)],
+		[
+			'nobody asks for the rebound on offer',
+			{ rebound: true },
+			3,
+			async (game: Game, time: Time) => {
+				await game.command(0, { a: 'giveup' })
+				await time.advance(REBOUND_OFFER_MS)
+			},
+		],
+	] as [string, Partial<Options>, number, (game: Game, time: Time) => Promise<void>][])('when %s, «Era esta película» shows the film before anyone places it', async (_, options, teams, end) => {
+		const { game, s, snapshots, time } = await timedGame(options, teams)
+		await end(game, time)
+		const { title, year } = secret(game)
+		expect([s.phase, s.actor, s.kind, s.timer, s.offer]).toEqual(['answer', 0, 'turn', undefined, undefined])
+		expect(s.solution?.title).toBe(title)
+		expect(snapshots.some((snap) => snap.phase === 'place')).toBe(false)
+		expect(JSON.stringify(snapshots)).not.toContain(`"year":${year}`)
+		await game.command(0, { a: 'next', at: 'answer' }) // «Continuar», from the team in turn
+		expect([s.phase, s.actor, s.kind, s.solution?.title]).toEqual(['place', 0, 'turn', title])
+	})
+
+	it.each([
+		['a wrong pick', (game: Game) => game.command(0, { a: 'pick', i: (quizAnswer(game.snap) + 1) % 4 })],
+		['«No lo sé»', (game: Game) => game.command(0, { a: 'giveup' })],
+	] as [string, (game: Game) => Promise<void>][])('a «Quiz» turn after %s goes straight to placing: its clue showed the film all along', async (_, end) => {
+		const { game, s, snapshots } = await timedGame({ clues: ['quiz'] })
+		await end(game)
+		expect(snapshots.some((snap) => snap.phase === 'answer')).toBe(false)
+		expect([s.phase, s.actor, s.solution?.title, (s.clue as Extract<Clue, { kind: 'quiz' }>).answer]).toEqual(['place', 0, secret(game).title, quizAnswer(s)])
+		expect([s.timer?.elapsed, s.timer?.running]).toEqual([0, true])
+	})
+
+	it('a repeated or late «next» meant for an earlier phase is ignored: the reveal is never skipped', async () => {
+		const { game, s } = await timedGame({ rebound: false, answerTime: 0 })
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('place')
+		await game.command(0, { a: 'next', at: 'answer' }) // the same tap, delivered again
+		expect(s.phase).toBe('place')
+		await game.command(0, { a: 'slot', i: 0 })
+		expect(s.phase).toBe('reveal')
+		await game.command(0, { a: 'next', at: 'answer' })
+		await game.command(1, { a: 'next', at: 'place' })
+		expect([s.phase, s.turn]).toEqual(['reveal', 0])
+		await game.command(0, { a: 'next', at: 'reveal' })
+		expect([s.phase, s.turn]).toEqual(['pass', 1])
+	})
+
+	it('only the team in turn presses «Continuar»: a rival cannot rush «Era esta película»', async () => {
+		const { game, s } = await timedGame({ rebound: false })
+		await game.command(0, { a: 'giveup' })
+		await game.command(1, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('answer')
+		await game.command(0, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('place')
+	})
+
+	it('alone, the player presses «Continuar»', async () => {
+		const { game, s } = await timedGame({ rebound: false }, 1)
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'next', at: 'answer' })
+		expect(s.phase).toBe('place')
+	})
+
+	it('a right answer goes straight to placing, with the film out', async () => {
+		const { game, s, snapshots } = await timedGame()
+		await game.command(0, rightGuess(game))
+		expect(snapshots.some((snap) => snap.phase === 'answer')).toBe(false)
+		expect([s.phase, s.solution?.title]).toEqual(['place', secret(game).title])
+	})
+
+	it('«¡Esperad!» holds «Era esta película» until someone presses «Continuar»', async () => {
+		const { game, s, time } = await timedGame({ rebound: false })
+		await game.command(0, { a: 'giveup' })
+		await game.command(1, { a: 'wait' })
+		expect(s.autoPress).toEqual({ total: AUTO_PRESS_MS, paused: true })
+		await time.advance(AUTO_PRESS_MS * 3)
+		expect(s.phase).toBe('answer')
+		await game.command(0, { a: 'next' })
+		expect(s.phase).toBe('place')
+	})
+
+	it('a screen that reloads on «Era esta película» counts down again, then places on a clock of its own', async () => {
+		const { game, s } = await timedGame({ rebound: false })
+		const guessing = s.timer!.id
+		await game.command(0, { a: 'giveup' })
+		const shown = s.solution
+		const again = steppedTime()
+		const restored = new Game({ tmdb: demoTmdb, ...again, random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		expect(await restored.restore(game.save())).toBe(true)
+		expect([restored.snap.phase, restored.snap.solution]).toEqual(['answer', shown])
+		await again.advance(AUTO_PRESS_MS)
+		expect([restored.snap.phase, restored.snap.timer?.running]).toEqual(['place', true])
+		expect(restored.snap.timer!.id).toBeGreaterThan(guessing)
+	})
+
+	it('nothing of the film is in the snapshot while it can still be guessed, and the reveal clears it', async () => {
+		const { game, s, snapshots } = await timedGame({ rebound: false })
+		expect(snapshots.every((snap) => snap.solution === undefined)).toBe(true)
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect([s.phase, s.solution]).toEqual(['reveal', undefined])
 	})
 })

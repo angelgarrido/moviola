@@ -3,7 +3,8 @@
 export type Role = 'host' | 'pad' | 'viewer'
 /** `rebound`: a rebound is on offer and no team has asked for it yet (only with several rival teams) */
 /** `lightning`: the «ronda relámpago», quick A–D questions both teams answer at once */
-export type Phase = 'lobby' | 'loading' | 'guess' | 'rebound' | 'place' | 'reveal' | 'pass' | 'lightning' | 'end'
+/** `answer`: the question is over and nobody guessed the film: «Era esta película», before placing it */
+export type Phase = 'lobby' | 'loading' | 'guess' | 'rebound' | 'answer' | 'place' | 'reveal' | 'pass' | 'lightning' | 'end'
 /** Por qué actúa el equipo que tiene el control ahora mismo */
 export type ActorKind = 'turn' | 'rebound' | 'steal' | 'stealLine' | 'lineRebound'
 export type Tone = 'good' | 'bad' | 'info'
@@ -20,6 +21,16 @@ export interface SoundtrackClip {
 	composer?: string
 	/** The bank question the track is stored as, for the votes at the end; missing when the bank couldn't keep it */
 	question?: string
+	/** What played, shown once the question is over; missing for tracks the API sent before it had it */
+	track?: TrackInfo
+}
+
+/** A soundtrack track as the end of its question shows it: `artwork` is the album cover on the provider */
+export interface TrackInfo {
+	title: string
+	artist: string
+	album?: string
+	artwork?: string
 }
 
 /**
@@ -141,8 +152,16 @@ export interface Snapshot {
 		/** The movie's title, public once the guessing is over; the year stays secret until the reveal */
 		title?: string
 	}
-	/** The clock counting now (the bar and the ticking): the team in turn's, or the rebound's or thief's. Times in ms. */
-	timer?: { total: number; elapsed: number; running: boolean }
+	/**
+	 * The film, from the end of its question to the reveal, however the question ended: title, poster and,
+	 * on a soundtrack turn, the track that played. Never the year: the timeline is about it.
+	 */
+	solution?: { title: string; original?: string; poster?: string; track?: TrackInfo }
+	/**
+	 * The clock counting now (the bar and the ticking): the team in turn's, or the rebound's or thief's. Times in ms.
+	 * `id` names the clock, so a new one (the time to place after the time to answer) never reads as the same one.
+	 */
+	timer?: { total: number; elapsed: number; running: boolean; id: number }
 	/** How far the hidden poster has revealed itself; it stays after its clock, e.g. during a rebound */
 	unveil?: { total: number; elapsed: number; running: boolean }
 	/**
@@ -248,7 +267,12 @@ export type Command =
 	| { a: 'skip' }
 	| { a: 'aim'; i: number }
 	| { a: 'slot'; i: number }
-	| { a: 'next' }
+	/**
+	 * «Continuar», «Siguiente turno», the lightning round's «Siguiente». `at`: the phase the button was
+	 * pressed in, so a repeated message or a double tap can't press the next phase's button too.
+	 * Missing from older phones, which are taken at their word.
+	 */
+	| { a: 'next'; at?: Phase }
 	/** Lightning round: a team's answer, the option's index; one per question */
 	| { a: 'pick'; i: number }
 	| { a: 'ready' }

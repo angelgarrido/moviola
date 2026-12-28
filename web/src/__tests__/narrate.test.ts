@@ -31,6 +31,7 @@ describe('TV line', () => {
 		['the pass screen', snapshot({ phase: 'pass', guess: undefined }), 'Le toca a Rojos: que pulse «¡Acción!»'],
 		['the pass screen counting down', snapshot({ phase: 'pass', guess: undefined, autoPress: { total: 3000, paused: false } }), 'Le toca a Rojos: ¡acción en 3 segundos!'],
 		['the reveal', snapshot({ phase: 'reveal', guess: undefined, reveal: { title: 'Tiburón', year: 1975, log: [], last: false } }), 'Era «Tiburón» (1975)'],
+		['«Era esta película»', snapshot({ phase: 'answer', guess: undefined, solution: { title: 'Tiburón' } }), 'Era «Tiburón» · ahora coloca Rojos'],
 		[
 			'a lightning question',
 			snapshot({ phase: 'lightning', guess: undefined, lightning: { index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1', '2', '3', '4'] }, answered: [] } }),
@@ -133,6 +134,14 @@ describe('step on each phone', () => {
 			'Respuesta enviada. Esperad a los demás.',
 		],
 	])('tells %s what to do', (_, s, team, text) => {
+		expect(padStep(s, team)?.text).toBe(text)
+	})
+
+	it.each([
+		['the team in turn', 0, 'Era esta película. Pulsad «Continuar» para colocarla en vuestra línea.'],
+		['another team', 1, 'Era esta película. Ahora la coloca Rojos.'],
+	])('on «Era esta película» tells %s what comes next', (_, team, text) => {
+		const s = snapshot({ phase: 'answer', guess: undefined, solution: { title: 'Tiburón' } })
 		expect(padStep(s, team)?.text).toBe(text)
 	})
 

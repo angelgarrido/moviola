@@ -15,6 +15,8 @@ export type PhoneStage = 'screen' | 'card' | 'none'
 const TEXT_CLUES: ClueKind[] = ['quiz', 'curiosities', 'synopsis', 'characters']
 
 export function phoneStage(s: Snapshot): PhoneStage {
+	// «Era esta película»: the controls are the solution card (poster, title, «Continuar») and need the room
+	if (s.phase === 'answer') return 'none'
 	// The question, its film and, at the end, the summary: all text, and the timer bar stays below it
 	if (s.phase === 'lightning' && s.lightning) return 'card'
 	const kind = s.clue?.kind

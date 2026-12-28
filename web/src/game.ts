@@ -22,7 +22,7 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
+import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone, TrackInfo } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = {
@@ -132,6 +132,7 @@ const MIN_CURIOSITIES = 2
 interface Picked {
 	levels: Clue[]
 	quiz?: { answer: number }
+	track?: TrackInfo
 	used?: { ids: string[]; keys: string[] }
 	review?: { id: string; text: string; answer: string; counted?: boolean }[]
 }
@@ -225,6 +226,8 @@ interface Turn {
 	clue: Clue[] | null
 	/** A «Quiz» turn's right option: the film is known, the team answers the question. Missing in older saves. */
 	quiz?: { answer: number } | null
+	/** A soundtrack turn's track, shown once the question is over */
+	track?: TrackInfo
 	main: string
 	extra: string[]
 	pos: string
@@ -260,6 +263,8 @@ interface Clock {
 	ready: boolean
 	/** Typing: the team pressed «¡Para!» and answers now; nothing restarts the clock or steals */
 	held: boolean
+	/** Names the clock on the screens (`Snapshot.timer.id`); missing in older saves */
+	id?: number
 }
 
 interface CategoryDeck {
@@ -319,7 +324,7 @@ export interface SavedGame {
 }
 
 /** Checks the whole shape before anything is touched: a half-applied restore would leave the screen broken */
-const newClock = (total: number, reveals: boolean): Clock => ({ total, reveals, base: 0, since: null, run: 0, ready: false, held: false })
+const newClock = (total: number, reveals: boolean, id: number): Clock => ({ total, reveals, base: 0, since: null, run: 0, ready: false, held: false, id })
 
 const isSavedGame = (value: unknown): value is SavedGame => {
 	const saved = value as SavedGame | null
@@ -346,6 +351,8 @@ export class Game {
 	private offerId = 0
 	/** Counts auto-press countdowns, so one only presses the button it was started for */
 	private autoPressId = 0
+	/** Names each clock, so the screens tell a new one from the one before (see `Snapshot.timer`) */
+	private clockId = 0
 	/** Goes up when a game is ended, so a film still on its way to the old game is dropped */
 	private gameId = 0
 	/**
@@ -543,6 +550,9 @@ export class Game {
 		this.films = saved.films ?? []
 		this.played = saved.played ?? []
 		this.pendingFx = []
+		// A clock started after the reload must not take the id of one the screens still show
+		const clocks = [saved.current?.clock, saved.current?.guest, saved.current?.placeClock]
+		this.clockId = Math.max(saved.snap.timer?.id ?? 0, ...clocks.map((clock) => clock?.id ?? 0))
 		// The lightning round's questions and picks died with the old page: the game goes on without the rest of it
 		if (this.snap.phase === 'lightning') {
 			this.snap.lightning = undefined
@@ -576,7 +586,7 @@ export class Game {
 			if (this.snap.phase === 'rebound' && this.snap.offer) this.armOffer()
 		}
 		// Same for the auto-press, unless a team had asked to wait
-		if ((this.snap.phase === 'reveal' || this.snap.phase === 'pass') && !this.snap.autoPress?.paused) this.armAutoPress()
+		if ((this.snap.phase === 'answer' || this.snap.phase === 'reveal' || this.snap.phase === 'pass') && !this.snap.autoPress?.paused) this.armAutoPress()
 		this.emit()
 		return true
 	}
@@ -651,6 +661,7 @@ export class Game {
 			guess: undefined,
 			offer: undefined,
 			place: undefined,
+			solution: undefined,
 			reveal: undefined,
 			trailer: undefined,
 			error: undefined,
@@ -674,6 +685,8 @@ export class Game {
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)
 			return
 		}
+		// A «next» meant for another phase is a repeat or a late tap: the phase it was for is over
+		if (cmd.a === 'next' && cmd.at !== undefined && cmd.at !== s.phase) return
 		if (cmd.a === 'again' || cmd.a === 'setup') {
 			// With the game over nobody has the turn, so any team's controller may do what the screen's buttons do
 			if (s.phase !== 'end') return
@@ -681,7 +694,9 @@ export class Game {
 		}
 		if (s.phase === 'lightning') return cmd.a === 'pick' ? this.pick(teamId, cmd.i) : cmd.a === 'next' ? this.skipLightningWait() : undefined
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
-		if ((s.phase === 'reveal' || s.phase === 'pass') && cmd.a === 'wait') return this.holdAutoPress()
+		if ((s.phase === 'answer' || s.phase === 'reveal' || s.phase === 'pass') && cmd.a === 'wait') return this.holdAutoPress()
+		// Only the team about to place moves on (in solo that is the player): rivals can't rush the card
+		if (s.phase === 'answer' && cmd.a === 'next') return teamId === s.owner ? this.afterAnswer() : undefined
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
 		if (s.phase === 'pass' && cmd.a === 'ready' && teamId === s.actor) return this.startTurn()
 		if (s.phase === 'loading' && cmd.a === 'ready' && s.error) return this.startTurn() // reintento tras un error
@@ -739,6 +754,7 @@ export class Game {
 			unveil: undefined,
 			guess: undefined,
 			place: undefined,
+			solution: undefined,
 			reveal: undefined,
 			trailer: undefined,
 			error: undefined,
@@ -760,7 +776,7 @@ export class Game {
 			const clue = effect ? levels!.map((level) => ({ ...level, effect })) : levels
 			// The poster brings its own 15 seconds; any other kind gets the time chosen in the lobby
 			const answerMs = (s.opts.answerTime ?? 0) * 1000
-			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
+			const clock = effect ? newClock(POSTER_MS, true, ++this.clockId) : answerMs ? newClock(answerMs, false, ++this.clockId) : null
 			if (this.gameId !== game) return
 			for (const id of picked?.used?.ids ?? []) this.bankUsed.add(id)
 			for (const key of picked?.used?.keys ?? []) this.lightningAsked.add(key)
@@ -775,6 +791,7 @@ export class Game {
 				movie,
 				clue,
 				quiz: picked?.quiz ?? null,
+				track: picked?.track,
 				main,
 				extra,
 				pos: `${15 + r() * 70}% ${15 + r() * 70}%`,
@@ -823,7 +840,7 @@ export class Game {
 		if (s.kind === 'steal') {
 			this.award(actor, this.filmValue())
 			this.log(`¡Robo! ${actor.name} la adivina y se queda la película.`, 'good')
-			return this.toPlace(actor.id, 'stealLine')
+			return this.endQuestion({ team: actor.id, kind: 'stealLine' })
 		}
 		if (s.kind === 'rebound') {
 			this.award(actor, POINTS.rebound)
@@ -832,7 +849,7 @@ export class Game {
 			turn.ownerPoints = this.filmValue()
 			this.log(`${actor.name} acierta la película: +${turn.ownerPoints}.`, 'good')
 		}
-		this.toPlace(s.owner, 'turn')
+		this.endQuestion({ team: s.owner, kind: 'turn' })
 	}
 
 	/**
@@ -852,7 +869,7 @@ export class Game {
 			if (this.current !== turn) return
 			this.award(actor, POINTS.saga)
 			this.log(`«${guess.title}» es de la misma saga: ${actor.name} se lleva +${POINTS.saga}.`, 'good')
-			if (s.kind === 'rebound') return this.toPlace(s.owner, 'turn')
+			if (s.kind === 'rebound') return this.endQuestion(null)
 			return this.backToOwner(`${actor.name} acierta la saga. Sigue ${s.teams[s.owner].name}.`)
 		}
 		if (this.current !== turn) return
@@ -861,13 +878,13 @@ export class Game {
 		if (s.kind === 'steal') {
 			this.award(actor, POINTS.stealPenalty)
 			this.log(`Robo fallido de ${actor.name}: ${POINTS.stealPenalty}.`, 'bad')
-			if (revealed) return this.toPlace(s.owner, 'turn') // con el título a la vista ya nadie puede adivinar
+			if (revealed) return this.endQuestion(null) // con el título a la vista ya nadie puede adivinar
 			return this.backToOwner(`Robo fallido de ${actor.name}. Sigue ${s.teams[s.owner].name}.`)
 		}
 		if (s.kind === 'rebound') {
 			if (answered) this.award(actor, POINTS.wrong)
 			this.log(answered ? `${actor.name} tampoco la acierta: ${POINTS.wrong}.` : `${actor.name} pasa.`, answered ? 'bad' : 'info')
-			return this.toPlace(s.owner, 'turn')
+			return this.endQuestion(null)
 		}
 
 		turn.tries++
@@ -900,7 +917,7 @@ export class Game {
 		}
 		if (right) this.log(`${owner.name} acierta la pregunta («${answer}»): +${POINTS.clean}.`, 'good')
 		else this.log(`${answered ? `${owner.name} falla la pregunta` : `${owner.name} no la sabe`}: era «${answer}».`, answered ? 'bad' : 'info')
-		this.toPlace(s.owner, 'turn')
+		this.endQuestion(right ? { team: s.owner, kind: 'turn' } : null)
 	}
 
 	/** How many options this turn's «Quiz» question has */
@@ -921,7 +938,7 @@ export class Game {
 		else if (answered) this.log(`${what}: ${POINTS.wrong}.`, 'bad')
 		else this.log(`${what}.`, 'info')
 		if (answered && !turn.sagaHit) this.award(owner, POINTS.wrong)
-		if (!s.opts.rebound || s.teams.length < 2 || revealed) return this.toPlace(s.owner, 'turn')
+		if (!s.opts.rebound || s.teams.length < 2 || revealed) return this.endQuestion(null)
 		if (this.severalRivals()) return this.offerRebound('rebound', s.owner)
 		this.giveFilmRebound(this.nextTeam(s.owner))
 	}
@@ -936,6 +953,44 @@ export class Game {
 		// The team in turn carries on against its clock, once the curtain is open
 		if (turn.clock?.ready && !turn.clock.held) this.startClock(turn, turn.clock)
 		this.emit()
+	}
+
+	// ── The turn's shell ────────────────────────────────────────────────────────
+	// Every regular turn goes through the same steps, whatever its kind: the clue is presented and its
+	// clock starts (`startTurn`); a team answers (a title, a pick, «¡Lo sé!» judged, «No lo sé» or the
+	// clock), with steals and rebounds in between; the question ends (`endQuestion`); the card is placed
+	// on a fresh clock (`toPlace`) and scored (`place`); then the reveal. A kind only plugs in how it
+	// presents, which answers count and what they score: `endQuestion` is the only way out of the
+	// question, so no kind can leave a clock running or skip showing the film.
+
+	/**
+	 * The question is over: every guessing clock stops at once and the film is out (`solution`). A team
+	 * that got it right places it straight away; otherwise the room first sees «Era esta película», which
+	 * goes on by itself, as the reveal does, unless a team asks to wait.
+	 */
+	private endQuestion(guessed: { team: number; kind: ActorKind } | null) {
+		const s = this.snap
+		const turn = this.current!
+		this.stopClock(turn, turn.clock) // typing the right title doesn't need «¡Para!» first
+		this.endGuestClock(turn)
+		s.timer = undefined
+		s.guess = undefined
+		s.trailer = undefined
+		const { movie } = turn
+		s.solution = { title: movie.title, original: originalTitle(movie), poster: movie.poster, ...(turn.track ? { track: turn.track } : {}) }
+		if (guessed) return this.toPlace(guessed.team, guessed.kind)
+		// A «Quiz» turn showed the film all along, and its right option is on screen now: no card to add
+		if (turn.quiz) return this.toPlace(s.owner, 'turn')
+		s.phase = 'answer'
+		this.setActor(s.owner, 'turn')
+		this.armAutoPress()
+		this.emit()
+	}
+
+	/** «Continuar» on «Era esta película», or its countdown: the team in turn places the card */
+	private afterAnswer() {
+		this.autoPressId++
+		this.toPlace(this.snap.owner, 'turn')
 	}
 
 	// ── Rebounds ────────────────────────────────────────────────────────────────
@@ -978,7 +1033,7 @@ export class Game {
 	private armOffer() {
 		const turn = this.current!
 		const id = ++this.offerId
-		this.snap.timer = { total: REBOUND_OFFER_MS, elapsed: 0, running: true }
+		this.snap.timer = { total: REBOUND_OFFER_MS, elapsed: 0, running: true, id: ++this.clockId }
 		void this.deps.sleep(REBOUND_OFFER_MS).then(() => {
 			if (this.current === turn && this.offerId === id && this.snap.phase === 'rebound') this.nobodyTakesRebound()
 		})
@@ -1001,10 +1056,9 @@ export class Game {
 	}
 
 	private nobodyTakesRebound() {
-		const s = this.snap
 		const { kind } = this.closeOffer()
 		this.log('Nadie pide el rebote.', 'info')
-		if (kind === 'rebound') this.toPlace(s.owner, 'turn')
+		if (kind === 'rebound') this.endQuestion(null)
 		else this.reveal()
 	}
 
@@ -1133,7 +1187,7 @@ export class Game {
 		const actor = s.teams[s.actor]
 		this.award(actor, POINTS.saga)
 		this.log(`${actor.name} acierta la saga: +${POINTS.saga}.`, 'good')
-		return this.toPlace(s.owner, 'turn')
+		return this.endQuestion(null)
 	}
 
 	// ── Clocks ──────────────────────────────────────────────────────────────────
@@ -1146,7 +1200,7 @@ export class Game {
 	}
 
 	private showClock(clock: Clock) {
-		const state = { total: clock.total, elapsed: this.elapsed(clock), running: clock.since != null }
+		const state = { total: clock.total, elapsed: this.elapsed(clock), running: clock.since != null, id: clock.id ?? 0 }
 		this.snap.timer = state
 		if (clock.reveals) this.snap.unveil = { ...state }
 	}
@@ -1208,7 +1262,7 @@ export class Game {
 			this.snap.timer = undefined
 			return
 		}
-		turn.guest = { ...newClock(ms, false), ready: true }
+		turn.guest = { ...newClock(ms, false, ++this.clockId), ready: true }
 		this.startClock(turn, turn.guest)
 	}
 
@@ -1218,7 +1272,7 @@ export class Game {
 			turn.guest.run++
 		}
 		turn.guest = null
-		this.snap.timer = turn.clock ? { total: turn.clock.total, elapsed: this.elapsed(turn.clock), running: turn.clock.since != null } : undefined
+		this.snap.timer = turn.clock ? { total: turn.clock.total, elapsed: this.elapsed(turn.clock), running: turn.clock.since != null, id: turn.clock.id ?? 0 } : undefined
 	}
 
 	/** Wakes when time is up, and on the hidden poster at each step too: its value drops 3 → 2 → 1 */
@@ -1265,15 +1319,12 @@ export class Game {
 
 	// ── Línea de tiempo ─────────────────────────────────────────────────────────
 
+	/** Placing, on a fresh clock: once the question is over (see `endQuestion`), or a line rebound */
 	private toPlace(teamId: number, kind: ActorKind) {
 		const s = this.snap
 		const turn = this.current!
-		this.stopClock(turn, turn.clock) // typing the right title doesn't need «¡Para!» first
-		this.endGuestClock(turn)
-		s.timer = undefined
 		s.phase = 'place'
-		s.guess = undefined
-		s.trailer = undefined
+		s.autoPress = undefined
 		this.setActor(teamId, kind)
 		const { log } = this.current!
 		const last = log[log.length - 1]
@@ -1294,7 +1345,7 @@ export class Game {
 		this.endPlaceClock(turn)
 		const ms = (this.snap.opts.answerTime ?? 0) * (kind === 'lineRebound' ? 500 : 1000)
 		if (!ms) return
-		turn.placeClock = { ...newClock(ms, false), ready: true }
+		turn.placeClock = { ...newClock(ms, false, ++this.clockId), ready: true }
 		this.startClock(turn, turn.placeClock)
 	}
 
@@ -1368,6 +1419,7 @@ export class Game {
 		this.recordTurn(this.current!)
 		s.phase = 'reveal'
 		s.place = undefined
+		s.solution = undefined
 		s.timer = undefined
 		s.actor = s.owner
 		s.kind = 'turn'
@@ -1595,7 +1647,7 @@ export class Game {
 			this.bankUsed.add(banked)
 			this.deps.bank?.recent.add(banked)
 		}
-		Object.assign(this.snap, { phase: 'lightning', timer: { total: LIGHTNING_ASK_MS, elapsed: 0, running: true }, autoPress: undefined })
+		Object.assign(this.snap, { phase: 'lightning', timer: { total: LIGHTNING_ASK_MS, elapsed: 0, running: true, id: ++this.clockId }, autoPress: undefined })
 		this.snap.lightning = { index, total: blitz.questions.length, question: blitz.questions[index].question, answered: [] }
 		this.emit()
 		void this.deps.sleep(LIGHTNING_ASK_MS).then(() => {
@@ -1761,7 +1813,8 @@ export class Game {
 		s.autoPress = { total: AUTO_PRESS_MS, paused: false }
 		void this.deps.sleep(AUTO_PRESS_MS).then(() => {
 			if (this.autoPressId !== id || s.phase !== phase || s.turn !== turn || s.autoPress?.paused !== false) return
-			if (phase === 'reveal') this.next()
+			if (phase === 'answer') this.afterAnswer()
+			else if (phase === 'reveal') this.next()
 			else void this.startTurn()
 		})
 	}
@@ -2014,7 +2067,7 @@ export class Game {
 				const clip = await this.deps.soundtrack!({ id: movie.id, title: movie.title, original: movie.original, year: movie.year })
 				if (!clip) return null
 				const review = clip.question ? [{ id: clip.question, text: `Banda sonora${clip.composer ? ` (${clip.composer})` : ''}`, answer: movie.title, counted: true }] : []
-				return { levels: soundtrackClue(clip, detail, movie), review }
+				return { levels: soundtrackClue(clip, detail, movie), review, ...(clip.track ? { track: clip.track } : {}) }
 			}
 			if (kind === 'emoji') {
 				const plot = await this.deps.emojis!({ id: movie.id })
