@@ -1,11 +1,12 @@
 // Which iTunes search result to play for a film. Pure, so it is tested on recorded results.
 import type { SoundtrackFilm, SoundtrackTrack } from './port.js'
 
-/** The fields of an iTunes Search API song result that the choice needs */
+/** The fields of an iTunes Search API song (or album) result that the choice needs */
 export interface ItunesSong {
 	wrapperType?: string
 	kind?: string
 	trackId?: number
+	collectionId?: number
 	trackName?: string
 	collectionName?: string
 	artistName?: string
@@ -28,8 +29,7 @@ const plain = (text: string) =>
 
 /** The search terms to try, in order: the original title first, since stores list soundtracks under it */
 export function itunesTerms(film: SoundtrackFilm): string[] {
-	const titles = [film.original, film.title].filter((title): title is string => !!title?.trim())
-	return [...new Set(titles.map((title) => title.trim()))].map((title) => `${title} soundtrack`)
+	return itunesAlbumTerms(film).map((title) => `${title} soundtrack`)
 }
 
 export function itunesSearchUrl(term: string): string {
@@ -37,56 +37,126 @@ export function itunesSearchUrl(term: string): string {
 	return `https://itunes.apple.com/search?${query}`
 }
 
+/**
+ * The second way in, when the song search finds nothing: the film's albums by its bare titles. A song
+ * search can rank songs that share a word with the title above every track of the album (none of The
+ * Godfather Part II's in its first 25 results), while an album search lists the album itself.
+ */
+export function itunesAlbumTerms(film: SoundtrackFilm): string[] {
+	const titles = [film.original, film.title].filter((title): title is string => !!title?.trim())
+	return [...new Set(titles.map((title) => title.trim()))]
+}
+
+export function itunesAlbumSearchUrl(term: string): string {
+	const query = new URLSearchParams({ term, media: 'music', entity: 'album', limit: '25', country: 'ES' })
+	return `https://itunes.apple.com/search?${query}`
+}
+
+/** All the songs of one album */
+export function itunesLookupUrl(collectionId: number): string {
+	const query = new URLSearchParams({ id: String(collectionId), entity: 'song', country: 'ES' })
+	return `https://itunes.apple.com/lookup?${query}`
+}
+
 // A version made by someone else, or for singing along: not the film's own music
 const NOT_ORIGINAL = ['karaoke', 'tribute', 'cover', 'made famous', 'originally performed', 'in the style of']
 // Names that say the track is the film's theme, which most players recognise first
 const THEME_WORDS = ['main title', 'main theme', 'theme', 'opening', 'prologue', 'tema principal']
+// A note saying which film a track comes from, as in 'Time Go Fishing (from "Project Hail Mary")'. It
+// names the film, so it is cut from the name before the name is checked or kept.
+const FROM_NOTE = /\s*(\(from\s[^)]*\)|\[from\s[^\]]*\]|-\s+from\s.*$)/gi
+// A track can drop the title's article: "Shawshank Redemption" still gives "The Shawshank Redemption" away
+const ARTICLE = /^(the|a|an|el|la|los|las|il|le|les|der|die|das) /
 
 /** A track's name without its version: "Out to Sea (2025 Mix)" and "Out To Sea - Remastered" are one piece */
 const piece = (name: string) => plain(name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+-\s+.*$/, ''))
 
+const has = (text: string, words: string[]) => words.some((word) => ` ${plain(text)} `.includes(` ${word} `))
+
+/** The film's titles in plain words. A title in another script (기생충) has none and is left out. */
+function plainTitles(film: SoundtrackFilm): string[] {
+	return [film.title, film.original]
+		.filter((title): title is string => !!title)
+		.map(plain)
+		.filter((title) => title.length >= 2)
+}
+
+/**
+ * Whether an album is the film's own music. Its name starts with one of the film's titles and says it
+ * is a soundtrack, or it is named exactly after the film and came out with it (Thomas Newman's album is
+ * just "The Shawshank Redemption"). When the original title is in another script, the Spanish one need
+ * not be the album's ("Parásitos" against "Parasite (Original Soundtrack)"), so a soundtrack album out
+ * with the film will do: it was the search for the original title that found it. An album from before
+ * the film belongs to another film of that name.
+ */
+function isFilmAlbum(name: string, released: number, film: SoundtrackFilm): boolean {
+	if (film.year && released && released < film.year - 1) return false
+	const titles = plainTitles(film)
+	const album = plain(name)
+	const withFilm = !film.year || released === film.year || released === film.year + 1
+	const soundtrack = ALBUM_WORDS.some((word) => album.includes(word))
+	if (soundtrack && titles.some((title) => album.startsWith(title))) return true
+	if (withFilm && titles.includes(album)) return true
+	const otherScript = !!film.original?.trim() && plain(film.original) === ''
+	return otherScript && soundtrack && withFilm
+}
+
+const yearOf = (result: ItunesSong) => Number(result.releaseDate?.slice(0, 4))
+
+/** The ids of the film's own albums in an album search, the one closest to the film's year first */
+export function pickSoundtrackAlbums(results: ItunesSong[], film: SoundtrackFilm, max = 2): number[] {
+	const albums = results.filter(
+		(album) =>
+			album.wrapperType === 'collection' &&
+			!!album.collectionId &&
+			!!album.collectionName &&
+			!has(`${album.collectionName} ${album.artistName ?? ''}`, NOT_ORIGINAL) &&
+			isFilmAlbum(album.collectionName, yearOf(album), film),
+	)
+	const distance = (album: ItunesSong) => Math.abs(yearOf(album) - film.year)
+	// A stable sort: equally close albums keep iTunes' order
+	albums.sort((a, b) => distance(a) - distance(b))
+	return albums.slice(0, max).map((album) => album.collectionId!)
+}
+
 type Candidate = Required<Pick<ItunesSong, 'trackId' | 'trackName' | 'collectionName' | 'previewUrl'>> & ItunesSong
 
 /**
- * Up to `max` distinct tracks from the film's own soundtrack albums, best first, or none. The album must
- * be named after the film and look like a soundtrack. A track named after the film is left out: its name
+ * Up to `max` distinct tracks from the film's own soundtrack albums (see `isFilmAlbum`), best first, or
+ * none. A track named after the film or its album, even without the article, is left out: its name
  * would give the answer away (the music itself is the clue). So are karaoke, covers and tributes, and a
  * second version of a piece already taken. A track from an album released the film's year, or the next,
  * ranks above a later reissue, and then the main theme above the other pieces; otherwise iTunes' order,
  * which roughly follows popularity.
  */
 export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm, max = 3): SoundtrackTrack[] {
-	const titles = [film.title, film.original]
-		.filter((title): title is string => !!title)
-		.map(plain)
-		.filter((title) => title.length >= 2)
-	const has = (text: string, words: string[]) => words.some((word) => ` ${plain(text)} `.includes(` ${word} `))
-	const candidates: { song: Candidate; score: number }[] = []
+	const titles = plainTitles(film)
+	const candidates: { song: Candidate; name: string; score: number }[] = []
 	for (const song of results) {
 		if (song.wrapperType !== 'track' || song.kind !== 'song' || !song.trackId || !song.trackName || !song.collectionName || !song.previewUrl?.startsWith(PREVIEW_HOST)) continue
-		const album = plain(song.collectionName)
-		if (!titles.some((title) => album.startsWith(title))) continue
-		if (!ALBUM_WORDS.some((word) => album.includes(word))) continue
-		if (has(song.trackName, titles)) continue
+		const released = yearOf(song)
+		if (!isFilmAlbum(song.collectionName, released, film)) continue
+		const name = song.trackName.replace(FROM_NOTE, '').trim()
+		const giveaways = [...titles, piece(song.collectionName)].filter((title) => title.length >= 2).flatMap((title) => [title, title.replace(ARTICLE, '')])
+		if (!name || has(name, giveaways)) continue
 		if (has(`${song.trackName} ${song.collectionName} ${song.artistName ?? ''}`, NOT_ORIGINAL)) continue
-		const released = Number(song.releaseDate?.slice(0, 4))
 		const original = released === film.year || released === film.year + 1 ? 2 : 0
-		const theme = has(song.trackName, THEME_WORDS) ? 1 : 0
-		candidates.push({ song: song as Candidate, score: original + theme })
+		const theme = has(name, THEME_WORDS) ? 1 : 0
+		candidates.push({ song: song as Candidate, name, score: original + theme })
 	}
 	// A stable sort: equal scores keep iTunes' order
 	candidates.sort((a, b) => b.score - a.score)
 	const taken = new Set<string>()
 	const tracks: SoundtrackTrack[] = []
-	for (const { song } of candidates) {
+	for (const { song, name } of candidates) {
 		if (tracks.length >= max) break
-		const name = piece(song.trackName)
-		if (taken.has(name)) continue
-		taken.add(name)
+		const key = piece(name)
+		if (taken.has(key)) continue
+		taken.add(key)
 		tracks.push({
 			provider: 'itunes',
 			id: String(song.trackId),
-			title: song.trackName,
+			title: name,
 			artist: song.artistName ?? '',
 			album: song.collectionName,
 			previewUrl: song.previewUrl,

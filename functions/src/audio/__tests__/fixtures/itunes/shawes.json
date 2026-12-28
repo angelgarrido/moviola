@@ -1,0 +1,64 @@
+{
+	"results": [
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1705131336,
+			"collectionId": 1705131326,
+			"trackName": "Cadena Perpetua",
+			"collectionName": "Divino Regalo",
+			"artistName": "Victor Palacios",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/5a/9a/4e/5a9a4e6a-5b12-d139-b60d-cbea59245a94/mzaf_16363218042561417000.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/cadena-perpetua/1705131326",
+			"releaseDate": "2018-12-12T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1446853596,
+			"collectionId": 1446853588,
+			"trackName": "Cadena Perpetua",
+			"collectionName": "Divino Regalo",
+			"artistName": "Victor Palacios",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview118/v4/ec/10/fc/ec10fc4e-8341-d427-d201-7afd23af505f/mzaf_6032640792836455912.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/cadena-perpetua/1446853588",
+			"releaseDate": "2018-12-12T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 6780716708,
+			"collectionId": 6780716696,
+			"trackName": "El Juicio (Versión 2023)",
+			"collectionName": "Mi Soundtrack Vol.2",
+			"artistName": "Gloria Trevi",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/fb/f2/3a/fbf23a21-d9f8-bbbc-c37f-cb25840f872c/mzaf_1995987452551950891.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/el-juicio-versi%C3%B3n-2023/6780716696",
+			"releaseDate": "2023-09-28T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 1793351885,
+			"collectionId": 1793351762,
+			"trackName": "Debería Estar Prohibido",
+			"collectionName": "700 Euros (Original Motion Picture Soundtrack)",
+			"artistName": "Paco Sanz",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/33/fd/0c/33fd0cdc-6e46-0372-a39d-853fa8475e07/mzaf_8629373539065685956.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/deber%C3%ADa-estar-prohibido/1793351762",
+			"releaseDate": "2005-01-01T12:00:00Z"
+		},
+		{
+			"wrapperType": "track",
+			"kind": "song",
+			"trackId": 168404703,
+			"collectionId": 168404612,
+			"trackName": "Ella Tiene Fuego",
+			"collectionName": "Regalo del Alma",
+			"artistName": "Celia Cruz",
+			"previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/5e/76/72/5e7672de-2036-381c-648a-4d68fa9189f0/mzaf_5205892124862142798.plus.aac.p.m4a",
+			"trackViewUrl": "https://music.apple.com/es/album/ella-tiene-fuego/168404612",
+			"releaseDate": "2003-07-18T12:00:00Z"
+		}
+	]
+}
