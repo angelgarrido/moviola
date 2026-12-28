@@ -161,9 +161,11 @@ export interface Snapshot {
 		}
 		answered: number[]
 		reveal?: { answer: number; right: number[] }
-		/** `bank`: the round's bank questions again, to vote on while the summary is up */
-		done?: { right: number[]; bonus: number | null; fastest: number | null; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
+		/** `bank`: the round's bank questions again, to vote on while the summary is up. `perfect`: solo only, every answer right */
+		done?: { right: number[]; bonus: number | null; fastest: number | null; perfect?: boolean; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
 	}
+	/** A solo game's end: the best score on this screen (this one included) and whether this game set it */
+	solo?: { best: number; record: boolean }
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
 }

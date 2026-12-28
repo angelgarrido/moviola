@@ -2407,3 +2407,140 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(s.phase).toBe('pass')
 	})
 })
+
+describe('solo mode («Modo solitario»)', () => {
+	/** A one-player game: «Modo solitario» in the lobby leaves a single team */
+	async function soloGame(options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
+		const snapshots: Snapshot[] = []
+		const time = steppedTime()
+		const game = new Game({ tmdb: demoTmdb, ...time, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1')
+		game.addTeam()
+		game.addTeam()
+		game.playSolo()
+		game.setOptions({ rounds: 2, aloud: true, clues: ['frame'], answerTime: 0, lightning: 0, ...options })
+		await game.start()
+		/** «No lo sé», no placing, then «Siguiente turno» */
+		const finishTurn = async () => {
+			await game.command(0, { a: 'giveup' })
+			await game.command(0, { a: 'skip' })
+			await game.command(0, { a: 'next' })
+		}
+		return { game, s: game.snap, snapshots, time, finishTurn }
+	}
+
+	/** A personal best kept in memory, as the TV keeps it in its storage */
+	function memoryBest(start: number | null) {
+		const kept = { best: start }
+		return { kept, soloBest: { get: () => kept.best, set: (score: number) => void (kept.best = score) } }
+	}
+
+	it('«Modo solitario» leaves exactly one team, and only in the lobby', async () => {
+		const { game, s } = await soloGame()
+		expect(s.teams).toHaveLength(1)
+		expect([s.phase, s.owner, s.actor]).toEqual(['guess', 0, 0])
+		game.addTeam() // ignored once the game is on, and so is going solo again
+		game.playSolo()
+		expect(s.teams).toHaveLength(1)
+	})
+
+	it('a player alone can never steal, and a miss has no rebound: the player still places the card', async () => {
+		const { game, s } = await soloGame({ steal: true, rebound: true, lineRebound: true })
+		expect(s.guess!.stealable).toBe(false)
+		await game.command(0, { a: 'steal' })
+		expect([s.kind, s.teams[0].steals]).toEqual(['turn', 2])
+		await game.command(0, { a: 'giveup' })
+		expect([s.phase, s.kind, s.actor, s.teams[0].score]).toEqual(['place', 'turn', 0, 0])
+		await game.command(0, { a: 'skip' })
+		expect(s.phase).toBe('reveal') // no line rebound either
+		expect(s.offer).toBeUndefined()
+	})
+
+	it('aloud, the player uncovers and judges honestly, and scores like a group turn', async () => {
+		const { game, s } = await soloGame()
+		await game.command(0, { a: 'know' })
+		await game.command(0, { a: 'uncover' })
+		await game.command(0, { a: 'judge', v: 'right' })
+		expect([s.phase, s.actor]).toEqual(['place', 0])
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+		expect(s.teams[0].timeline).toHaveLength(2)
+	})
+
+	it('a wrong answer costs the same as in a group, with nobody to take the rebound', async () => {
+		const { game, s } = await soloGame()
+		await game.command(0, { a: 'know' })
+		await game.command(0, { a: 'uncover' })
+		await game.command(0, { a: 'judge', v: 'wrong' })
+		expect([s.phase, s.kind, s.teams[0].score]).toEqual(['place', 'turn', POINTS.wrong])
+	})
+
+	it('the next turn starts at once, without a clapperboard, and the game ends after the rounds', async () => {
+		const { s, time, finishTurn } = await soloGame({ rounds: 2 })
+		await finishTurn()
+		expect([s.phase, s.turn]).toEqual(['loading', 1]) // straight to the next film, no «pass»
+		await time.advance(POSTER_LEAD_MS)
+		expect(s.phase).toBe('guess')
+		await finishTurn()
+		expect(s.phase).toBe('end')
+	})
+
+	it.each([
+		['with no best yet', null, 0, { best: 0, record: true }, 0],
+		['with a new best', 2, 3, { best: 3, record: true }, 3],
+		['below the best', 5, 3, { best: 5, record: false }, 5],
+		['equal to the best', 3, 3, { best: 3, record: false }, 3],
+	])('at the end the TV keeps the personal best, %s', async (_, start, score, solo, kept) => {
+		const best = memoryBest(start)
+		const { game, s, finishTurn } = await soloGame({ rounds: 1 }, { soloBest: best.soloBest })
+		s.teams[0].score = score // the scoring itself is tested above
+		await finishTurn()
+		expect(s.phase).toBe('end')
+		expect(s.solo).toEqual(solo)
+		expect(best.kept.best).toBe(kept)
+		await game.start() // «Jugar otra»: the record line goes with the old game
+		expect(s.solo).toBeUndefined()
+	})
+
+	it('a group game keeps no personal best', async () => {
+		const best = memoryBest(1)
+		const { game, s } = await newGame({ rounds: 1, steal: false, rebound: false, lineRebound: false }, 2, { soloBest: best.soloBest })
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'skip' })
+		await game.command(0, { a: 'next' })
+		await game.command(1, { a: 'ready' })
+		await game.command(1, { a: 'giveup' })
+		await game.command(1, { a: 'skip' })
+		await game.command(1, { a: 'next' })
+		expect(s.phase).toBe('end')
+		expect(s.solo).toBeUndefined()
+		expect(best.kept.best).toBe(1)
+	})
+
+	it.each([
+		['all five right', 5, 5 * POINTS.lightning + POINTS.lightningPerfect, true],
+		['four right', 4, 4 * POINTS.lightning, false],
+		['none right', 0, 0, false],
+	])('lightning alone: +1 a right answer and no «most right» or «fastest» bonus; %s', async (_, rightCount, points, perfect) => {
+		const { game, s, time, finishTurn } = await soloGame({ lightning: 1, rounds: 3 })
+		await finishTurn()
+		expect(s.phase).toBe('lightning')
+		for (let i = 0; i < 5; i++) {
+			const answer = (game as any).blitz.questions[s.lightning!.index].answer as number
+			await game.command(0, { a: 'pick', i: i < rightCount ? answer : (answer + 1) % 4 })
+			expect(s.lightning!.reveal).toBeDefined() // the only player answered: shown at once
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.done).toMatchObject({ right: [rightCount], bonus: null, fastest: null, perfect })
+		expect(s.teams[0].score).toBe(points)
+	})
+
+	it('a solo game never puts the title or the year in the snapshot while the player can guess', async () => {
+		const { game, snapshots } = await soloGame()
+		const { title, year } = secret(game)
+		await game.command(0, { a: 'know' })
+		for (const snapshot of snapshots) {
+			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
+			expect(JSON.stringify(snapshot)).not.toContain(`"year":${year}`)
+		}
+	})
+})

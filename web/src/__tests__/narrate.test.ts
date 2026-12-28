@@ -192,3 +192,36 @@ describe('a rebound on offer', () => {
 		expect(attentionKey(line, 0)).not.toBeNull()
 	})
 })
+
+describe('solo mode', () => {
+	const alone = (extra: Partial<Snapshot> = {}) => {
+		const s = snapshot(extra)
+		return { ...s, teams: s.teams.slice(0, 1) }
+	}
+	const question = { index: 1, total: 5, question: { kind: 'year', text: '¿Año?', options: ['1', '2', '3', '4'] }, answered: [] }
+
+	it.each([
+		['«¡Lo sé!»', alone({ guess: guess({ claimed: true }) }), '¡La sabes! Dila en voz alta y destápala'],
+		['the uncovered title', alone({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), '«Tiburón» · ¿la has acertado? Sé sincero'],
+		['a lightning question', alone({ phase: 'lightning', guess: undefined, lightning: question }), 'Ronda relámpago · pregunta 2 de 5'],
+		[
+			'a perfect lightning round',
+			alone({ phase: 'lightning', guess: undefined, lightning: { ...question, done: { right: [5], bonus: null, fastest: null, perfect: true } } }),
+			'Fin de la ronda relámpago · ¡pleno! +1',
+		],
+		[
+			'a lightning round with misses',
+			alone({ phase: 'lightning', guess: undefined, lightning: { ...question, done: { right: [3], bonus: null, fastest: null, perfect: false } } }),
+			'Fin de la ronda relámpago · 3 de 5',
+		],
+	])('the TV speaks to the player alone: %s', (_, s, text) => {
+		expect(tvLine(s)?.text).toBe(text)
+	})
+
+	it.each([
+		['«¡Lo sé!»', alone({ guess: guess({ claimed: true }) }), 'Dila en voz alta y pulsa «Destapar».'],
+		['the uncovered title', alone({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), '¿Era esa? Sé sincero: Acertó, Solo la saga o Falló.'],
+	])('the phone tells the player alone to judge: %s', (_, s, text) => {
+		expect(padStep(s, 0)?.text).toBe(text)
+	})
+})

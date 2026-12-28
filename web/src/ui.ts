@@ -295,7 +295,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const rows = s.teams
 				.map(
 					(team) =>
-						`<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · +1 más aciertos' : ''}${l.done!.fastest === team.id ? ' · +1 más rápidos' : ''}</span></li>`,
+						`<li style="--c:${team.color}"><b>${esc(team.name)}</b><span>${l.done!.right[team.id] ?? 0} ${l.done!.right[team.id] === 1 ? 'acierto' : 'aciertos'}${l.done!.bonus === team.id ? ' · +1 más aciertos' : ''}${l.done!.fastest === team.id ? ' · +1 más rápidos' : ''}${l.done!.perfect ? ' · +1 ¡pleno!' : ''}</span></li>`,
 				)
 				.join('')
 			return `<div class="blitz"><p class="clue-kind">Ronda relámpago</p><p class="blitz-q">Fin de la ronda</p><ul class="blitz-score">${rows}</ul></div>`
@@ -903,7 +903,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				<div class="row">
 					<button class="ghost" data-ui="addTeam"${s.teams.length >= MAX_TEAMS ? ' disabled' : ''}>Añadir equipo</button>
 					<button class="ghost" data-ui="removeTeam"${s.teams.length <= 1 ? ' disabled' : ''}>Quitar el último</button>
+					<button class="ghost" data-ui="solo"${s.teams.length === 1 ? ' disabled' : ''}>Modo solitario</button>
 				</div>
+				${s.teams.length === 1 ? '<p class="muted">Modo solitario: juegas tú solo contra tu récord. Sin robos ni rebotes; tú destapas y dices si acertaste.</p>' : ''}
 				<p class="muted">Cada equipo puede cambiar su nombre desde su mando.</p>
 				${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}
 				<button class="primary wide big" data-ui="start">Empezar</button>
@@ -923,9 +925,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const sorted = [...s.teams].sort((a, b) => b.score - a.score || b.timeline.length - a.timeline.length)
 		const top = Math.max(1, ...sorted.map((t) => t.score))
 		const tie = sorted.length > 1 && sorted[0].score === sorted[1].score && sorted[0].timeline.length === sorted[1].timeline.length
-		const title = sorted.length < 2 ? 'Fin de la partida' : tie ? '¡Empate!' : `Gana ${esc(sorted[0].name)}`
+		const title = s.solo?.record ? '¡Nuevo récord!' : sorted.length < 2 ? 'Fin de la partida' : tie ? '¡Empate!' : `Gana ${esc(sorted[0].name)}`
 		return `<div class="panel end">
 			<h2 class="winner" style="color:${tie ? 'inherit' : sorted[0].color}">${title}</h2>
+			${s.solo ? `<p class="muted">Tu récord en esta pantalla: <b>${s.solo.best} puntos</b></p>` : ''}
 			${ctx.role === 'pad' && ctx.team != null ? `<div class="end-actions">${actButton(ctx.team, 'again', 'Jugar otra', 'primary wide big')}${actButton(ctx.team, 'setup', 'Cambiar equipos o ajustes', 'ghost wide')}</div>` : ''}
 			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
 			<h2>Líneas de tiempo</h2>
@@ -1121,6 +1124,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'avatar') host.cycleAvatar(Number(data.team))
 		if (data.ui === 'addTeam') host.addTeam()
 		if (data.ui === 'removeTeam') host.removeLastTeam()
+		if (data.ui === 'solo') host.playSolo()
 		if (data.ui === 'start') void host.start()
 		if (data.ui === 'lobby') host.backToLobby()
 		if (data.ui === 'forget') host.forgetPlayed()

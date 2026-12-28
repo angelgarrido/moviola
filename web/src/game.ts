@@ -9,7 +9,21 @@ import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
-export const POINTS = { clean: 3, opened: 2, hinted: 1, saga: 1, rebound: 2, placed: 2, wrong: -1, misplaced: -1, stealPenalty: -3, lightning: 1, lightningBonus: 1, lightningFastest: 1 }
+export const POINTS = {
+	clean: 3,
+	opened: 2,
+	hinted: 1,
+	saga: 1,
+	rebound: 2,
+	placed: 2,
+	wrong: -1,
+	misplaced: -1,
+	stealPenalty: -3,
+	lightning: 1,
+	lightningBonus: 1,
+	lightningFastest: 1,
+	lightningPerfect: 1,
+}
 export const MAX_TEAMS = 6
 const TRIES_PER_TURN = 2
 /** Past this, a draw replays a played movie rather than keep the screen waiting on more pages */
@@ -57,6 +71,8 @@ export interface Deps {
 	emojis?: (film: { id: number }) => Promise<string | null>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
+	/** The solo player's best score on this screen; without it a solo game keeps no record */
+	soloBest?: { get(): number | null; set(score: number): void }
 }
 
 export interface QuestionBank {
@@ -318,6 +334,13 @@ export class Game {
 		this.emit()
 	}
 
+	/** «Modo solitario»: one player, so only the first team stays */
+	playSolo() {
+		if (this.snap.phase !== 'lobby') return
+		this.snap.teams.length = 1
+		this.emit()
+	}
+
 	removeLastTeam() {
 		if (this.snap.phase !== 'lobby' || this.snap.teams.length <= 1) return
 		this.snap.teams.pop()
@@ -475,6 +498,7 @@ export class Game {
 		s.turn = 0
 		s.phase = 'loading'
 		s.error = undefined
+		s.solo = undefined
 		this.emit()
 		const game = this.gameId
 		this.bankPool = []
@@ -1199,6 +1223,7 @@ export class Game {
 		if (s.turn >= s.opts.rounds * s.teams.length) {
 			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 			this.current = null
+			this.keepSoloBest()
 			this.fx('end')
 			return this.emit()
 		}
@@ -1219,6 +1244,17 @@ export class Game {
 	}
 
 	// ── Ronda relámpago ─────────────────────────────────────────────────────────
+
+	/** A solo game ends against the player's best on this screen, the only rival there is */
+	private keepSoloBest() {
+		const store = this.deps.soloBest
+		if (!store || this.snap.teams.length !== 1) return
+		const score = this.snap.teams[0].score
+		const before = store.get()
+		const record = before === null || score > before
+		if (record) store.set(score)
+		this.snap.solo = { best: record ? score : before, record }
+	}
 
 	/** Whether a lightning round comes right after turn `turn` (the same rule as `next`) */
 	private lightningAfter(turn: number) {
@@ -1358,7 +1394,8 @@ export class Game {
 
 	/**
 	 * Two bonuses: one for the most right answers, one for the fastest round among teams that got any
-	 * right. Each goes to a single team; a tie gives it to nobody.
+	 * right. Each goes to a single team; a tie gives it to nobody. A player alone would always take both,
+	 * so solo has neither: instead, a perfect round (every question right) earns one point.
 	 */
 	private endLightning() {
 		const blitz = this.blitz!
@@ -1372,8 +1409,11 @@ export class Game {
 		const scorers = blitz.ms.map((ms, teamId) => (blitz.right[teamId] > 0 ? ms : Infinity))
 		const quickest = Math.min(...scorers)
 		const fastest = Number.isFinite(quickest) ? only(scorers, quickest) : null
-		if (bonus !== null) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
-		if (fastest !== null) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
+		const solo = this.snap.teams.length === 1
+		const perfect = solo && blitz.right[0] === blitz.questions.length
+		if (perfect) this.award(this.snap.teams[0], POINTS.lightningPerfect)
+		if (bonus !== null && !solo) this.award(this.snap.teams[bonus], POINTS.lightningBonus)
+		if (fastest !== null && !solo) this.award(this.snap.teams[fastest], POINTS.lightningFastest)
 		// A question whose answer was the film didn't name it while asked; the summary does, now that it's over
 		const filmOf = (question: LightningQuestion) => {
 			if (question.film) return question.film
@@ -1385,7 +1425,9 @@ export class Game {
 			const film = question.bank ? filmOf(question) : undefined
 			return question.bank ? [{ id: question.bank, text: question.text, ...(film ? { film } : {}) }] : []
 		})
-		this.snap.lightning!.done = { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
+		this.snap.lightning!.done = solo
+			? { right: [...blitz.right], bonus: null, fastest: null, perfect, ...(bank.length ? { bank } : {}) }
+			: { right: [...blitz.right], bonus, fastest, ...(bank.length ? { bank } : {}) }
 		this.emit()
 		void this.deps.sleep(bank.length ? LIGHTNING_VOTE_END_MS : LIGHTNING_END_MS).then(() => {
 			if (this.blitz?.id !== id) return
