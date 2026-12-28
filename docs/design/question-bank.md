@@ -45,18 +45,29 @@ The collect worker takes `person:<id>` as well as `film:<id>` (sagas wait). For 
 
 ### Seed
 
-`npm run quiz:seed -- <file.jsonl>` (`scripts/quiz-seed.ts`, the pure parts in `seed.ts`) builds the starting lists from TMDB, identity only:
+`npm run quiz:seed -- <file.jsonl>` (`scripts/quiz-seed.ts`, the shared code in `seed.ts` with TMDB behind a port, `seedTmdb.ts`) builds the starting lists from TMDB, identity only:
 
 | List | From TMDB | Size |
 | --- | --- | --- |
 | `top-rated` | `/discover/movie`, `vote_average.desc`, at least 5,000 votes | 100 |
-| `year:<year>` | `/discover/movie` per `primary_release_year`, 1900–2025, `vote_count.desc` | up to 5 a year; fewer in early years |
+| `year:<year>` | `/discover/movie` per `primary_release_year`, 1900 to the current year (UTC), `vote_count.desc` | up to 5 a year; fewer in early years |
 | `spanish` | `/discover/movie`, `with_origin_country=ES`, `vote_count.desc` | 100 |
 | `actors` | The leads (first three billed) of every film above, ranked by how many of them they lead; half actresses and half actors as far as there are enough of each | 100 |
 
 The people come from the films' leads rather than `/person/popular`: popularity is TMDB's traffic of the week (TV, influencers, whoever is in the news), while leads of the seed films are the people its questions will be about, and the same lists always give the same people. Wikipedia's list of Spanish films isn't read: TMDB's vote count already ranks them, and one more source would need its own check.
 
 The file is La Gira's import format: one line per entity, films then people, `{"v":1,"type":"film","ref":"film:578","tmdbId":578,"name":"Tiburón","originalName":"Jaws","year":1975,"lists":["top-rated","year:1975"]}` and `{"v":1,"type":"person","ref":"person:3037","tmdbId":3037,"name":"Roy Scheider","films":["film:578"],"lists":["actors"]}`; a film on several lists appears once. The script prints how many of each and the days the pipeline needs at the daily cap. **It queues nothing** unless run with `--queue`; then each entity goes to the collect queue with the `seed` trigger, films first. Entities past the day's cap wait and the nightly job takes them a cap at a time, so a seed never spends more than the cap a day.
+
+### Weekly seed
+
+The lists change: each year brings new releases, and someone who leads more of the seed films enters the 100. The **weekly seed** (`weeklySeed` in `workers.ts`, the `QuizWeeklySeed` cron, Mondays 03:00 UTC) builds the same lists again with the same code (`buildSeed` in `seed.ts`) and queues, at the `seed` trigger and films first, only the entities the bank has never run:
+
+- **New** means no run record (`store.run`, one `GetItem` each). The collect worker writes a run for every job it takes, even one that waits for the cap, so anything already collected, waiting or exhausted is skipped. An entity stored only as another film's related entity (a lead nobody collected yet) has no run, so it is queued.
+- **The kill switch**: with `aiEnabled` off it returns at once, before any TMDB call.
+- **The cap**: it queues at most `dailyCap` entities per run. The rest has no run record yet, so the nightly job doesn't see it; it gets in on a later week. After the first full seed only a handful are new each week, well under the cap.
+- **The record**: one log line, `{"job":"weeklySeed","outcome":"queued","listed":…,"known":…,"queued":…,"left":…}` (or `"outcome":"disabled"`). Nothing is written to the table.
+
+TMDB calls are free; the money is spent by the collect worker, which still checks the kill switch and takes the daily cap per entity. A job in the queue but not yet taken has no run, so a weekly run in the same minute as a game's could queue it twice; the second only finds it done or exhausted.
 
 ## Kinds of question
 
@@ -212,7 +223,8 @@ In `functions/src/quiz/`. The steps are pure and tested with in-memory fakes; th
 | `llm/provider.ts`, `llm/anthropic.ts` | The provider port and Claude through Anthropic's API |
 | `ranking.ts` | Score, corroboration, freshness, votes, retiring, measured difficulty, weighted draw |
 | `tmdb.ts` | A film from TMDB for identity only: title, original title, year, saga, director, three leads; a person: name, birth year, five best known films |
-| `seed.ts` | The seed's pure parts: films from a TMDB list, each year's most voted, merging the lists, choosing the actors and actresses, the JSON Lines and the jobs |
+| `seed.ts` | The seed: films from a TMDB list, each year's most voted, merging the lists, choosing the actors and actresses, the JSON Lines and the jobs; building the lists through a TMDB port, and the weekly diff against the bank |
+| `seedTmdb.ts` | The seed's TMDB port over the network (Bearer token, retries on 429), for the script and the weekly job |
 | `store.ts`, `dynamoStore.ts` | What is kept, the storage port, and the `Data` table behind it |
 | `collect.ts` | Collect one film or person: the kill switch, the exhausted mark, the target, the daily cap, then search, filter, `robots.txt`, read, extract facts and quotes, record every page, queue the write step |
 | `select.ts` | Which facts to plan and write: by score, spread across topics |
@@ -221,9 +233,9 @@ In `functions/src/quiz/`. The steps are pure and tested with in-memory fakes; th
 | `bank.ts` | What a game gets: active questions about its films and the people and sagas behind them, and up to five films queued |
 | `forGame.ts`, `bankRoute.ts` | What the lightning round gets of each question; the API's wiring to the table and the queue |
 | `votes.ts` | The phones' vote counts: checking them, the atomic update, hiding a question that should retire |
-| `workers.ts` | The SQS workers (`collect`, `write`, partial batch failures) and the nightly job |
+| `workers.ts` | The SQS workers (`collect`, `write`, partial batch failures) the nightly job and the weekly seed |
 
-In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write queues with their dead-letter queues and alarms, the two workers (one message at a time, at most two at once) and the nightly job at 04:00 Madrid. `npm run quiz:enqueue -- <tmdb ids>` queues films on `dev` by hand.
+In `infra/quiz.ts` and `infra/data.ts`: the `Data` table, the collect and write queues with their dead-letter queues and alarms, the two workers (one message at a time, at most two at once) the nightly job at 04:00 Madrid and the weekly seed on Mondays at 03:00 UTC. `npm run quiz:enqueue -- <tmdb ids>` queues films on `dev` by hand.
 
 ## Next
 

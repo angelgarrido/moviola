@@ -1,7 +1,7 @@
 /// <reference path="../.sst/platform/config.d.ts" />
 
 // The question bank's background work (ADR 0007): two queues, each with a dead-letter queue and a
-// worker, and a nightly job. Two queues because the workers differ: collecting reads the web and is
+// worker, a nightly job and a weekly seed. Two queues because the workers differ: collecting reads the web and is
 // slow; writing is only model calls. Design: docs/design/question-bank.md.
 
 import { table } from './data.js'
@@ -73,6 +73,13 @@ new sst.aws.CronV2('QuizNightly', {
 	schedule: 'cron(0 4 * * ? *)',
 	timezone: 'Europe/Madrid',
 	function: { handler: 'functions/src/quiz/workers.nightly', link: [table, collectQueue], timeout: '1 minute' },
+})
+
+// The seed lists again, so new releases and new leads get in; queues only what the bank has never run
+new sst.aws.CronV2('QuizWeeklySeed', {
+	schedule: 'cron(0 3 ? * MON *)',
+	timezone: 'UTC',
+	function: { handler: 'functions/src/quiz/workers.weeklySeed', link: [table, collectQueue, tmdbToken], timeout: '10 minutes' },
 })
 
 deadLetterAlarm('QuizCollectDLQAlarm', collectDlq, 'a film was not collected after three tries')
