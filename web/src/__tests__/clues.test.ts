@@ -243,21 +243,21 @@ describe('soundtrackClue', () => {
 describe('how often each kind comes up', () => {
 	const all = ['frame', 'poster', 'cast', 'characters', 'synopsis'] as const
 
-	it('weighs the frame most, then the poster, then the synopsis, then the cast and the characters', () => {
-		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1 })
+	it('weighs the frame most, then the poster, the soundtrack and the emojis, then the rest', () => {
+		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 2, cast: 1, characters: 1, synopsis: 1, soundtrack: 2, emoji: 2 })
 	})
 
 	it.each([
 		[0, 'frame'],
-		[0.36, 'frame'], // 4 of 11
-		[0.37, 'poster'],
-		[0.63, 'poster'], // 3 of 11
-		[0.64, 'cast'],
-		[0.72, 'cast'], // 1 of 11
-		[0.73, 'characters'],
-		[0.81, 'characters'], // 1 of 11
-		[0.82, 'synopsis'],
-		[0.999, 'synopsis'], // 2 of 11
+		[0.44, 'frame'], // 4 of 9
+		[0.45, 'poster'],
+		[0.66, 'poster'], // 2 of 9
+		[0.67, 'cast'],
+		[0.77, 'cast'], // 1 of 9
+		[0.78, 'characters'],
+		[0.88, 'characters'], // 1 of 9
+		[0.89, 'synopsis'],
+		[0.999, 'synopsis'], // 1 of 9
 	])('with every kind on, a draw of %f picks %s', (r, kind) => {
 		expect(pickWeighted([...all], (k) => CLUE_WEIGHTS[k], r)).toBe(kind)
 	})

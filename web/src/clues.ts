@@ -33,7 +33,7 @@ export function savedClues(saved: { clues?: ClueKind[]; cluesKnown?: ClueKind[] 
 }
 
 /** How often each kind comes up when chosen: the pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1 }
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 2, cast: 1, characters: 1, synopsis: 1, soundtrack: 2, emoji: 2 }
 
 /** One of `items` by weight, for a draw `r` in [0, 1) */
 export function pickWeighted<T>(items: T[], weight: (item: T) => number, r: number): T {
