@@ -311,9 +311,17 @@ export function parseEmoji(output: unknown): { emojis: string } | null {
 
 // ── Year events: what happened in a year, for the hint under a year question ─
 
-export const YEAR_EVENTS_SCHEMA = obj({ events: list(str) })
-/** Events kept per year: enough for the hint to vary between games */
-export const YEAR_EVENTS_MAX = 5
+export const YEAR_EVENTS_SCHEMA = obj({ events: list(obj({ text: str, fame: { type: 'integer', enum: [1, 2, 3] } })) })
+/** Events kept per year: enough for the hint to vary between games, and not to repeat within one */
+export const YEAR_EVENTS_MAX = 20
+
+/** A year event and how widely it is known in a Spanish room: 3 everyone, 2 most, 1 some */
+export interface YearEvent {
+	text: string
+	fame: 1 | 2 | 3
+}
+
+export const isFame = (value: unknown): value is YearEvent['fame'] => value === 1 || value === 2 || value === 3
 /** Characters per event: it sits under the question on the TV and on a phone */
 export const YEAR_EVENT_LENGTH = 70
 /** Word stems about cinema (accents stripped): an event about a film could answer another question */
@@ -349,13 +357,16 @@ const plainWords = (text: string) =>
 		.replace(/[^\p{L}\p{N}]+/gu, ' ')
 		.trim()
 
-export function parseYearEvents(output: unknown, context: { year: number; page: string }): { events: string[]; dropped: number } | null {
+/** An event without a valid fame is dropped, not guessed: the fame decides how often it is shown */
+export function parseYearEvents(output: unknown, context: { year: number; page: string }): { events: YearEvent[]; dropped: number } | null {
 	if (!isRecord(output) || !Array.isArray(output.events)) return null
-	const events: string[] = []
+	const events: YearEvent[] = []
 	for (const event of output.events) {
-		if (typeof event !== 'string' || yearEventProblem(event, context.year, context.page)) continue
-		if (events.some((kept) => plainWords(kept) === plainWords(event))) continue
-		events.push(event.trim())
+		if (!isRecord(event) || typeof event.text !== 'string' || !isFame(event.fame)) continue
+		const text = event.text
+		if (yearEventProblem(text, context.year, context.page)) continue
+		if (events.some((kept) => plainWords(kept.text) === plainWords(text))) continue
+		events.push({ text: text.trim(), fame: event.fame })
 	}
 	const kept = events.slice(0, YEAR_EVENTS_MAX)
 	return { events: kept, dropped: output.events.length - kept.length }

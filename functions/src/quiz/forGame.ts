@@ -4,6 +4,7 @@
 // screen builds the options; the answer travels with them but only ever to the screen.
 
 import { AnswerType, type Question, QuestionKind, QuestionStatus } from './model.js'
+import type { YearEvent } from './outputs.js'
 import { voteFactor } from './ranking.js'
 import type { BankStore } from './store.js'
 
@@ -30,7 +31,7 @@ export interface GameQuestion {
 	/** A quote's line as players hear it and, when known, in the film's own language; never who says it */
 	quote?: { line: string; original?: string }
 	/** A year question's hint: notable events of that year (yearEvents.ts), of which the screen shows one */
-	hints?: string[]
+	hints?: YearEvent[]
 }
 
 /** A film's plot in emojis, for the screen's «Emojis» turn clue: said aloud, never a lightning question */

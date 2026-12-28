@@ -5,9 +5,10 @@
 
 import type { GameQuestion } from './forGame.js'
 import { htmlToText } from './html.js'
+import { isFame, type YearEvent } from './outputs.js'
 import { siteAllowsAi } from './robots.js'
 import { type RouterDeps, runTask } from './router.js'
-import type { BankStore } from './store.js'
+import type { BankStore, YearEventsItem } from './store.js'
 import { QuizTask, TASKS } from './tasks.js'
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
 
@@ -29,7 +30,7 @@ export interface YearEventsDeps {
 
 export interface YearEventsSummary {
 	done: number[]
-	/** Already stored: never asked again */
+	/** Already stored (with enough events, on a refresh): not asked again */
 	exists: number[]
 	/** Not read (robots.txt, the page) or nothing passed the checks, or the kill switch is off */
 	skipped: number[]
@@ -38,12 +39,30 @@ export interface YearEventsSummary {
 	usage: Usage
 }
 
-/** Collects the years in order, reading robots.txt once; a year already stored costs nothing */
-export async function collectYears(years: number[], deps: YearEventsDeps): Promise<YearEventsSummary> {
+/** A v1 event (a bare string, before the fame) counts as known by most: neither pushed nor buried */
+const OLD_EVENT_FAME = 2
+
+/** A stored item's events, tolerant of the old bare strings; anything else malformed is left out */
+export function storedEvents(item: Pick<YearEventsItem, 'events'>): YearEvent[] {
+	const events: YearEvent[] = []
+	for (const event of item.events as unknown[]) {
+		if (typeof event === 'string') events.push({ text: event, fame: OLD_EVENT_FAME })
+		else if (event && typeof event === 'object' && typeof (event as YearEvent).text === 'string' && isFame((event as YearEvent).fame)) events.push(event as YearEvent)
+	}
+	return events
+}
+
+/**
+ * Collects the years in order, reading robots.txt once; a year already stored costs nothing. With
+ * `refreshBelow`, a stored year with fewer events than that is asked again (the v1 prompt kept 3–5); its
+ * old item stays unless the new answer passes the checks.
+ */
+export async function collectYears(years: number[], deps: YearEventsDeps, options: { refreshBelow?: number } = {}): Promise<YearEventsSummary> {
 	const summary: YearEventsSummary = { done: [], exists: [], skipped: [], failed: [], usage: emptyUsage() }
 	let robots: string | null | undefined
 	for (const year of years) {
-		if (await deps.store.yearEvents(year)) {
+		const stored = await deps.store.yearEvents(year)
+		if (stored && storedEvents(stored).length >= (options.refreshBelow ?? 0)) {
 			summary.exists.push(year)
 			continue
 		}
@@ -86,20 +105,20 @@ export async function collectYears(years: number[], deps: YearEventsDeps): Promi
 	return summary
 }
 
-/** A guess before a run: a year page's text is about 8,000 tokens in, the events a few hundred out */
+/** A guess before a run: a year page's text is about 8,000 tokens in, up to 20 events about 1,000 out */
 export function estimateYearEventsCostUsd(years: number): number {
 	const { model } = TASKS[QuizTask.YearEvents]
-	return estimateCostUsd({ models: { [model]: { inputTokens: years * 8_000, outputTokens: years * 400 } }, searches: 0 })
+	return estimateCostUsd({ models: { [model]: { inputTokens: years * 8_000, outputTokens: years * 1_000 } }, searches: 0 })
 }
 
 /**
  * The bank's year questions with their year's events as `hints`, and the events of the years the screen
  * asked for (its generated year questions). A year with nothing stored gets no hint.
  */
-export async function withYearHints(questions: GameQuestion[], years: number[], store: Pick<BankStore, 'yearEvents'>): Promise<{ questions: GameQuestion[]; yearHints: Record<number, string[]> }> {
-	const cache = new Map<number, string[]>()
+export async function withYearHints(questions: GameQuestion[], years: number[], store: Pick<BankStore, 'yearEvents'>): Promise<{ questions: GameQuestion[]; yearHints: Record<number, YearEvent[]> }> {
+	const cache = new Map<number, YearEvent[]>()
 	const eventsOf = async (year: number) => {
-		if (!cache.has(year)) cache.set(year, (await store.yearEvents(year))?.events ?? [])
+		if (!cache.has(year)) cache.set(year, await eventsStored(year, store))
 		return cache.get(year)!
 	}
 	const withHints: GameQuestion[] = []
@@ -107,10 +126,15 @@ export async function withYearHints(questions: GameQuestion[], years: number[], 
 		const hints = q.answer.kind === 'year' ? await eventsOf(q.answer.year) : []
 		withHints.push(hints.length ? { ...q, hints } : q)
 	}
-	const yearHints: Record<number, string[]> = {}
+	const yearHints: Record<number, YearEvent[]> = {}
 	for (const year of years) {
 		const events = await eventsOf(year)
 		if (events.length) yearHints[year] = events
 	}
 	return { questions: withHints, yearHints }
+}
+
+const eventsStored = async (year: number, store: Pick<BankStore, 'yearEvents'>) => {
+	const item = await store.yearEvents(year)
+	return item ? storedEvents(item) : []
 }

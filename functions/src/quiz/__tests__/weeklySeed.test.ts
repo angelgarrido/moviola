@@ -78,14 +78,15 @@ describe('the weekly seed job', () => {
 		const store = memoryStore(settings)
 		for (const entity of known) store.data.runs.set(entity, { entity, status: RunStatus.Done, misses: 0, pagesRead: 0, factsFound: 0 })
 		const queued: CollectJob[] = []
+		const yearRuns: number[] = []
 		const { tmdb, calls } = fakeTmdb(catalogue)
-		const result = weeklySeed({ store, tmdb, queueCollect: async (job) => void queued.push(job), now: () => NOW })
-		return { result, queued, calls }
+		const result = weeklySeed({ store, tmdb, queueCollect: async (job) => void queued.push(job), collectYearEvents: async (year) => void yearRuns.push(year), now: () => NOW })
+		return { result, queued, calls, yearRuns, store }
 	}
 
 	it('queues only the films and people the bank has never run, films first, with the seed trigger', async () => {
 		const { result, queued } = run({}, ['film:1', 'person:1002'])
-		expect(await result).toEqual({ outcome: 'queued', listed: 6, known: 2, queued: 4, left: 0 })
+		expect(await result).toEqual({ outcome: 'queued', listed: 6, known: 2, queued: 4, left: 0, yearEvents: 2026 })
 		expect(queued).toEqual([
 			{ entity: 'film:2', trigger: 'seed' },
 			{ entity: 'film:3', trigger: 'seed' },
@@ -96,20 +97,36 @@ describe('the weekly seed job', () => {
 
 	it('queues nothing when everything is already in the bank', async () => {
 		const { result, queued } = run({}, ['film:1', 'film:2', 'film:3', 'person:1001', 'person:1002', 'person:1003'])
-		expect(await result).toEqual({ outcome: 'queued', listed: 6, known: 6, queued: 0, left: 0 })
+		expect(await result).toEqual({ outcome: 'queued', listed: 6, known: 6, queued: 0, left: 0, yearEvents: 2026 })
 		expect(queued).toEqual([])
 	})
 
 	it('never queues more than the daily cap; the rest waits for a later week', async () => {
 		const { result, queued } = run({ dailyCap: 2 })
-		expect(await result).toEqual({ outcome: 'queued', listed: 6, known: 0, queued: 2, left: 4 })
+		expect(await result).toEqual({ outcome: 'queued', listed: 6, known: 0, queued: 2, left: 4, yearEvents: 2026 })
 		expect(queued.map((job) => job.entity)).toEqual(['film:1', 'film:2'])
 	})
 
 	it('does nothing, not even the TMDB calls, when the kill switch is off', async () => {
-		const { result, queued, calls } = run({ aiEnabled: false })
+		const { result, queued, calls, yearRuns } = run({ aiEnabled: false })
 		expect(await result).toEqual({ outcome: 'disabled' })
 		expect(queued).toEqual([])
 		expect(calls).toEqual([])
+		expect(yearRuns).toEqual([])
+	})
+
+	it("collects this year's events when none are stored, and only this year's", async () => {
+		const { result, yearRuns } = run()
+		expect((await result) as { yearEvents: number | null }).toMatchObject({ yearEvents: 2026 })
+		expect(yearRuns).toEqual([2026])
+	})
+
+	it("leaves this year's events alone once some are stored", async () => {
+		const store = memoryStore()
+		await store.putYearEvents({ year: 2026, events: [{ text: 'pasó algo', fame: 2 }], source: { url: 'u', site: 's' }, model: 'm', prompt: 'p', createdAt: 'x' })
+		const yearRuns: number[] = []
+		const result = await weeklySeed({ store, tmdb: fakeTmdb(catalogue).tmdb, queueCollect: async () => {}, collectYearEvents: async (year) => void yearRuns.push(year), now: () => NOW })
+		expect(result).toMatchObject({ outcome: 'queued', yearEvents: null })
+		expect(yearRuns).toEqual([])
 	})
 })

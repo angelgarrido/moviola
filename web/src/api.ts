@@ -3,7 +3,7 @@
 import { demoImage, demoTmdb } from './demo'
 import type { BankVoteCounts } from './game'
 import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
-import type { BankQuestion } from './lightning'
+import type { BankQuestion, YearHint } from './lightning'
 import { DEMO_CLIP } from './sound'
 import type { Role, SoundtrackClip, Tmdb } from './types'
 
@@ -77,10 +77,20 @@ export const fetchBankQuestions = (session: Session, films: number[]): Promise<B
  * Notable events of these years, for the hint under the lightning round's «¿En qué año…?»: the same bank
  * route, with no films. Demo mode: one made-up event for every year.
  */
-export const fetchYearHints = (session: Session, years: number[]): Promise<Record<number, string[]>> =>
+export const fetchYearHints = (session: Session, years: number[]): Promise<Record<number, YearHint[]>> =>
 	DEMO
-		? Promise.resolve(Object.fromEntries(years.map((year) => [year, ['pasó un cometa por el cielo', 'se celebró un gran mundial de fútbol']])))
-		: post<{ yearHints?: Record<number, string[]> }>('quiz/questions', { films: [], years }, session.token).then((data) => data.yearHints ?? {})
+		? Promise.resolve(
+				Object.fromEntries(
+					years.map((year) => [
+						year,
+						[
+							{ text: 'pasó un cometa por el cielo', fame: 3 as const },
+							{ text: 'se celebró un gran mundial de fútbol', fame: 1 as const },
+						],
+					]),
+				),
+			)
+		: post<{ yearHints?: Record<number, YearHint[]> }>('quiz/questions', { films: [], years }, session.token).then((data) => data.yearHints ?? {})
 
 /**
  * A film's plot in emojis for an «Emojis» turn, from the same bank route as the lightning round (its

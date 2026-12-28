@@ -17,6 +17,7 @@ import { seedTmdb } from './seedTmdb.js'
 import { FILM_SITES } from './sites.js'
 import { filmFromTmdb, personFromTmdb } from './tmdb.js'
 import { writeEntity } from './write.js'
+import { collectYears } from './yearEvents.js'
 
 /** Who we are when we read a page; sites can find us and block us in their robots.txt */
 const USER_AGENT = 'MoviolaQuizBot/1.0 (+https://moviola.agp.cat)'
@@ -127,6 +128,11 @@ export async function weeklySeed() {
 		store,
 		tmdb: seedTmdb(Resource.SecretTmdbToken.value),
 		queueCollect: (job) => send(Resource.QuizCollectQueue.url, job),
+		// Run here rather than queued: one page and one Haiku call. The router checks the kill switch too.
+		collectYearEvents: async (year) => {
+			const result = await collectYears([year], { store, router: routerDeps(), fetchText, now: () => new Date() })
+			console.log(JSON.stringify({ job: 'weeklySeed.yearEvents', year, done: result.done, skipped: result.skipped, failed: result.failed }))
+		},
 		now: () => new Date(),
 	})
 	// The run's record: what was listed, already known, queued and left for a later week

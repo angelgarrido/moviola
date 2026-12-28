@@ -6,6 +6,7 @@ import { Resource } from 'sst'
 import { questionsForFilms } from './bank.js'
 import { dynamoStore, scanEmojiPlots } from './dynamoStore.js'
 import { emojiFilmIds, emojiPlots, type GameEmojiPlot, type GameQuestion, gameQuestions } from './forGame.js'
+import type { YearEvent } from './outputs.js'
 import type { BankStore } from './store.js'
 import { applyVotes, type VoteCounts } from './votes.js'
 import { withYearHints } from './yearEvents.js'
@@ -20,7 +21,7 @@ const bankStore = () => (store ??= dynamoStore(Resource.Data.name))
  * `yearHints`: the events of the `years` asked for, for the round's generated year questions; the bank's own
  * year questions carry theirs. A call with no films only reads the hints.
  */
-export async function bankQuestions(tmdbIds: number[], years: number[]): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; queued: number; yearHints: Record<number, string[]> }> {
+export async function bankQuestions(tmdbIds: number[], years: number[]): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; queued: number; yearHints: Record<number, YearEvent[]> }> {
 	if (!tmdbIds.length) return { emojis: [], queued: 0, ...(await withYearHints([], years, bankStore())) }
 	sqs ??= new SQSClient({})
 	const queue = sqs

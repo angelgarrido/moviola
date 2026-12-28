@@ -4,7 +4,7 @@
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, pickWeighted, soundtrackClue } from './clues'
-import { type BankQuestion, type Built, buildLightning, countFilm, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, perFilmCap, pickBank } from './lightning'
+import { type BankQuestion, type Built, buildLightning, countFilm, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, perFilmCap, pickBank, type YearHint, yearHintsOf } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
@@ -90,7 +90,8 @@ export interface QuestionBank {
 	/** Bank questions this screen showed lately, so the next games skip them */
 	recent: { has(id: string): boolean; add(id: string): void }
 	/** Notable events per year, for the hint under the round's generated «¿En qué año…?»; without it, no hint */
-	yearHints?(years: number[]): Promise<Record<number, string[]>>
+	/** Bare strings come from a server before the fame (yearHintsOf reads both) */
+	yearHints?(years: number[]): Promise<Record<number, (YearHint | string)[]>>
 }
 
 export interface BankVoteCounts {
@@ -314,7 +315,9 @@ export class Game {
 	private bankAsked = new Set<number>()
 	private bankUsed = new Set<string>()
 	/** The films' years asked for hints, and the events the bank had for them */
-	private yearHints = new Map<number, string[]>()
+	private yearHints = new Map<number, YearHint[]>()
+	/** The year events already shown this game, so none comes back */
+	private usedYearHints = new Set<string>()
 	/** The keys of every lightning question asked in this game (`Built.keys`), so none comes back in a later round */
 	private lightningAsked = new Set<string>()
 	/** The TMDB collections (sagas) of the films played in this game's turns, so a game has one film of each */
@@ -529,6 +532,7 @@ export class Game {
 		this.bankAsked.clear()
 		this.bankUsed.clear()
 		this.yearHints.clear()
+		this.usedYearHints.clear()
 		this.lightningAsked.clear()
 		this.sagasPlayed.clear()
 		this.directorFilms.clear()
@@ -1322,12 +1326,7 @@ export class Game {
 		bank.yearHints(years).then(
 			(found) => {
 				if (this.bankGame !== game || !found) return
-				for (const year of years)
-					if (Array.isArray(found[year]))
-						this.yearHints.set(
-							year,
-							found[year].filter((hint) => typeof hint === 'string'),
-						)
+				for (const year of years) if (Array.isArray(found[year])) this.yearHints.set(year, yearHintsOf(found[year]))
 			},
 			() => {},
 		)
@@ -1370,7 +1369,7 @@ export class Game {
 				if (out.length >= BANK_PER_ROUND) break
 				const film = this.films.find((f) => f.id === q.film)
 				if (!film || (perFilm.get(film.title) ?? 0) >= most || out.some((built) => built.question.bank === q.id)) continue
-				const built = fromBank(q, film, this.deps.random, this.films)
+				const built = fromBank(q, film, this.deps.random, this.films, this.usedYearHints)
 				// The bank may keep the same question twice under different ids, or one the game asked already
 				if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
 				for (const key of built.keys) this.lightningAsked.add(key)
@@ -1391,6 +1390,7 @@ export class Game {
 			asked: this.lightningAsked,
 			perFilm,
 			yearHints: this.yearHints,
+			usedHints: this.usedYearHints,
 		})
 		const questions = shuffle([...bank, ...generated], this.deps.random)
 		if (questions.length < LIGHTNING_MIN) return this.toNextTurn()

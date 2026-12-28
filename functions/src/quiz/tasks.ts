@@ -131,14 +131,15 @@ export const TASKS = {
 		parse: (json, _context: null) => parseEmoji(json),
 	}),
 	// Haiku: it picks and shortens lines that are already on the page, and the code checks them (no year,
-	// no cinema, key words on the page), so a slip is dropped, not kept. About 127 calls in all, once.
+	// no cinema, key words on the page, a fame of 1–3), so a slip is dropped, not kept. About 127 calls in all, once.
 	[QuizTask.YearEvents]: profile({
 		provider: LlmProviderCode.Anthropic,
 		model: HAIKU,
 		effort: 'low',
-		maxOutputTokens: 2000,
+		// Up to 20 events with their fame: about 1,000 tokens out, so room to spare
+		maxOutputTokens: 3000,
 		timeoutMs: 60_000,
-		prompt: 'yearEvents.v1.md',
+		prompt: 'yearEvents.v2.md',
 		schema: YEAR_EVENTS_SCHEMA,
 		parse: (json, context: { year: number; page: string }) => parseYearEvents(json, context),
 	}),

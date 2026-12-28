@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type BankQuestion, buildLightning, figureOptions, fromBank, type LightningFilm, pickBank } from '../lightning'
+import { type BankQuestion, buildLightning, figureOptions, fromBank, type LightningFilm, pickBank, pickYearHint, yearHintsOf } from '../lightning'
 
 /** Azar determinista para que cada prueba sea repetible */
 function seeded(seed: number) {
@@ -37,8 +37,52 @@ describe('the lightning round questions', () => {
 		expect(new Set(round.map((q) => q.question.text)).size).toBe(round.length)
 	})
 
+	describe('picking a year event: weighted by fame, never one already used', () => {
+		const known = [
+			{ text: 'muy famoso', fame: 3 as const },
+			{ text: 'algo famoso', fame: 2 as const },
+			{ text: 'poco famoso', fame: 1 as const },
+		]
+		// Total weight 6: [0, 3) the fame-3 event, [3, 5) the fame-2 one, [5, 6) the fame-1 one
+		it.each([
+			[0, 'muy famoso'],
+			[0.49, 'muy famoso'],
+			[0.5, 'algo famoso'],
+			[0.83, 'algo famoso'],
+			[0.84, 'poco famoso'],
+			[0.999, 'poco famoso'],
+		])('random %d picks «%s»', (value, expected) => {
+			const used = new Set<string>()
+			expect(pickYearHint(known, () => value, used)).toBe(expected)
+			expect([...used]).toEqual([expected])
+		})
+
+		it('skips the used events, and gives nothing once all are used', () => {
+			const used = new Set(['muy famoso', 'algo famoso'])
+			expect(pickYearHint(known, () => 0, used)).toBe('poco famoso')
+			expect(pickYearHint(known, () => 0, used)).toBeUndefined()
+		})
+
+		it.each([
+			[
+				'bare strings, from a server before the fame: fame 2',
+				['a', 'b'],
+				[
+					{ text: 'a', fame: 2 },
+					{ text: 'b', fame: 2 },
+				],
+			],
+			['events with fame', [{ text: 'a', fame: 1 }], [{ text: 'a', fame: 1 }]],
+			['broken entries, left out', [7, null, { text: 'a' }, { text: 'b', fame: 5 }, { text: '', fame: 3 }, { text: 'c', fame: 3 }], [{ text: 'c', fame: 3 }]],
+			['not a list', 'murió Picasso', []],
+		])('yearHintsOf reads %s', (_, raw, expected) => {
+			expect(yearHintsOf(raw)).toEqual(expected)
+		})
+	})
+
 	describe('the hint under a year question: one event of that year, never the year', () => {
-		const hints = new Map([[1973, ['hubo una crisis del petróleo', 'murió Picasso', 'acabó la guerra de Vietnam']]])
+		const events = ['hubo una crisis del petróleo', 'murió Picasso', 'acabó la guerra de Vietnam']
+		const hints = new Map([[1973, events.map((text) => ({ text, fame: 2 as const }))]])
 
 		it.each([
 			['seed 1', 1],
@@ -47,8 +91,20 @@ describe('the lightning round questions', () => {
 		])('a generated year question shows one of its year’s events (%s)', (_, seed) => {
 			const [{ question, answer }] = buildLightning([film(1)], seeded(seed), { kinds: ['year'], yearHints: hints })
 			expect(question.options[answer]).toBe('1973')
-			expect(hints.get(1973)).toContain(question.hint)
+			expect(events).toContain(question.hint)
 			expect(question.hint).not.toMatch(/\d/)
+		})
+
+		it('never shows the same event twice in a game: the used ones are passed in and kept', () => {
+			const used = new Set<string>()
+			const one = new Map([[1973, [{ text: 'murió Picasso', fame: 3 as const }]]])
+			const [first] = buildLightning([film(1)], seeded(1), { kinds: ['year'], yearHints: one, usedHints: used })
+			expect(first.question.hint).toBe('murió Picasso')
+			expect([...used]).toEqual(['murió Picasso'])
+			const [second] = buildLightning([film(1)], seeded(2), { kinds: ['year'], yearHints: one, usedHints: used })
+			expect(second.question).not.toHaveProperty('hint')
+			const bank: BankQuestion = { id: 'y', film: 1, text: '¿En qué año se rodó «Película 1»?', weight: 1, answer: { kind: 'year', year: 1973 }, hints: [{ text: 'murió Picasso', fame: 3 }] }
+			expect(fromBank(bank, film(1), seeded(1), [], used)!.question).not.toHaveProperty('hint')
 		})
 
 		it('no events stored for the year, no hint', () => {
@@ -57,16 +113,16 @@ describe('the lightning round questions', () => {
 		})
 
 		it('a bank year question shows one of the hints it brought; other kinds never get one', () => {
-			const year: BankQuestion = { id: 'y', film: 1, text: '¿En qué año se rodó «Película 1»?', weight: 1, answer: { kind: 'year', year: 1973 }, hints: ['murió Picasso'] }
+			const year: BankQuestion = { id: 'y', film: 1, text: '¿En qué año se rodó «Película 1»?', weight: 1, answer: { kind: 'year', year: 1973 }, hints: [{ text: 'murió Picasso', fame: 3 }] }
 			expect(fromBank(year, film(1), seeded(1))!.question.hint).toBe('murió Picasso')
-			const choice: BankQuestion = { id: 'c', film: 1, text: '¿Quién?', weight: 1, answer: { kind: 'choice', right: 'A', wrong: ['B', 'C', 'D'] }, hints: ['murió Picasso'] }
+			const choice: BankQuestion = { id: 'c', film: 1, text: '¿Quién?', weight: 1, answer: { kind: 'choice', right: 'A', wrong: ['B', 'C', 'D'] }, hints: [{ text: 'murió Picasso', fame: 3 }] }
 			expect(fromBank(choice, film(1), seeded(1))!.question).not.toHaveProperty('hint')
 			const plain: BankQuestion = { ...year, hints: undefined }
 			expect(fromBank(plain, film(1), seeded(1))!.question).not.toHaveProperty('hint')
 		})
 
 		it('other kinds never get a hint, even with the year’s events at hand', () => {
-			const round = buildLightning(films, seeded(3), { kinds: ['first', 'original', 'actor'], yearHints: new Map(films.map((f) => [f.year, ['algo pasó']])) })
+			const round = buildLightning(films, seeded(3), { kinds: ['first', 'original', 'actor'], yearHints: new Map(films.map((f) => [f.year, [{ text: 'algo pasó', fame: 3 as const }]])) })
 			expect(round.length).toBeGreaterThan(0)
 			for (const { question } of round) expect(question).not.toHaveProperty('hint')
 		})

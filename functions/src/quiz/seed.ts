@@ -219,21 +219,27 @@ export async function buildSeed(tmdb: SeedTmdb, now: Date): Promise<Seed> {
 }
 
 export interface WeeklySeedDeps {
-	store: Pick<BankStore, 'settings' | 'run'>
+	store: Pick<BankStore, 'settings' | 'run' | 'yearEvents'>
 	tmdb: SeedTmdb
 	queueCollect: (job: CollectJob) => Promise<void>
+	/** Collects one year's events (yearEvents.ts collectYears): one Haiku call */
+	collectYearEvents: (year: number) => Promise<void>
 	now: () => Date
 }
 
-export type WeeklySeedSummary = { outcome: 'disabled' } | { outcome: 'queued'; listed: number; known: number; queued: number; left: number }
+export type WeeklySeedSummary = { outcome: 'disabled' } | { outcome: 'queued'; listed: number; known: number; queued: number; left: number; yearEvents: number | null }
 
 /**
  * Builds the seed lists again and queues what the bank has never run: new releases, and people who
  * now lead enough seed films. "Known" means the entity has a run record, which the collect worker
  * writes for every job it takes (a waiting one too). An entity stored only as another's related
  * entity has none, so it is queued. At most the daily cap per run: the rest gets in on a later week.
+ *
+ * It also collects the current year's events while it has none (`yearEvents`: the year asked for, or
+ * null), so the hint reaches this year's films without anyone running the script. Once a week at most,
+ * since the job runs weekly, and only for this one year: the rest stays with the script.
  */
-export async function weeklySeed({ store, tmdb, queueCollect, now }: WeeklySeedDeps): Promise<WeeklySeedSummary> {
+export async function weeklySeed({ store, tmdb, queueCollect, collectYearEvents, now }: WeeklySeedDeps): Promise<WeeklySeedSummary> {
 	const settings = await store.settings()
 	// Before any TMDB call: off means the job does nothing at all
 	if (!settings.aiEnabled) return { outcome: 'disabled' }
@@ -243,5 +249,8 @@ export async function weeklySeed({ store, tmdb, queueCollect, now }: WeeklySeedD
 	for (const job of jobs) if (!(await store.run(job.entity))) fresh.push(job)
 	const toQueue = fresh.slice(0, settings.dailyCap)
 	for (const job of toQueue) await queueCollect(job)
-	return { outcome: 'queued', listed: jobs.length, known: jobs.length - fresh.length, queued: toQueue.length, left: fresh.length - toQueue.length }
+	const year = now().getUTCFullYear()
+	const yearEvents = (await store.yearEvents(year)) ? null : year
+	if (yearEvents) await collectYearEvents(yearEvents)
+	return { outcome: 'queued', listed: jobs.length, known: jobs.length - fresh.length, queued: toQueue.length, left: fresh.length - toQueue.length, yearEvents }
 }
