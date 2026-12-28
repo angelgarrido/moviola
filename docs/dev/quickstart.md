@@ -67,6 +67,7 @@ Ya está hecho para Moviola. Los pasos completos, con los comandos y válidos ta
 | `npm run deploy:dev` / `deploy:prod` | Carga `.secrets.dev` / `.secrets.prod` y despliega ese stage |
 | `npm run secrets:load` / `:load-dev` / `:load-prod` | Solo carga los secretos |
 | `npm run quiz:enqueue -- 578 603` | Encola películas de `dev` por su id de TMDB para el banco de preguntas. Cada una cuesta llamadas al modelo y gasta del tope diario. Con `--again` se buscan aunque estén marcadas como agotadas |
+| `npm run quiz:seed -- seed.jsonl` | Construye las listas iniciales del banco desde TMDB (las 100 mejor valoradas, 5 por año de 1900 a 2025, las 100 españolas más votadas y los 100 actores y actrices que protagonizan más de ellas) y las guarda en JSON Lines, con un recuento y los días que tardarían al tope diario. Solo llama a TMDB (gratis). Con `--queue`, y solo entonces, las encola en `dev` con prioridad `seed`: eso gasta dinero, y lo lanza el dueño |
 | `npm run quiz:compare-plan -- 578 603` | Compara el paso de plan con Haiku y con Opus sobre los hechos ya guardados en `dev` (no guarda nada). Gasta dinero, sobre todo en Opus |
 | `npm run remove -- --stage <stage>` | Borra un stage |
 

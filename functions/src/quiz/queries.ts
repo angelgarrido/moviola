@@ -28,7 +28,8 @@ const TEMPLATES: Partial<Record<EntityKind, Record<QueryPurpose, string[]>>> = {
 }
 
 export function queriesFor(target: QueryTarget, purpose: QueryPurpose = 'facts'): string[] {
-	const year = target.year ? ` ${target.year}` : ''
+	// A person's year is their birth year: it narrows a search for a film, but not for a person
+	const year = target.year && target.kind !== EntityKind.Person ? ` ${target.year}` : ''
 	const named = `"${target.name}"${year}`
 	const original = `"${target.originalName ?? target.name}"${year}`
 	const queries = (TEMPLATES[target.kind]?.[purpose] ?? []).map((template) => template.replace('{n}', named).replace('{o}', original))

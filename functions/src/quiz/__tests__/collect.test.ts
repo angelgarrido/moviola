@@ -6,7 +6,8 @@ import { sourceKey } from '../text'
 import { clock, counter, memoryStore, scriptedProvider } from './fakes'
 
 const JAWS = { id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] }
-const SPIELBERG = { id: 'person:488', kind: EntityKind.Person, name: 'Steven Spielberg', related: [] }
+const SPIELBERG = { id: 'person:488', kind: EntityKind.Person, name: 'Steven Spielberg', related: [] as string[] }
+const JURASSIC = { id: 'film:329', kind: EntityKind.Film, name: 'Parque Jurásico', year: 1993, tmdbId: 329, related: [] }
 
 const PAGES: Record<string, { status: number; body: string }> = {
 	'https://www.hola.com/robots.txt': { status: 200, body: 'User-agent: *\nDisallow: /privado/' },
@@ -56,6 +57,7 @@ function setup(options: { search?: string[]; facts?: unknown[]; settings?: Recor
 			return PAGES[url] ?? { status: 404, body: '' }
 		},
 		resolveFilm: async (tmdbId) => (tmdbId === 578 ? { film: JAWS, related: [SPIELBERG] } : null),
+		resolvePerson: async (tmdbId) => (tmdbId === 488 ? { person: { ...SPIELBERG, year: 1946, tmdbId: 488, related: ['film:578', 'film:329'] }, related: [JAWS, JURASSIC] } : null),
 		queueWrite: async (job) => void writes.push(job),
 		now: clock(),
 		newId: counter(),
@@ -81,7 +83,7 @@ describe('collecting facts and quotes for a film', () => {
 		expect(fetched.some((url) => url.includes('imdb'))).toBe(false)
 
 		expect(store.data.facts).toEqual([
-			expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v3.md' }),
+			expect.objectContaining({ entity: 'film:578', statement: FACT.statement, sources: [{ url: 'https://www.hola.com/cine/tiburon', site: 'hola.com' }], prompt: 'extract.v4.md' }),
 		])
 		expect(store.data.questions).toEqual([
 			expect.objectContaining({
@@ -171,7 +173,8 @@ describe('collecting facts and quotes for a film', () => {
 
 	it.each([
 		['an unknown film', 'film:9999'],
-		['a kind not collected yet', 'person:488'],
+		['an unknown person', 'person:9999'],
+		['a kind not collected yet', 'saga:2366'],
 		['a malformed id', 'film:abc'],
 	])('skips %s', async (_, entity) => {
 		const { deps } = setup()
@@ -269,5 +272,40 @@ describe('facts we already hold, and facts waiting to be used', () => {
 		expect(provider.searches).toHaveLength(0)
 		expect(fetched).toHaveLength(0)
 		expect(writes).toEqual([{ entity: 'film:578', facts: Array.from({ length: 10 }, (_, i) => `u${i}`) }])
+	})
+})
+
+describe('collecting facts about a person', () => {
+	const PERSON_FACT = { ...FACT, about: 'person:488', statement: 'Spielberg rodó «Tiburón» con 27 años.', topic: Topic.Career }
+
+	it('resolves the person and their known films, searches with the person queries, and stores facts about the person, with no quotes', async () => {
+		const { store, provider, deps, writes } = setup({ facts: [PERSON_FACT] })
+		const summary = await collectEntity({ entity: 'person:488', trigger: 'seed' }, deps)
+
+		expect(summary).toMatchObject({ outcome: 'done', facts: 1, quotes: 0 })
+		expect(store.data.entities.get('person:488')).toMatchObject({ name: 'Steven Spielberg', related: ['film:578', 'film:329'] })
+		expect(store.data.entities.get('film:329')?.name).toBe('Parque Jurásico')
+		// Person templates, without the birth year; no quote searches
+		expect(provider.searches.map((s) => s.query)).toEqual(['"Steven Spielberg" anécdotas', '"Steven Spielberg" curiosidades', '"Steven Spielberg" entrevista', '"Steven Spielberg" biography trivia'])
+		// The extract step sees the person with their known films, so it can tell the person's facts apart
+		const extract = provider.requests.find((r) => r.user.includes('Facts we already hold'))!
+		expect(extract.user).toContain('person:488: Steven Spielberg (n. 1946; Tiburón, Parque Jurásico)')
+		expect(store.data.facts).toEqual([expect.objectContaining({ entity: 'person:488', about: 'person:488', statement: PERSON_FACT.statement })])
+		expect(store.data.questions).toEqual([])
+		expect(writes).toEqual([{ entity: 'person:488', facts: [store.data.facts[0].id] }])
+	})
+
+	it('never reads a quote page for a person, even when a search finds one', async () => {
+		const { deps, fetched } = setup({ facts: [PERSON_FACT] })
+		await collectEntity({ entity: 'person:488', trigger: 'seed' }, deps)
+		expect(fetched).not.toContain('https://es.wikiquote.org/wiki/Tibur%C3%B3n')
+	})
+
+	it("stops at the person target, not the film's", async () => {
+		const { store, provider, deps } = setup({ facts: [PERSON_FACT], settings: { targets: { film: 0, person: 1 } } })
+		expect(await collectEntity({ entity: 'person:488', trigger: 'seed' }, deps)).toMatchObject({ outcome: 'done' })
+		store.data.questions.push({ about: 'person:488', status: 'active' } as never)
+		expect(await collectEntity({ entity: 'person:488', trigger: 'seed' }, deps)).toEqual({ outcome: 'enough' })
+		expect(provider.searches).toHaveLength(4)
 	})
 })

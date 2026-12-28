@@ -1,6 +1,6 @@
-// The collect step: for one film, search the allowed sites, read the pages they allow, and keep the
-// new facts (extract) and famous lines (quote). Facts go on to the write step; quotes are questions
-// already. Every page looked at is recorded, so nothing is read twice.
+// The collect step: for one film or person, search the allowed sites, read the pages they allow, and keep
+// the new facts (extract) and, for a film, its famous lines (quote). Facts go on to the write step; quotes
+// are questions already. Every page looked at is recorded, so nothing is read twice.
 
 import { htmlToText } from './html.js'
 import type { LlmProviderCode } from './llm/provider.js'
@@ -30,7 +30,7 @@ const MIN_TEXT = 200
 const REST_DAYS = [30, 90, 180]
 
 export interface CollectJob {
-	/** `film:<tmdb id>` */
+	/** `film:<tmdb id>` or `person:<tmdb id>` */
 	entity: string
 	trigger: 'game' | 'nightly' | 'admin' | 'seed'
 }
@@ -46,6 +46,8 @@ export interface CollectDeps {
 	/** The status and body of a URL; null when it could not be fetched at all */
 	fetchText(url: string): Promise<{ status: number; body: string } | null>
 	resolveFilm(tmdbId: number): Promise<{ film: EntityItem; related: EntityItem[] } | null>
+	/** A person and their best known films */
+	resolvePerson(tmdbId: number): Promise<{ person: EntityItem; related: EntityItem[] } | null>
 	queueWrite(job: WriteJob): Promise<void>
 	now(): Date
 	newId(): string
@@ -64,8 +66,11 @@ const isQuoteSite = (site: string) => site.endsWith('wikiquote.org')
 const dayOf = (date: Date) => date.toISOString().slice(0, 10)
 const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000).toISOString()
 
-function describe(entity: EntityItem): string {
-	const extra = [entity.originalName, entity.year].filter(Boolean).join(', ')
+/** How the extract step sees the entity: a film with its original title and year; a person with their birth year and known films */
+function describe(entity: EntityItem, related: EntityItem[]): string {
+	const films = related.filter((other) => other.kind === EntityKind.Film).map((film) => film.name)
+	const extra =
+		entity.kind === EntityKind.Person ? [entity.year ? `n. ${entity.year}` : '', films.join(', ')].filter(Boolean).join('; ') : [entity.originalName, entity.year].filter(Boolean).join(', ')
 	return `- ${entity.id}: ${entity.name}${extra ? ` (${extra})` : ''}`
 }
 
@@ -78,13 +83,15 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 	const { store } = deps
 	const settings = await store.settings()
 	if (!settings.aiEnabled) return { outcome: 'disabled' }
-	const match = /^film:(\d+)$/.exec(job.entity)
-	if (!match) return { outcome: 'unknown' } // only films are collected for now
+	const match = /^(film|person):(\d+)$/.exec(job.entity)
+	if (!match) return { outcome: 'unknown' } // sagas are not collected yet
+	const kind = match[1] === 'film' ? EntityKind.Film : EntityKind.Person
+	const tmdbId = Number(match[2])
 	const now = deps.now()
 	const previous = await store.run(job.entity)
 	if (previous?.exhaustedUntil && previous.exhaustedUntil > now.toISOString() && job.trigger !== 'admin') return { outcome: 'exhausted' }
 	const active = (await store.questions(job.entity)).filter((q) => q.status === QuestionStatus.Active).length
-	if (active >= (settings.targets[EntityKind.Film] ?? Infinity)) return { outcome: 'enough' }
+	if (active >= (settings.targets[kind] ?? Infinity)) return { outcome: 'enough' }
 
 	// Good facts already waiting cost only the write step: no searching, no reading
 	const stock = (await store.facts(job.entity)).filter((fact) => !fact.used && (!fact.plan || fact.plan.worth >= WORTH_WRITING))
@@ -109,17 +116,24 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		return { outcome: 'stock', facts: stock.length }
 	}
 
-	const resolved = await deps.resolveFilm(Number(match[1]))
+	const resolved =
+		kind === EntityKind.Film
+			? await deps.resolveFilm(tmdbId).then((found) => found && { entity: found.film, related: found.related })
+			: await deps.resolvePerson(tmdbId).then((found) => found && { entity: found.person, related: found.related })
 	if (!resolved) {
 		await store.putRun({ ...run, status: RunStatus.Failed, lastRunAt: now.toISOString() })
 		return { outcome: 'unknown' }
 	}
-	const { film } = resolved
+	// `film` is the entity collected, a film or a person; the steps below don't tell them apart
+	const film = resolved.entity
+	const described = describe(film, resolved.related)
 	await store.putEntity(film)
 	for (const entity of resolved.related) if (!(await store.entity(entity.id))) await store.putEntity(entity)
 
 	const spent = { usage: emptyUsage() }
 	const search = await findPages(film, deps, spent)
+	// Wikiquote's lines are a film's; a person's page there holds what they said, which is no film quote
+	if (kind === EntityKind.Person) search.quoteUrls = []
 	const failed = async () => {
 		await store.putRun({ ...run, status: RunStatus.Failed, lastRunAt: now.toISOString() })
 		return { outcome: 'failed' } as const
@@ -173,7 +187,7 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		const page = await read(url)
 		if (!page) continue
 		factPages++
-		const found = page.text.length < MIN_TEXT ? 0 : count(await factsFrom(film, page.text, page.source, [...known, ...newFacts], newFacts, deps, spent, corroborated))
+		const found = page.text.length < MIN_TEXT ? 0 : count(await factsFrom(film, described, page.text, page.source, [...known, ...newFacts], newFacts, deps, spent, corroborated))
 		await page.done(found)
 	}
 	let quotePages = 0
@@ -182,7 +196,7 @@ export async function collectEntity(job: CollectJob, deps: CollectDeps): Promise
 		const page = await read(url)
 		if (!page) continue
 		quotePages++
-		const found = page.text.length < MIN_TEXT ? 0 : count(await quotesFrom(film, page.text, page.source, deps, spent))
+		const found = page.text.length < MIN_TEXT ? 0 : count(await quotesFrom(film, described, page.text, page.source, deps, spent))
 		quotes += found
 		await page.done(found)
 	}
@@ -234,6 +248,7 @@ async function findPages(film: EntityItem, deps: CollectDeps, spent: { usage: Us
 /** New facts stored, or null when the model could not be reached */
 async function factsFrom(
 	film: EntityItem,
+	described: string,
 	text: string,
 	source: Source,
 	known: FactItem[],
@@ -243,7 +258,7 @@ async function factsFrom(
 	corroborated: { count: number },
 ): Promise<number | null> {
 	// Numbered, so the model can say which fact a page repeats
-	const vars = { entities: describe(film), known: known.map((fact, i) => `${i}. ${fact.statement}`).join('\n') || '(none)', site: source.site, page: text }
+	const vars = { entities: described, known: known.map((fact, i) => `${i}. ${fact.statement}`).join('\n') || '(none)', site: source.site, page: text }
 	const result = await runTask(QuizTask.Extract, vars, deps.router, { entities: [film.id], knownCount: known.length })
 	if (!result.ok) return result.reason === 'invalid' ? 0 : null
 	spent.usage = addUsage(spent.usage, result)
@@ -269,8 +284,8 @@ async function factsFrom(
 	return count
 }
 
-async function quotesFrom(film: EntityItem, text: string, source: Source, deps: CollectDeps, spent: { usage: Usage }): Promise<number | null> {
-	const result = await runTask(QuizTask.Quote, { entities: describe(film), page: text }, deps.router, { page: text, entities: [film.id] })
+async function quotesFrom(film: EntityItem, described: string, text: string, source: Source, deps: CollectDeps, spent: { usage: Usage }): Promise<number | null> {
+	const result = await runTask(QuizTask.Quote, { entities: described, page: text }, deps.router, { page: text, entities: [film.id] })
 	if (!result.ok) return result.reason === 'invalid' ? 0 : null
 	spent.usage = addUsage(spent.usage, result)
 	const lang = source.site.split('.')[0] === 'en' ? 'en' : 'es'
