@@ -80,6 +80,8 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 	if (ours) {
 		if (g.answer) return info('Un rival decide si la habéis acertado.')
 		if (g.claimed) return info('Decid la película en voz alta. Un rival la destapará.')
+		// A «Quiz» turn is answered with an option, also aloud: there is no «¡Lo sé!»
+		if (s.clue?.kind === 'quiz') return info('Os toca: elegid la respuesta; si no la sabéis, «No lo sé».')
 		return info(s.opts.aloud ? 'Os toca. Si la sabéis, pulsad «¡Lo sé!» y decidla en voz alta; si no, «No lo sé».' : 'Os toca: escribid el título y elegidlo de la lista.')
 	}
 	if (g.answer) return info('¿La dijeron bien? Decidid: Acertó, Solo la saga o Falló.')

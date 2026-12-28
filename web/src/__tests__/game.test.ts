@@ -1647,6 +1647,29 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 		).toBe(true)
 	})
 
+	describe('every bank answer with options is picked on the controls, aloud too', () => {
+		it.each([
+			['choice', { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] }, 4],
+			['true-false', { kind: 'true-false', value: false }, 2],
+			['year', { kind: 'year', year: 1925 }, 4],
+			['figure', { kind: 'figure', value: 7 }, 4],
+			['lie', { kind: 'lie', lie: 'Se rodó en Marte', truths: ['Se rodó en Almería', 'Duró tres horas'] }, 3],
+		] as [string, BankQuestion['answer'], number][])('%s: no «¡Lo sé!», and the right pick is worth 3', async (_, answerOf, count) => {
+			// The same seed deals the same options, so a first game shows which one is right
+			const make = (film: number) => [cat(film, { answer: answerOf })]
+			const peek = await quizGame(make, { aloud: true })
+			expect(peek.quiz().options).toHaveLength(count)
+			await peek.game.command(0, { a: 'giveup' })
+			const right = peek.quiz().answer!
+			const { game, s, quiz } = await quizGame(make, { aloud: true })
+			await game.command(0, { a: 'know' })
+			expect([s.phase, s.guess!.claimed, quiz().answer]).toEqual(['guess', undefined, undefined])
+			await game.command(0, { a: 'pick', i: right })
+			await game.command(0, { a: 'skip' })
+			expect([quiz().answer, s.teams.map((t) => t.score)]).toEqual([right, [POINTS.clean, 0]])
+		})
+	})
+
 	it('a «Quiz» turn takes a film the bank lists for it from the pool', async () => {
 		let listed = -1
 		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: film.id === listed ? [cat(film.id)] : [], curiosities: [] })

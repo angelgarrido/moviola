@@ -384,6 +384,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return actButton(team, 'next', label, `primary wide${auto.cls}`, auto.button)
 	}
 
+	/** A team's answer buttons, one per option: the lightning round's and a «Quiz» turn's are the same */
+	function picksHtml(team: number, options: string[], attrs = '') {
+		return `<div class="blitz-picks">${options.map((option, i) => actButton(team, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}" ${attrs}`)).join('')}</div>`
+	}
+
 	function lightningAnswersHtml(s: Snapshot) {
 		const l = s.lightning!
 		const playing = ctx.role === 'pad' ? s.teams.filter((team) => team.id === ctx.team) : s.teams.filter(mine)
@@ -402,11 +407,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 					return `${label}<ol class="blitz-options mini revealing">${options}</ol><p class="${right ? 'good' : 'bad'}">${right ? '¡Acierto! +1' : `Era la ${LETTERS[l.reveal.answer]}: ${esc(l.question.options[l.reveal.answer])}`}</p>`
 				}
 				if (l.answered.includes(team.id)) return `${label}<p class="status">Respuesta enviada</p>`
-				const buttons = l.question.options.map((option, i) => actButton(team.id, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}"`)).join('')
 				// Small on a phone too, for whoever sits far from the TV
 				const picture =
 					ctx.role === 'pad' && l.question.image ? `<img class="blitz-pad-img" alt="" src="${esc(imageUrl(l.question.image.path, l.question.image.shape === 'frame' ? 'w780' : 'w185'))}">` : ''
-				return `${label}${picture}${hintHtml(l.question.hint)}<div class="blitz-picks">${buttons}</div>`
+				return `${label}${picture}${hintHtml(l.question.hint)}${picksHtml(team.id, l.question.options)}`
 			})
 			.join('')
 	}
@@ -715,8 +719,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 					: ''
 		// A «Quiz» turn is answered with an option, not a title
 		const quiz = s.clue?.kind === 'quiz' ? s.clue : undefined
-		const options =
-			quiz && `<div class="blitz-picks">${quiz.options.map((option, i) => actButton(t, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}" ${busy}`)).join('')}</div>`
+		const options = quiz && picksHtml(t, quiz.options, busy)
 		const typing =
 			options ||
 			`<label>¿Qué película es?<input id="guess" type="text" autocomplete="off" placeholder="Escribe el título y elige de la lista" data-team="${t}" ${busy}></label><ul class="sugg" id="sugg"></ul>`
