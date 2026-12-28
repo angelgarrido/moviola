@@ -96,7 +96,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | YouTube (no-cookie) | Trailers | `web/src/ui.ts` | `https://www.youtube-nocookie.com/embed/` |
 | Google Fonts | Bebas Neue, DM Sans | `web/index.html` | |
 | Anthropic API | The question bank's model calls and web search | `functions/src/quiz/llm/anthropic.ts`, through `router.ts` | Claude Opus 5.5 (`tasks.ts`). Key: `SecretAnthropicKey`, linked only to the workers. Sites read are in `functions/src/quiz/sites.ts`. |
-| Allowed websites | Pages the question bank reads for facts and quotes | `functions/src/quiz/workers.ts` (`fetchText`); the AFI quotes seed (`scripts/quiz-seed-quotes.ts`) reads Wikipedia's «AFI's 100 Years...100 Movie Quotes» and Wikiquote the same way | Only the sites in `sites.ts`, and only where their `robots.txt` lets Anthropic's agents in. User agent `MoviolaQuizBot/1.0`. The text is never stored. |
+| Allowed websites | Pages the question bank reads for facts and quotes | `functions/src/quiz/workers.ts` (`fetchText`); the AFI quotes seed (`scripts/quiz-seed-quotes.ts`) reads Wikipedia's «AFI's 100 Years...100 Movie Quotes» and Wikiquote the same way; the year events (`scripts/quiz-year-events.ts`) read the year pages of es.wikipedia.org (`/wiki/1989`), one per year from 1900 | Only the sites in `sites.ts`, and only where their `robots.txt` lets Anthropic's agents in. User agent `MoviolaQuizBot/1.0`. The text is never stored. |
 
 ## Configuration sources in the repo
 

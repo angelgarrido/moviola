@@ -2,12 +2,13 @@
 // brings an entity's meta, run, facts and questions together. Keys:
 //   entity#<id> / meta | run | fact#<id> | q#<id>     source#<hash> / meta     bank / settings | day#<date>
 //   hash#<fingerprint> / fact | question   (the id that owns that content: no duplicates, no index)
+//   year#<year> / events   (a year's notable events, for the hint under a year question)
 
 import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledException } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
-import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem } from './store.js'
+import { type BankSettings, type BankStore, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
 import { voteUpdate } from './votes.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
@@ -152,6 +153,11 @@ export function dynamoStore(table: string, client = defaultClient()): BankStore 
 			} while (start && runs.length < limit)
 			return runs.slice(0, limit)
 		},
+		yearEvents: async (year) => {
+			const item = await get<YearEventsItem>(`year#${year}`, 'events')
+			return item && strip(item)
+		},
+		putYearEvents: (item) => put(`year#${item.year}`, 'events', item),
 	}
 }
 

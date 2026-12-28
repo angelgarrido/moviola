@@ -640,6 +640,7 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 .blitz-img.face { height: clamp(120px, 40cqh, 420px); aspect-ratio: 2 / 3; }
 .blitz-pad-img { display: block; max-width: 100%; max-height: 28vh; margin: 0 auto 10px; border-radius: 8px; }
 .blitz-q { font-weight: 700; font-size: clamp(18px, 4.2cqw, 46px); line-height: 1.15; text-wrap: balance; margin: 0; }
+.blitz-hint { font-style: italic; opacity: 0.8; font-size: clamp(14px, 2.4cqw, 26px); margin: 6px 0 0; text-wrap: balance; }
 .blitz-quote { margin: 0; font-style: italic; font-size: clamp(18px, 4cqw, 44px); line-height: 1.2; text-align: center; text-wrap: balance; }
 .blitz-quote small { display: block; margin-top: .5em; font-size: .55em; opacity: .7; }
 .blitz-options { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2vh 1.2vw; width: 100%; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CATEGORIES } from '../../../web/src/categories'
-import { sameSecret, soundtrackRequest, tmdbRequest } from '../access'
+import { hintYears, sameSecret, soundtrackRequest, tmdbRequest } from '../access'
 
 const query = (params: Record<string, string | number | boolean>) => new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))
 
@@ -108,5 +108,26 @@ describe('soundtrackRequest', () => {
 		['an unknown parameter', { id: '348', title: 'Alien', year: '1979', term: 'anything' }],
 	])('refuses %s', (_, params) => {
 		expect(soundtrackRequest('host', query(params))).toMatchObject({ ok: false, status: 400 })
+	})
+})
+
+describe('hintYears: the years the screen may ask hints for', () => {
+	it.each([
+		['none asked', undefined, []],
+		['whole years, repeats once', [1989, 1986, 1989], [1989, 1986]],
+		['the first and a late one', [1900, 2100], [1900, 2100]],
+	])('%s', (_, given, expected) => {
+		expect(hintYears(given)).toEqual(expected)
+	})
+
+	it.each([
+		['not a list', '1989'],
+		['a year before 1900', [1899]],
+		['a year after 2100', [2101]],
+		['a fraction', [1989.5]],
+		['text', ['1989']],
+		['more than 100 years', Array.from({ length: 101 }, (_, i) => 1900 + i)],
+	])('refuses %s', (_, given) => {
+		expect(hintYears(given)).toBeNull()
 	})
 })

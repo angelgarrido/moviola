@@ -2291,6 +2291,29 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		return { game, s, time, finishTurn, toRound, answerOf, films, answerBoth, revealMs }
 	}
 
+	it("asks the bank for the films' years too, and a generated year question shows one of its year's events", async () => {
+		const bank = fakeBank(() => [])
+		const askedYears: number[][] = []
+		const yearHints = async (years: number[]) => {
+			askedYears.push(years)
+			return Object.fromEntries(years.map((year) => [year, ['pasó algo notable']]))
+		}
+		const { s, toRound, films, game } = await bankGame({ ...bank.deps, yearHints })
+		await toRound()
+		expect(askedYears).toEqual([[...new Set((films() as unknown as { year: number }[]).map((film) => film.year))]])
+		const questions = (game as any).blitz.questions as { question: { kind: string; hint?: string } }[]
+		expect(questions.some(({ question }) => question.kind === 'year')).toBe(true)
+		for (const { question } of questions) expect(question.hint).toBe(question.kind === 'year' ? 'pasó algo notable' : undefined)
+		expect(s.lightning).toBeDefined()
+	})
+
+	it('a bank without year hints leaves the round as it was', async () => {
+		const bank = fakeBank()
+		const { s, toRound } = await bankGame(bank.deps)
+		await toRound()
+		expect(s.lightning!.question).not.toHaveProperty('hint')
+	})
+
 	it('asks the bank once, during the turn before the round, for the films seen so far', async () => {
 		const bank = fakeBank()
 		const { s, toRound, films } = await bankGame(bank.deps)

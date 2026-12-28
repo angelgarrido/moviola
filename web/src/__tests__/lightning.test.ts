@@ -37,6 +37,41 @@ describe('the lightning round questions', () => {
 		expect(new Set(round.map((q) => q.question.text)).size).toBe(round.length)
 	})
 
+	describe('the hint under a year question: one event of that year, never the year', () => {
+		const hints = new Map([[1973, ['hubo una crisis del petróleo', 'murió Picasso', 'acabó la guerra de Vietnam']]])
+
+		it.each([
+			['seed 1', 1],
+			['seed 2', 2],
+			['seed 9', 9],
+		])('a generated year question shows one of its year’s events (%s)', (_, seed) => {
+			const [{ question, answer }] = buildLightning([film(1)], seeded(seed), { kinds: ['year'], yearHints: hints })
+			expect(question.options[answer]).toBe('1973')
+			expect(hints.get(1973)).toContain(question.hint)
+			expect(question.hint).not.toMatch(/\d/)
+		})
+
+		it('no events stored for the year, no hint', () => {
+			const [{ question }] = buildLightning([film(2)], seeded(1), { kinds: ['year'], yearHints: hints })
+			expect(question).not.toHaveProperty('hint')
+		})
+
+		it('a bank year question shows one of the hints it brought; other kinds never get one', () => {
+			const year: BankQuestion = { id: 'y', film: 1, text: '¿En qué año se rodó «Película 1»?', weight: 1, answer: { kind: 'year', year: 1973 }, hints: ['murió Picasso'] }
+			expect(fromBank(year, film(1), seeded(1))!.question.hint).toBe('murió Picasso')
+			const choice: BankQuestion = { id: 'c', film: 1, text: '¿Quién?', weight: 1, answer: { kind: 'choice', right: 'A', wrong: ['B', 'C', 'D'] }, hints: ['murió Picasso'] }
+			expect(fromBank(choice, film(1), seeded(1))!.question).not.toHaveProperty('hint')
+			const plain: BankQuestion = { ...year, hints: undefined }
+			expect(fromBank(plain, film(1), seeded(1))!.question).not.toHaveProperty('hint')
+		})
+
+		it('other kinds never get a hint, even with the year’s events at hand', () => {
+			const round = buildLightning(films, seeded(3), { kinds: ['first', 'original', 'actor'], yearHints: new Map(films.map((f) => [f.year, ['algo pasó']])) })
+			expect(round.length).toBeGreaterThan(0)
+			for (const { question } of round) expect(question).not.toHaveProperty('hint')
+		})
+	})
+
 	it('a year question names the film, shows its poster and offers nearby years as the wrong answers', () => {
 		const round = buildLightning([film(1)], seeded(1), { kinds: ['year'] })
 		const [{ question, answer }] = round

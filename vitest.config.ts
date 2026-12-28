@@ -55,6 +55,7 @@ export default defineConfig({
 				'functions/src/quiz/collect.ts',
 				'functions/src/quiz/write.ts',
 				'functions/src/quiz/emoji.ts',
+				'functions/src/quiz/yearEvents.ts',
 				'functions/src/quiz/famousQuotes.ts',
 				'functions/src/quiz/bank.ts',
 				'functions/src/quiz/html.ts',

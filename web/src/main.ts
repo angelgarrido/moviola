@@ -2,7 +2,7 @@
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
-import { ApiError, createRoom, DEMO, fetchBankQuestions, fetchEmojiPlot, fetchInvite, joinRoom, makeSoundtrack, makeTmdb, type Session, sendBankVotes } from './api'
+import { ApiError, createRoom, DEMO, fetchBankQuestions, fetchEmojiPlot, fetchInvite, fetchYearHints, joinRoom, makeSoundtrack, makeTmdb, type Session, sendBankVotes } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
 import { CLUE_KINDS, savedClues } from './clues'
@@ -363,6 +363,7 @@ function questionBank(session: Session): QuestionBank {
 	}
 	return {
 		questions: (films) => fetchBankQuestions(session, films),
+		yearHints: (years) => fetchYearHints(session, years),
 		votes: (counts) => void sendBankVotes(session, counts).catch(() => {}), // lost votes only cost a little ranking
 		recent: {
 			has: (id) => ids.has(id),

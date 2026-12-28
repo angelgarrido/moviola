@@ -42,6 +42,11 @@ export interface LightningQuestion {
 	image?: { path: string; shape: 'face' | 'frame' }
 	/** The bank question's id, so the phones can vote on it; only on questions from the bank */
 	bank?: string
+	/**
+	 * Under a «¿En qué año…?»: one notable event of the answer's year («cayó el Muro de Berlín»), shown as
+	 * «Pista: ese año…». Public like the question: the bank's checks keep the year and any film out of it.
+	 */
+	hint?: string
 }
 
 /**
@@ -63,6 +68,8 @@ export interface BankQuestion {
 		/** The film is the answer; `wrong` are stored titles, used only when the game has too few other films */
 		| { kind: 'film'; wrong: string[] }
 	quote?: { line: string; original?: string }
+	/** A year question's hints: events of that year, of which the round shows one */
+	hints?: string[]
 }
 
 export const LIGHTNING_QUESTIONS = 5
@@ -123,6 +130,8 @@ const keyed = (built: Unkeyed, asks?: string): Built => ({ ...built, keys: keysO
 
 const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
 const YEAR_OFFSETS = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]
+/** One of the year's events, drawn at random so the hint changes between games; nothing when there are none */
+const yearHint = (hints: string[] | undefined, random: () => number) => (hints?.length ? { hint: pick(hints, random) } : {})
 
 /** Characters that can be asked about in this film, with who plays them */
 const usableCast = (film: LightningFilm) =>
@@ -145,7 +154,7 @@ function most(films: LightningFilm[], value: (film: LightningFilm) => number | u
 	return { options, answer: options.indexOf(best[1].title) }
 }
 
-function build(kind: LightningKind, films: LightningFilm[], random: () => number, directorFilms: Map<number, string[]>): Unkeyed | null {
+function build(kind: LightningKind, films: LightningFilm[], random: () => number, directorFilms: Map<number, string[]>, yearHints: Map<number, string[]>): Unkeyed | null {
 	switch (kind) {
 		case 'year': {
 			const withYear = films.filter((film) => film.year > 0)
@@ -156,7 +165,12 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 				YEAR_OFFSETS.map((offset) => String(film.year + offset)),
 				random,
 			)
-			return built && { question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options }, answer: built.answer }
+			return (
+				built && {
+					question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options, ...yearHint(yearHints.get(film.year), random) },
+					answer: built.answer,
+				}
+			)
 		}
 		case 'first': {
 			const byYear = new Map<number, LightningFilm>()
@@ -289,7 +303,8 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 export function buildLightning(
 	films: LightningFilm[],
 	random: () => number,
-	options: { kinds?: LightningKind[]; count?: number; directorFilms?: Map<number, string[]>; asked?: Set<string> } = {},
+	/** `yearHints`: events per year, for the hint under a year question (the bank's, fetched before the round) */
+	options: { kinds?: LightningKind[]; count?: number; directorFilms?: Map<number, string[]>; asked?: Set<string>; yearHints?: Map<number, string[]> } = {},
 ): Built[] {
 	const kinds = shuffle(options.kinds ?? KINDS, random)
 	const count = options.count ?? LIGHTNING_QUESTIONS
@@ -298,7 +313,7 @@ export function buildLightning(
 	// A few tries per slot: a random pick can repeat a question or land on a film that can't support it
 	for (let attempt = 0; out.length < count && attempt < count * 8; attempt++) {
 		const kind = kinds[attempt % kinds.length] // each try moves to the next kind, so the round mixes them
-		const unkeyed = build(kind, films, random, options.directorFilms ?? new Map())
+		const unkeyed = build(kind, films, random, options.directorFilms ?? new Map(), options.yearHints ?? new Map())
 		const built = unkeyed && keyed(unkeyed, kind)
 		if (!built || built.keys.some((key) => asked.has(key))) continue
 		for (const key of built.keys) asked.add(key)
@@ -393,7 +408,9 @@ function unkeyedFromBank(q: BankQuestion, film: LightningFilm, random: () => num
 				YEAR_OFFSETS.map((offset) => String(year + offset)),
 				random,
 			)
-			return built && ask(built.options, built.answer)
+			if (!built) return null
+			const asked = ask(built.options, built.answer)
+			return { ...asked, question: { ...asked.question, ...yearHint(q.hints, random) } }
 		}
 		case 'figure': {
 			const built = figureOptions(q.answer.value, q.text, random)

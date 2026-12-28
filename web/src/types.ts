@@ -158,6 +158,8 @@ export interface Snapshot {
 			quote?: { line: string; original?: string }
 			options: string[]
 			bank?: string
+			/** Under a year question: an event of that year, never the year itself (see `LightningQuestion.hint`) */
+			hint?: string
 		}
 		answered: number[]
 		/** `picks`: each team's option by team id, null if it didn't answer; missing in older saves */

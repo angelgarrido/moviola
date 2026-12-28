@@ -126,6 +126,7 @@ When it runs, the budget, the targets (5 questions per film, 10 per saga, 20 per
 | `quote` | `quote.v1.md` | films, one page of quotes | lines that must be on the page word for word |
 | `dub` | `dub.v1.md` | a film, a famous original line, who says it, the film's Spanish Wikiquote page | the Spanish line, kept only if it is on the page word for word (`parseDub`) |
 | `emoji` | `emoji.v1.md` | a film's title, original title and year, and up to 5 of its story facts | 3–6 emojis; only emoji characters (no letters, digits, flags, keycaps or letter-like symbols such as 🅰️ ©), spaces dropped (`emojiProblem`) |
+| `yearEvents` | `yearEvents.v1.md` | a year and the text of its Spanish Wikipedia page | up to 5 distinct events, each ≤ 70 characters, never the year in any form (1989, 89, '89), no cinema word (película, cine, Óscar, estreno…), and at least half its key words (five letters or more) on the page (`yearEventProblem`) |
 
 The search step is Claude's web search tool limited to the allowed sites; only the result URLs are kept, never the model's text. Page text is untrusted: the prompts wrap it in `<page>` tags and say to ignore instructions inside it, and nothing the model returns is stored without the checks above.
 
@@ -169,6 +170,15 @@ A guess-the-film question type (`emoji-plot`, kind `emoji`), written by the `emo
 **In the game: the «Emojis» turn clue**, chosen in the lobby like «Banda sonora», never a lightning question (it is said aloud). While the turn loads the screen asks `POST /quiz/questions` for that one film and reads the response's `emojis` field (`emojiPlots` in `forGame.ts`: the first emoji plot per film, apart from `questions`). None, or a failure, and the turn draws another kind. Levels, for 3, 2 and 1 points: 1, the emojis alone; 2, the emojis and the genres (up to two); 3, also «Con <lead>». Never the title or the year (`emojiClue` in `web/src/clues.ts`).
 
 Opus, not Haiku: telling a plot in pictures that are guessable but not obvious is creative work, where a cheaper model is weakest, and it is one short call per film. The `dub` task is on Opus too: a dub is often a loose translation, and a wrong pick is a wrong quote that no code check catches; it runs about a hundred times in all.
+
+## Year events: the hint under a year question
+
+Under every lightning «¿En qué año…?» (the generated «¿En qué año se estrenó «F»?» and the bank's year questions) the TV and the phones show «Pista: ese año cayó el Muro de Berlín»: one notable event of the answer's year, drawn at random among the year's events so it changes between games. It is public like the question, and safe because the events never carry the year or a film (checked in code, above). A year with nothing stored gets no hint.
+
+- **Collection** (`functions/src/quiz/yearEvents.ts`, `collectYears`). One item per year from 1900 to the current one: pk `year#<year>`, sk `events`, with 3–5 Spanish phrases that follow «ese año…», the page they came from, and the model and prompt. Source: the year's page on es.wikipedia.org (`https://es.wikipedia.org/wiki/1989`), read only if its `robots.txt` lets the AI agents in (`robots.ts`, read once per run), cut to its first 30,000 characters (the events section comes first). The `yearEvents` task picks the events; nothing that fails the checks is kept, and a year with no event left stores nothing (to be run again).
+- **Model.** Haiku: the task picks and shortens lines already on the page rather than writing, and every slip a cheap model might make (the year, a film, an invented event) is a code check, so a bad event is dropped, not kept. Opus would cost about forty times more for the same filtered result.
+- **Script.** `npm run quiz:year-events -- --stage <dev|prod> [--from 1900] [--to <year>] [--dry-run] [--yes]` (`scripts/quiz-year-events.ts`, through `scripts/quiz-shell.mjs`). It lists the years without events and prints the estimated cost first (one Haiku call per year, about 127 for 1900–2026, well under a dollar); `--dry-run` stops there, prod needs `--yes`, and the kill switch (`aiEnabled`) stops it. Years already stored are skipped, so a run that stops is run again.
+- **Serving.** `POST /quiz/questions` (host token only) puts the stored events on each bank year question (`hints`) and takes an optional `years` list (whole years 1900–2100, at most 100: `hintYears` in `access.ts`) whose events it returns as `yearHints`. The screen sends the years of the films seen in the game, with no films, during the turn before the round (`fetchYearHints` in `game.ts`); like the bank, it never waits.
 
 ## Copying the bank between stages
 

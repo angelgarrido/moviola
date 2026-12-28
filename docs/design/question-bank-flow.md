@@ -111,6 +111,8 @@ The check may fix the form, never the content, and code holds it to that: a fixe
 
 Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v4.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails; it may fix the emojis, which are kept only if they still pass the emoji rules and answer the same film), and stored as a guess-the-film question for the «Emojis» turn clue.
 
+The **year events** don't either: the owner fills them once with `npm run quiz:year-events -- --stage prod` (one Haiku call per year from 1900, about 127; see [question-bank.md](question-bank.md#year-events-the-hint-under-a-year-question)), from each year's Spanish Wikipedia page. The lightning round shows one under each «¿En qué año…?» as a hint.
+
 The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes -- --stage prod` (dev by default) (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
 
 ### 6. In the game (coming)
@@ -127,6 +129,7 @@ The screen will ask for the questions about the films in its pool, draw them wei
 | Dub | Opus | Picks the Spanish line that matches a famous original one; a loose translation needs judgement, and code checks it is verbatim |
 | Emoji | Opus | Creative: a plot in pictures, guessable but not obvious; one short call per film |
 | Plan | **Haiku** | Short classification; a fortieth of Opus's price |
+| Year events | **Haiku** | Picks a year's events from its Wikipedia page; code drops any with the year, a film or words not on the page |
 | Write | Opus | The question's wording and believable wrong options need judgement |
 | Check | Opus | A second, independent opinion |
 
@@ -140,6 +143,7 @@ Every call goes through the task registry (`tasks.ts`): a worker names the task,
 | Fact | Statement, topic, interest, year, sources, plan, used | Raw material, planned once, written once |
 | Question | Category (`cinema`, or `music` for La Gira) and type within it (`trivia`, `quote`, `soundtrack`, more later), body, answer, options, purpose, difficulty, sources, fact, model and prompt, votes. Items stored before category and type existed read as cinema, and quote, soundtrack or trivia by their body (ADR 0008) | What the game plays |
 | Source | Every page looked at: address, site, outcome (never the text) | Never read a page twice |
+| Year events | Per year: 3–5 short events, the page, model and prompt | The hint under a year question |
 | Run | Per film: last outcome, pages read, facts found, tokens, cost, exhausted mark | What happened and what it cost |
 
 ## What each run costs
