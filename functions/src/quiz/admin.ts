@@ -85,6 +85,10 @@ export interface AdminStore {
 	/** False when there is no such question */
 	setStatus(about: string, id: string, status: QuestionStatus, now: string): Promise<boolean>
 	feedback(): Promise<FeedbackRow[]>
+	/** Failed admin logins counted in a window (adminAuth.loginWindow) */
+	failedLogins(window: string): Promise<number>
+	/** Adds one, atomically; the row expires on its own at `expiresAt` */
+	addFailedLogin(window: string, expiresAt: number): Promise<void>
 }
 
 const isOneOf = <T extends string>(value: string | null, values: Record<string, T>): value is T => value !== null && (Object.values(values) as string[]).includes(value)

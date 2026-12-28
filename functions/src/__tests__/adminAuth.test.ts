@@ -1,8 +1,9 @@
+import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { ADMIN_TOKEN_TTL_SECONDS, adminLogin, signAdminToken, verifyAdminToken } from '../adminAuth'
+import { ADMIN_TOKEN_TTL_SECONDS, adminLogin, LOGIN_WINDOW_SECONDS, loginWindow, MAX_FAILED_LOGINS, signAdminToken, verifyAdminToken } from '../adminAuth'
 import { signToken, verifyToken } from '../token'
 
-const secrets = { hostCode: 'la casa de la moviola', adminKey: 'llave-de-admin-de-prueba' }
+const secrets = { hostCode: 'la casa de la moviola', adminKey: 'llave-de-admin-de-prueba-larga' }
 const NOW = 1_800_000_000
 
 describe('admin login', () => {
@@ -54,5 +55,34 @@ describe('admin token', () => {
 	it('a room token, even a host one signed with the same key, is no admin token', () => {
 		const host = signToken({ room: 'BCDFG', role: 'host', exp: NOW + 60 }, secrets.adminKey)
 		expect(verifyAdminToken(host, secrets.adminKey, NOW)).toBe(false)
+	})
+})
+
+describe('admin key strength and token key', () => {
+	it.each(['', 'corta', 'x'.repeat(23)])('a key shorter than 24 characters lets nobody in and verifies nothing (%s)', (adminKey) => {
+		expect(adminLogin({ code: secrets.hostCode, key: adminKey }, { ...secrets, adminKey }, NOW)).toEqual({
+			ok: false,
+			status: 403,
+			error: 'Código de anfitrión o clave de administración incorrectos.',
+		})
+		expect(verifyAdminToken(signAdminToken(NOW + 60, adminKey), adminKey, NOW)).toBe(false)
+	})
+
+	it('a token signed with the raw admin key, not the derived one, is refused', () => {
+		const payload = Buffer.from(JSON.stringify({ role: 'admin', exp: NOW + 60 })).toString('base64url')
+		const raw = createHmac('sha256', secrets.adminKey).update(`admin:${payload}`).digest('base64url')
+		expect(verifyAdminToken(`${payload}.${raw}`, secrets.adminKey, NOW)).toBe(false)
+		expect(verifyAdminToken(signAdminToken(NOW + 60, secrets.adminKey), secrets.adminKey, NOW)).toBe(true)
+	})
+})
+
+describe('loginWindow', () => {
+	it('counts failures in 15-minute windows and lets the row expire after its window', () => {
+		expect(MAX_FAILED_LOGINS).toBe(5)
+		expect(LOGIN_WINDOW_SECONDS).toBe(900)
+		const start = 1_800_000_000 - (1_800_000_000 % 900)
+		expect(loginWindow(start)).toEqual({ id: String(start / 900), expiresAt: start + 900 * 2 })
+		expect(loginWindow(start + 899).id).toBe(String(start / 900))
+		expect(loginWindow(start + 900).id).toBe(String(start / 900 + 1))
 	})
 })

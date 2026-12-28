@@ -365,5 +365,19 @@ export function adminStore(table: string, client = defaultClient()): AdminStore 
 			} while (start)
 			return rows
 		},
+		async failedLogins(window) {
+			const item = (await client.send(new GetCommand({ TableName: table, Key: { pk: 'admin', sk: `login#${window}` } }))).Item
+			return Number(item?.failed ?? 0)
+		},
+		async addFailedLogin(window, expiresAt) {
+			await client.send(
+				new UpdateCommand({
+					TableName: table,
+					Key: { pk: 'admin', sk: `login#${window}` },
+					UpdateExpression: 'ADD failed :one SET expiresAt = if_not_exists(expiresAt, :ttl)',
+					ExpressionAttributeValues: { ':one': 1, ':ttl': expiresAt },
+				}),
+			)
+		},
 	}
 }

@@ -108,6 +108,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
  */
 export function memoryAdminStore(store: ReturnType<typeof memoryStore>, feedback: FeedbackRow[] = []): AdminStore {
 	const { data } = store
+	const failed = new Map<string, number>()
 	const find = (about: string, id: string) => data.questions.findIndex((q) => q.about === about && q.id === id)
 	return {
 		scan: async () => ({ questions: [...data.questions], names: Object.fromEntries([...data.entities.values()].map((entity) => [entity.id, entity.name])) }),
@@ -133,6 +134,8 @@ export function memoryAdminStore(store: ReturnType<typeof memoryStore>, feedback
 			return true
 		},
 		feedback: async () => feedback,
+		failedLogins: async (window) => failed.get(window) ?? 0,
+		addFailedLogin: async (window) => void failed.set(window, (failed.get(window) ?? 0) + 1),
 	}
 }
 

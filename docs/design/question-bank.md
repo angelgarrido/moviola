@@ -235,7 +235,7 @@ The first place bank questions play is the lightning round («ronda relámpago»
 
 | Route | What |
 | --- | --- |
-| `POST /admin/login` | `{ code, key }` → `{ token, exp }`; 403 when either is wrong or missing |
+| `POST /admin/login` | `{ code, key }` → `{ token, exp }`; 403 when either is wrong or missing; 429 after 5 failures in 15 minutes (counter `admin / login#<window>`, expires on its own) |
 | `GET /admin/questions?film&kind&status&q&sort&page` | 50 per page; `kind` is `trivia`, `curiosity` (trivia whose answer is the film), `emoji-plot`, `quote` or `soundtrack`; `status` is `active` or `retired` |
 | `GET /admin/questions/{about}/{id}` | The question, its film entity and the facts it was written from |
 | `POST /admin/questions/{about}/{id}` | An edit: `text`, `answer`, `options`, `difficulty` |

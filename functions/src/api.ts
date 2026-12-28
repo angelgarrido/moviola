@@ -7,7 +7,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
 import { hintYears, sameSecret, soundtrackRequest, tmdbRequest } from './access.js'
-import { adminLogin, verifyAdminToken } from './adminAuth.js'
+import { adminLogin, loginWindow, MAX_FAILED_LOGINS, verifyAdminToken } from './adminAuth.js'
 import { findSoundtrack, type SoundtrackOutcome } from './audio/bank.js'
 import { itunes } from './audio/itunes.js'
 import type { AudioProvider } from './audio/port.js'
@@ -190,7 +190,12 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
  */
 async function adminRoute(method: string, path: string, event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
 	if (method === 'POST' && path === 'admin/login') {
+		// One counter for everyone: the API sees no client IP it can trust. Once it is full, even the right
+		// values wait for the next window, so guessing can't go faster than five tries every 15 minutes.
+		const window = loginWindow()
+		if ((await openAdmin().failedLogins(window.id)) >= MAX_FAILED_LOGINS) return json(429, { error: 'Demasiados intentos. Prueba más tarde.' })
 		const login = adminLogin(bodyOf(event.body), { hostCode: Resource.SecretHostCode.value, adminKey: Resource.SecretAdminKey.value })
+		if (!login.ok) await openAdmin().addFailedLogin(window.id, window.expiresAt)
 		return login.ok ? json(200, { token: login.token, exp: login.exp }) : json(login.status, { error: login.error })
 	}
 	const header = event.headers.authorization ?? ''

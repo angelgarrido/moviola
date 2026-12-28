@@ -7,7 +7,7 @@ vi.mock('sst', () => ({
 		SecretTmdbToken: { value: 'tmdb-de-prueba' },
 		SecretRoomTokenKey: { value: 'firma-de-prueba' },
 		SecretHostCode: { value: 'la casa de la moviola' },
-		SecretAdminKey: { value: 'llave-de-admin' },
+		SecretAdminKey: { value: 'llave-de-admin-de-prueba-larga' },
 		Data: { name: 'tabla-de-prueba' },
 	},
 }))
@@ -367,7 +367,7 @@ describe('the soundtrack lookup', () => {
 
 describe('admin routes', () => {
 	const login = (body: unknown) => call('POST', '/admin/login', { body })
-	const adminToken = async () => (await login({ code: 'la casa de la moviola', key: 'llave-de-admin' })).data.token as string
+	const adminToken = async () => (await login({ code: 'la casa de la moviola', key: 'llave-de-admin-de-prueba-larga' })).data.token as string
 	const ROUTES: [string, string, unknown?][] = [
 		['GET', '/admin/questions'],
 		['GET', '/admin/feedback'],
@@ -377,9 +377,9 @@ describe('admin routes', () => {
 	]
 
 	it.each([
-		['a wrong host code', { code: 'otra', key: 'llave-de-admin' }],
+		['a wrong host code', { code: 'otra', key: 'llave-de-admin-de-prueba-larga' }],
 		['a wrong admin key', { code: 'la casa de la moviola', key: 'otra' }],
-		['no host code', { key: 'llave-de-admin' }],
+		['no host code', { key: 'llave-de-admin-de-prueba-larga' }],
 		['no admin key', { code: 'la casa de la moviola' }],
 	])('refuses a login with %s', async (_, body) => {
 		const { status, data } = await login(body)
@@ -427,5 +427,26 @@ describe('admin routes', () => {
 		['a bad filter on the votes', 'GET', '/admin/feedback', 'sort=x', undefined, 400],
 	])('answers %s', async (_, method, path, query, body, status) => {
 		expect((await call(method as string, path as string, { token: await adminToken(), query: query as string, body })).status).toBe(status)
+	})
+})
+
+describe('admin login throttling', () => {
+	const good = { code: 'la casa de la moviola', key: 'llave-de-admin-de-prueba-larga' }
+	const bad = { code: 'la casa de la moviola', key: 'otra' }
+	const login = (body: unknown) => call('POST', '/admin/login', { body })
+
+	it('answers 429 after five failures in a window, even to the right values, until the next window', async () => {
+		// A window of its own, so the failures of the other tests don't count here
+		const start = Math.ceil(NOW_MS / 1000 / 900) * 900 + 900 * 10
+		vi.setSystemTime(start * 1000)
+		expect((await login(good)).status).toBe(200)
+		for (let i = 0; i < 4; i++) expect((await login(bad)).status).toBe(403)
+		// The fifth failure is still a 403; a success in between didn't reset the count
+		expect((await login(bad)).status).toBe(403)
+		const blocked = await login(good)
+		expect(blocked).toEqual({ status: 429, data: { error: 'Demasiados intentos. Prueba más tarde.' } })
+		expect((await login(bad)).status).toBe(429)
+		vi.setSystemTime((start + 900) * 1000)
+		expect((await login(good)).status).toBe(200)
 	})
 })
