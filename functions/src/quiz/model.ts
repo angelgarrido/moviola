@@ -116,6 +116,8 @@ export interface AudioTrack {
 	preview?: string
 	/** The track's page on the provider, which its terms ask to link to */
 	link?: string
+	/** The album's cover on the provider (a link, never a stored image) */
+	artwork?: string
 }
 
 /** What a question shows and what answers it, by kind */

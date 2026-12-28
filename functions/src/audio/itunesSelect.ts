@@ -12,6 +12,8 @@ export interface ItunesSong {
 	artistName?: string
 	previewUrl?: string
 	trackViewUrl?: string
+	/** The album's cover, 100 px; the same address serves other sizes */
+	artworkUrl100?: string
 	releaseDate?: string
 	/** The track's place on its album: a score usually opens with its main theme */
 	trackNumber?: number
@@ -20,6 +22,14 @@ export interface ItunesSong {
 const ALBUM_WORDS = ['soundtrack', 'motion picture', 'original score', 'banda sonora', 'film score', 'music from the film']
 // Only previews from Apple's own host: the screen's CSP allows exactly this one for media
 const PREVIEW_HOST = 'https://audio-ssl.itunes.apple.com/'
+// Covers only from Apple's image hosts (is1-ssl.mzstatic.com…), the ones the screen's CSP allows for images
+const ARTWORK_HOST = /^https:\/\/is\d+-ssl\.mzstatic\.com\//
+
+/** The album's cover at 300 px, big enough for a TV, or nothing when it isn't from Apple's image hosts */
+function artworkOf(song: ItunesSong): string | undefined {
+	const url = song.artworkUrl100
+	return url && ARTWORK_HOST.test(url) ? url.replace(/\/100x100bb\./, '/300x300bb.') : undefined
+}
 
 const plain = (text: string) =>
 	text
@@ -168,6 +178,7 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 			album: song.collectionName,
 			previewUrl: song.previewUrl,
 			link: song.trackViewUrl ?? '',
+			...(artworkOf(song) ? { artwork: artworkOf(song) } : {}),
 		})
 	}
 	return tracks

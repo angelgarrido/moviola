@@ -5,7 +5,7 @@ import type { BankVoteCounts, ContentFilms } from './game'
 import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
 import type { BankCuriosity, BankQuestion, YearHint } from './lightning'
 import { DEMO_CLIP } from './sound'
-import type { Role, SoundtrackClip, Tmdb } from './types'
+import type { Role, SoundtrackClip, Tmdb, TrackInfo } from './types'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
 export const DEMO = !API_URL || new URLSearchParams(location.search).has('demo')
@@ -167,7 +167,8 @@ export function makeTmdb(token: string): Tmdb {
  * film's track in the question bank, so it asks iTunes only once per film.
  */
 export function makeSoundtrack(token: string): (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null> {
-	if (DEMO) return async () => ({ url: DEMO_CLIP, by: 'la demo', composer: 'la orquesta de la demo' })
+	if (DEMO)
+		return async () => ({ url: DEMO_CLIP, by: 'la demo', composer: 'la orquesta de la demo', track: { title: 'Tema principal', artist: 'La orquesta de la demo', album: 'Banda sonora de la demo' } })
 	return async (film) => {
 		const query = new URLSearchParams({ id: String(film.id), title: film.title, year: String(film.year), ...(film.original ? { original: film.original } : {}) })
 		try {
@@ -175,10 +176,22 @@ export function makeSoundtrack(token: string): (film: { id: number; title: strin
 			if (!response.ok) return null
 			const { track, question } = await response.json()
 			if (!track?.previewUrl) return null
-			return { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}), ...(typeof question === 'string' ? { question } : {}) }
+			return { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}), ...(typeof question === 'string' ? { question } : {}), track: trackInfo(track) }
 		} catch {
 			return null
 		}
+	}
+}
+
+/** What the end of a soundtrack question shows of the track the API sent: only text, and a cover only from Apple's image hosts */
+function trackInfo(track: any): TrackInfo {
+	const text = (value: unknown) => (typeof value === 'string' ? value : '')
+	const artwork = text(track.artwork)
+	return {
+		title: text(track.title),
+		artist: text(track.artist),
+		...(text(track.album) ? { album: text(track.album) } : {}),
+		...(/^https:\/\/is\d+-ssl\.mzstatic\.com\//.test(artwork) ? { artwork } : {}),
 	}
 }
 

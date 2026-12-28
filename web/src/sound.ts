@@ -68,14 +68,25 @@ export function playClip(url: string) {
 export function stopClip() {
 	clip?.pause()
 	clip = null
+	for (const note of demoNotes) clearTimeout(note)
+	demoNotes = []
 }
+
+/** The demo tune's notes still to play: each one is scheduled on its own, so `stopClip` can cut the tune short */
+let demoNotes: number[] = []
 
 /** Demo mode has no provider: a few synthesised bars stand in for the clip, so it works offline */
 function playDemoTune() {
 	if (!audio || audio.state !== 'running') return
-	const start = audio.currentTime + 0.05
 	const notes = [392, 523, 659, 784, 659, 523, 587, 494, 392, 440, 523, 392]
-	notes.forEach((freq, i) => voice(audio!, start + i * 0.45, freq, 0.42, { type: 'sawtooth', volume: 0.12, filter: 2400, voices: 3, detune: 8 }))
+	demoNotes = notes.map((freq, i) =>
+		window.setTimeout(
+			() => {
+				if (audio?.state === 'running') voice(audio, audio.currentTime + 0.01, freq, 0.42, { type: 'sawtooth', volume: 0.12, filter: 2400, voices: 3, detune: 8 })
+			},
+			50 + i * 450,
+		),
+	)
 }
 
 // ── Recordings ──────────────────────────────────────────────────────────────

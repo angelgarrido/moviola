@@ -20,7 +20,7 @@ import {
 } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
-import { CLUE_KINDS, savedClues } from './clues'
+import { CLUE_KINDS, savedClues, turnClip } from './clues'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies, type QuestionBank } from './game'
 import { openGuide } from './guideView'
@@ -231,14 +231,16 @@ async function host(session: Session, saved?: unknown) {
 
 	// Saving starts once the game exists: its constructor already publishes while it sets up its teams
 	let save: (() => void) | null = null
-	// A soundtrack turn's clip plays on the screen only: again with each new level, and it stops when the clue goes
+	// A soundtrack turn's clip plays on the screen only: again with each new level, and it stops as soon
+	// as the film can no longer be guessed (see `turnClip`), however the question ended
 	let clipKey = ''
 	const playTurnClip = (snapshot: Snapshot) => {
-		const clue = snapshot.clue?.kind === 'soundtrack' ? snapshot.clue : undefined
-		const key = clue ? `${snapshot.turn}:${clue.extra.length}:${clue.audio.url}` : ''
+		const url = turnClip(snapshot)
+		const extra = snapshot.clue?.kind === 'soundtrack' ? snapshot.clue.extra.length : 0
+		const key = url ? `${snapshot.turn}:${extra}:${url}` : ''
 		if (key === clipKey) return
 		clipKey = key
-		if (clue) playClip(clue.audio.url)
+		if (url) playClip(url)
 		else stopClip()
 	}
 	// Once the room is closed nothing more goes out, and nothing is saved for a reload to resume

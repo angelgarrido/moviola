@@ -40,6 +40,19 @@ describe('choosing an iTunes soundtrack track', () => {
 		})
 	})
 
+	it.each([
+		[
+			"takes the album cover from Apple's image host, at 300 px",
+			'https://is1-ssl.mzstatic.com/image/thumb/Music/v4/ab/cover.jpg/100x100bb.jpg',
+			'https://is1-ssl.mzstatic.com/image/thumb/Music/v4/ab/cover.jpg/300x300bb.jpg',
+		],
+		['leaves out a cover from any other host', 'https://example.com/cover/100x100bb.jpg', undefined],
+		['leaves out a cover over plain http', 'http://is1-ssl.mzstatic.com/image/cover/100x100bb.jpg', undefined],
+	])('%s', (_, artworkUrl100, artwork) => {
+		const songs = JAWS.map((s) => ({ ...s, artworkUrl100 }))
+		expect(pickSoundtrackTrack(songs, jaws)?.artwork).toBe(artwork)
+	})
+
 	it("falls back to a later soundtrack album when there is none from the film's year", () => {
 		const later = [song(8, 'Out to Sea (2025 Mix)', 'Jaws (Original Motion Picture Score - Remastered)', '2025-06-20T12:00:00Z'), ...JAWS.filter((s) => s.trackId! < 5)]
 		expect(pickSoundtrackTrack(later, jaws)?.id).toBe('8')

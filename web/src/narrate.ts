@@ -25,6 +25,7 @@ export function tvLine(s: Snapshot): Narration | null {
 	}
 	if (s.phase === 'loading') return info(s.error ? s.error : 'Preparando la película…')
 	if (s.phase === 'reveal' && s.reveal) return info(`Era «${s.reveal.title}» (${s.reveal.year})`)
+	if (s.phase === 'answer' && s.solution) return info(`Era «${s.solution.title}» · ahora coloca ${actor}`)
 	if (s.phase === 'rebound' && s.offer) {
 		return info(
 			s.offer.kind === 'rebound'
@@ -69,6 +70,7 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 		if (team === s.offer.from) return info('El rebote está en juego: a ver quién lo pide.')
 		return info(s.offer.kind === 'rebound' ? 'Si la sabéis, pulsad «¡Rebote!»: solo se lo lleva el primero.' : 'Si creéis que encaja en vuestra línea, pulsad «¡Rebote!»: solo el primero.')
 	}
+	if (s.phase === 'answer') return info(ours ? 'Era esta película. Pulsad «Continuar» para colocarla en vuestra línea.' : `Era esta película. Ahora la coloca ${actor}.`)
 	if (s.phase === 'place') return info(ours ? 'Colocad la película en vuestra línea: tocad un hueco y confirmad.' : `${actor} está colocando la película.`)
 	if (s.phase !== 'guess' || !s.guess) return null
 	const g = s.guess

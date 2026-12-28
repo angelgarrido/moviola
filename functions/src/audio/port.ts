@@ -19,6 +19,8 @@ export interface SoundtrackTrack {
 	previewUrl: string
 	/** The track's page on the provider, which its terms ask to link to */
 	link: string
+	/** The album's cover on the provider, shown once the film is guessed; missing for tracks kept before it */
+	artwork?: string
 }
 
 export interface AudioProvider {

@@ -87,6 +87,11 @@ describe('a soundtrack track kept in the question bank', () => {
 		expect(storedTracks([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual([{ id: 'q1', shown: 0, createdAt: '2026-12-27T20:00:00.000Z', track: TRACK }])
 	})
 
+	it('keeps the album cover with the track, as a link', () => {
+		const covered = { ...TRACK, artwork: 'https://is1-ssl.mzstatic.com/image/cover/300x300bb.jpg' }
+		expect(storedTracks([soundtrackQuestion(JAWS, covered, deps)])[0].track).toEqual(covered)
+	})
+
 	it.each([
 		['a hidden one', { status: QuestionStatus.Hidden }],
 		['one of another type', { type: 'trivia' }],

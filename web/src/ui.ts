@@ -15,7 +15,7 @@ import { attentionKey, padStep, tvLine } from './narrate'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { beat, clockTicks, mosaicCells, REVEAL_DONE, revealShare } from './tempo'
-import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb } from './types'
+import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb, TrackInfo } from './types'
 
 export interface UiContext {
 	role: Role
@@ -448,8 +448,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			now: () => base + (running ? performance.now() - since : 0),
 			isRunning: () => running,
 			/** Takes the screen's latest reading; true when it changed. The heartbeat repeats the same one. */
-			update(turn: number, clock: Snapshot['timer']) {
-				const next = clock ? `${turn}:${clock.total}:${clock.elapsed}:${clock.running}` : ''
+			update(turn: number, clock: (Snapshot['unveil'] & { id?: number }) | undefined) {
+				// The id tells a new clock from the last one, even when it starts on the same numbers
+				const next = clock ? `${turn}:${clock.id ?? ''}:${clock.total}:${clock.elapsed}:${clock.running}` : ''
 				if (next === key) return false
 				key = next
 				base = clock?.elapsed ?? 0
@@ -723,7 +724,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const can = mine(actor)
 		const aimed = p.line.find((item) => 'slot' in item && item.slot === p.aim)
 		// Nobody can guess any more, so the room may know which film it was; the year is still to place
-		const placeTitle = p.title ? `<p class="place-title">«${esc(p.title)}»</p>` : ''
+		const placeTitle = p.title ? `<p class="place-title">«${esc(p.title)}»</p>${trackHtml(s.solution?.track)}` : ''
 		const aimLabel = aimed && 'label' in aimed ? aimed.label : ''
 		if (!can) {
 			// The whole line at a glance, with the gap the team is pointing at
@@ -776,6 +777,26 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 	}
 
+	/** A soundtrack turn's track once its question is over: name, artist and the album's cover */
+	function trackHtml(track: TrackInfo | undefined) {
+		if (!track) return ''
+		const cover = track.artwork ? `<img alt="" src="${esc(track.artwork)}">` : ''
+		return `<p class="track">${cover}<span>«${esc(track.title)}» · ${esc(track.artist)}${track.album ? `<small>${esc(track.album)}</small>` : ''}</span></p>`
+	}
+
+	/** «Era esta película»: nobody guessed it, so the room sees the film before the team in turn places it */
+	function answerHtml(s: Snapshot) {
+		const a = s.solution
+		if (!a) return ''
+		const owner = s.teams[s.owner]
+		const canGo = ctx.role === 'host' || mine(owner)
+		const auto = autoPress(s)
+		return `<div class="reveal">${a.poster ? `<img alt="" src="${imageUrl(a.poster, 'w185')}">` : ''}
+			<div><p class="muted">Era esta película</p><h2>${esc(a.title)}</h2>${akaHtml(a.original)}${trackHtml(a.track)}</div></div>
+			${canGo ? actButton(owner.id, 'next', 'Continuar', `primary wide${auto.cls}`, auto.button) : ''}
+			${auto.wait}`
+	}
+
 	function revealHtml(s: Snapshot) {
 		const r = s.reveal!
 		const owner = s.teams[s.owner]
@@ -802,6 +823,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		else if (s.phase === 'loading') html = '<div class="loading"><div class="reel"></div><p class="muted">Preparando la película…</p></div>'
 		else if (s.phase === 'guess') html = guessHtml(s)
 		else if (s.phase === 'rebound') html = offerHtml(s)
+		else if (s.phase === 'answer') html = answerHtml(s)
 		else if (s.phase === 'place') html = placeHtml(s)
 		else if (s.phase === 'reveal') html = revealHtml(s)
 		else if (s.phase === 'pass') html = passHtml(s)

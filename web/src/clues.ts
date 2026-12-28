@@ -2,7 +2,7 @@
 // TMDB details and has three levels, from hardest to easiest, worth 3, 2 and 1 points like the
 // frame, its wider shot and the moviola. Pure: no DOM, no network, no randomness.
 import type { BankQuestion } from './lightning'
-import type { Clue, ClueKind, SoundtrackClip } from './types'
+import type { Clue, ClueKind, Snapshot, SoundtrackClip } from './types'
 
 export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'frame', name: 'Fotograma' },
@@ -242,4 +242,15 @@ export function curiosityClue(texts: string[], detail: any, movie: Titles & { ye
 		{ kind: 'curiosities', texts: masked.slice(0, 2), extra: [] },
 		{ kind: 'curiosities', texts: masked.slice(0, 2), extra: easiest },
 	]
+}
+
+/**
+ * The soundtrack clip the screen should be playing: only while the film can still be guessed, in the
+ * question or while its rebound is on offer. However the question ends (a guess, «No lo sé», the clock,
+ * the end of the game), the phase moves on and the clip stops with it.
+ */
+export function turnClip(s: Pick<Snapshot, 'phase' | 'clue' | 'offer'>): string | null {
+	if (s.clue?.kind !== 'soundtrack') return null
+	const guessing = s.phase === 'guess' || (s.phase === 'rebound' && s.offer?.kind === 'rebound')
+	return guessing ? s.clue.audio.url : null
 }
