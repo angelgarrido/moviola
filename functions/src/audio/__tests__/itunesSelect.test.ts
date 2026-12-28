@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type ItunesSong, isThemeName, itunesSearchUrl, itunesTerms, pickSoundtrackTrack, pickSoundtrackTracks } from '../itunesSelect'
 
@@ -116,6 +117,39 @@ describe('choosing several tracks of a film', () => {
 			song(33, 'Out to Sea (Alternate Version)', album, '1975-06-20'),
 		]
 		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['31'])
+	})
+
+	// The real answer to `term=A Star Is Born soundtrack&entity=song&country=ES` (2026-12-28). The bank kept
+	// «Black Eyes» first: it is track 2, and the opening-track bonus meant for scores outranked «Shallow»
+	it('takes the best-known song of a song album, not its second track', () => {
+		const results = JSON.parse(readFileSync(new URL('./fixtures/itunes/star.json', import.meta.url), 'utf8')).results as ItunesSong[]
+		const star = { title: 'Ha nacido una estrella', original: 'A Star Is Born', year: 2018 }
+		expect(pickSoundtrackTracks(results, star).map((track) => track.title)).toEqual(['Shallow', 'Always Remember Us This Way', "I'll Never Love Again (Film Version)"])
+	})
+
+	it('gives the opening-track bonus only to an album by one artist, which is a score', () => {
+		const songs = 'Grease (Original Motion Picture Soundtrack)'
+		const grease = { title: 'Grease', year: 1978 }
+		const results = [
+			song(50, 'Summer Nights', songs, '1978-01-01', { trackNumber: 5, artistName: 'John Travolta' }),
+			song(51, 'Sandy', songs, '1978-01-01', { trackNumber: 2, artistName: 'Olivia Newton-John' }),
+		]
+		expect(pickSoundtrackTracks(results, grease).map((track) => track.id)).toEqual(['50', '51'])
+	})
+
+	it.each(['Out to Sea (Reprise)', 'Out to Sea (Demo)', 'Out to Sea (Dialogue)', 'Out to Sea (Instrumental)', 'Out to Sea - Live', 'Out to Sea (Remix)', 'Interlude'])(
+		'puts «%s» below a plain piece',
+		(name) => {
+			const album = "Jaws (The Collector's Edition Soundtrack)"
+			const results = [song(60, name, album, '1975-06-20', { trackNumber: 1 }), song(61, 'Shark Cage', album, '1975-06-20', { trackNumber: 8 })]
+			expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['61', '60'])
+		},
+	)
+
+	it('puts a piece found in several versions above one found once, as the better known', () => {
+		const album = "Jaws (The Collector's Edition Soundtrack)"
+		const results = [song(70, 'Shark Cage', album, '1975-06-20'), song(71, 'Out to Sea', album, '1975-06-20'), song(72, 'Out to Sea', 'Jaws (Soundtrack - Deluxe)', '1975-06-20')]
+		expect(pickSoundtrackTracks(results, jaws).map((track) => track.id)).toEqual(['71', '70'])
 	})
 
 	it.each([
