@@ -69,7 +69,41 @@ export interface BankQuestion {
 		| { kind: 'film'; wrong: string[] }
 	quote?: { line: string; original?: string }
 	/** A year question's hints: events of that year, of which the round shows one */
-	hints?: string[]
+	hints?: YearHint[]
+}
+
+/** An event of a year and how widely it is known: 3 everyone, 2 most, 1 some (the bank's `fame`) */
+export interface YearHint {
+	text: string
+	fame: 1 | 2 | 3
+}
+
+/** A server from before the fame sent bare strings: they count as known by most */
+const BARE_HINT_FAME = 2
+
+/** The year hints in what the bank sent, tolerant of bare strings; anything else malformed is left out */
+export function yearHintsOf(raw: unknown): YearHint[] {
+	if (!Array.isArray(raw)) return []
+	const hints: YearHint[] = []
+	for (const hint of raw) {
+		if (typeof hint === 'string') {
+			if (hint) hints.push({ text: hint, fame: BARE_HINT_FAME })
+		} else if (hint && typeof hint.text === 'string' && hint.text && (hint.fame === 1 || hint.fame === 2 || hint.fame === 3)) hints.push({ text: hint.text, fame: hint.fame })
+	}
+	return hints
+}
+
+/**
+ * One of the year's events not shown yet in this game (`used`, which it adds to), drawn with its fame as
+ * the weight, so the famous ones come up more but the rest still vary; undefined when none is left.
+ */
+export function pickYearHint(hints: unknown, random: () => number, used: Set<string>): string | undefined {
+	const left = yearHintsOf(hints).filter((hint) => !used.has(hint.text))
+	if (!left.length) return undefined
+	let target = random() * left.reduce((sum, hint) => sum + hint.fame, 0)
+	const picked = left.find((hint) => (target -= hint.fame) < 0) ?? left[left.length - 1]
+	used.add(picked.text)
+	return picked.text
 }
 
 /**
@@ -148,8 +182,11 @@ const keyed = (built: Unkeyed, asks?: string): Built => ({ ...built, keys: keysO
 
 const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
 const YEAR_OFFSETS = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]
-/** One of the year's events, drawn at random so the hint changes between games; nothing when there are none */
-const yearHint = (hints: string[] | undefined, random: () => number) => (hints?.length ? { hint: pick(hints, random) } : {})
+/** One of the year's events (pickYearHint) as the question's hint; nothing when none is left */
+const yearHint = (hints: YearHint[] | undefined, random: () => number, used: Set<string>) => {
+	const hint = pickYearHint(hints, random, used)
+	return hint ? { hint } : {}
+}
 
 /** Characters that can be asked about in this film, with who plays them */
 const usableCast = (film: LightningFilm) =>
@@ -184,7 +221,8 @@ function build(
 	directorFilms: Map<number, string[]>,
 	open: (films: LightningFilm[]) => LightningFilm[],
 	openPeople: <T extends { name: string }>(people: T[]) => T[],
-	yearHints: Map<number, string[]>,
+	yearHints: Map<number, YearHint[]>,
+	usedHints: Set<string>,
 ): Unkeyed | null {
 	switch (kind) {
 		case 'year': {
@@ -199,7 +237,7 @@ function build(
 			)
 			return (
 				built && {
-					question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options, ...yearHint(yearHints.get(film.year), random) },
+					question: { kind, text: `¿En qué año se estrenó «${film.title}»?`, film: header(film), options: built.options, ...yearHint(yearHints.get(film.year), random, usedHints) },
 					answer: built.answer,
 					film: film.title,
 				}
@@ -382,8 +420,16 @@ export function countFilm(perFilm: Map<string, number>, film: string | undefined
 export function buildLightning(
 	films: LightningFilm[],
 	random: () => number,
-	/** `yearHints`: events per year, for the hint under a year question (the bank's, fetched before the round) */
-	options: { kinds?: LightningKind[]; count?: number; directorFilms?: Map<number, string[]>; asked?: Set<string>; perFilm?: Map<string, number>; yearHints?: Map<number, string[]> } = {},
+	/** `yearHints`: events per year, for the hint under a year question (the bank's, fetched before the round); `usedHints`: the events shown this game, never shown again */
+	options: {
+		kinds?: LightningKind[]
+		count?: number
+		directorFilms?: Map<number, string[]>
+		asked?: Set<string>
+		perFilm?: Map<string, number>
+		yearHints?: Map<number, YearHint[]>
+		usedHints?: Set<string>
+	} = {},
 ): Built[] {
 	const kinds = shuffle(options.kinds ?? KINDS, random)
 	const count = options.count ?? LIGHTNING_QUESTIONS
@@ -409,7 +455,7 @@ export function buildLightning(
 		// A few tries per slot: a random pick can repeat a question or land on a film that can't support it
 		for (let attempt = 0; out.length < count && attempt < count * 8; attempt++) {
 			const kind = kinds[attempt % kinds.length] // each try moves to the next kind, so the round mixes them
-			const unkeyed = build(kind, films, random, options.directorFilms ?? new Map(), open, openPeople, options.yearHints ?? new Map())
+			const unkeyed = build(kind, films, random, options.directorFilms ?? new Map(), open, openPeople, options.yearHints ?? new Map(), options.usedHints ?? new Set())
 			const built = unkeyed && keyed(unkeyed, kind)
 			if (!built || built.keys.some((key) => asked.has(key))) continue
 			for (const key of built.keys) asked.add(key)
@@ -479,13 +525,13 @@ export function figureOptions(value: number, text: string, random: () => number)
  * When the film is the answer, no title goes above it, and the wrong options are other films in the
  * game (`films`), which the players have seen, or else the ones the question brought.
  */
-export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[] = []): Built | null {
-	const built = unkeyedFromBank(q, film, random, films)
+export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[] = [], usedHints = new Set<string>()): Built | null {
+	const built = unkeyedFromBank(q, film, random, films, usedHints)
 	// A year from the bank asks what the generated year question asks; the others only match by text
 	return built && { ...keyed(built, q.answer?.kind === 'year' ? 'year' : undefined), film: film.title }
 }
 
-function unkeyedFromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[]): Unkeyed | null {
+function unkeyedFromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[], usedHints: Set<string>): Unkeyed | null {
 	if (q.answer?.kind === 'film') {
 		const others = [...new Set(films.map((other) => other.title).filter((title) => plain(title) !== plain(film.title)))]
 		const built = choice(film.title, others.length >= 3 ? others : q.answer.wrong, random)
@@ -509,7 +555,7 @@ function unkeyedFromBank(q: BankQuestion, film: LightningFilm, random: () => num
 			)
 			if (!built) return null
 			const asked = ask(built.options, built.answer)
-			return { ...asked, question: { ...asked.question, ...yearHint(q.hints, random) } }
+			return { ...asked, question: { ...asked.question, ...yearHint(q.hints, random, usedHints) } }
 		}
 		case 'figure': {
 			const built = figureOptions(q.answer.value, q.text, random)

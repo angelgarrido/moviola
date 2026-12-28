@@ -6,6 +6,7 @@ import { Resource } from 'sst'
 import { questionsForFilms } from './bank.js'
 import { dynamoStore, scanTurnContent } from './dynamoStore.js'
 import { type ContentFilms, contentFilmIds, curiosities, emojiPlots, type GameCuriosity, type GameEmojiPlot, type GameQuestion, gameQuestions } from './forGame.js'
+import type { YearEvent } from './outputs.js'
 import type { BankStore } from './store.js'
 import { applyVotes, type VoteCounts } from './votes.js'
 import { withYearHints } from './yearEvents.js'
@@ -24,7 +25,7 @@ const bankStore = () => (store ??= dynamoStore(Resource.Data.name))
 export async function bankQuestions(
 	tmdbIds: number[],
 	years: number[],
-): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; curiosities: GameCuriosity[]; queued: number; yearHints: Record<number, string[]> }> {
+): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; curiosities: GameCuriosity[]; queued: number; yearHints: Record<number, YearEvent[]> }> {
 	if (!tmdbIds.length) return { emojis: [], curiosities: [], queued: 0, ...(await withYearHints([], years, bankStore())) }
 	sqs ??= new SQSClient({})
 	const queue = sqs

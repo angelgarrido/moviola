@@ -2,7 +2,7 @@
 // production (dynamoStore.ts); an in-memory one in the tests.
 
 import { EntityKind, type Question, type Source } from './model.js'
-import type { Fact, FactPlan } from './outputs.js'
+import type { Fact, FactPlan, YearEvent } from './outputs.js'
 import type { Usage } from './usage.js'
 import type { VoteCounts } from './votes.js'
 
@@ -82,7 +82,8 @@ export interface SourceItem {
  */
 export interface YearEventsItem {
 	year: number
-	events: string[]
+	/** Bare strings in items written by yearEvents.v1.md, before the fame: read them with storedEvents */
+	events: (YearEvent | string)[]
 	/** The year's Spanish Wikipedia page they were picked from */
 	source: Source
 	model: string

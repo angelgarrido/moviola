@@ -79,7 +79,8 @@ new sst.aws.CronV2('QuizNightly', {
 new sst.aws.CronV2('QuizWeeklySeed', {
 	schedule: 'cron(0 3 ? * MON *)',
 	timezone: 'UTC',
-	function: { handler: 'functions/src/quiz/workers.weeklySeed', link: [table, collectQueue, tmdbToken], timeout: '10 minutes' },
+	// The Anthropic key and the prompts: it also collects the current year's events while there are none
+	function: { handler: 'functions/src/quiz/workers.weeklySeed', link: [table, collectQueue, tmdbToken, anthropicKey], copyFiles: prompts, timeout: '10 minutes' },
 })
 
 deadLetterAlarm('QuizCollectDLQAlarm', collectDlq, 'a film was not collected after three tries')

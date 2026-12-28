@@ -2674,15 +2674,35 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		const askedYears: number[][] = []
 		const yearHints = async (years: number[]) => {
 			askedYears.push(years)
-			return Object.fromEntries(years.map((year) => [year, ['pasó algo notable']]))
+			// Five events a year, more than a round's questions, so every year question has one left
+			return Object.fromEntries(years.map((year) => [year, ['a', 'b', 'c', 'd', 'e'].map((event) => ({ text: `pasó ${event} notable`, fame: 2 as const }))]))
 		}
 		const { s, toRound, films, game } = await bankGame({ ...bank.deps, yearHints })
 		await toRound()
 		expect(askedYears).toEqual([[...new Set((films() as unknown as { year: number }[]).map((film) => film.year))]])
 		const questions = (game as any).blitz.questions as { question: { kind: string; hint?: string } }[]
 		expect(questions.some(({ question }) => question.kind === 'year')).toBe(true)
-		for (const { question } of questions) expect(question.hint).toBe(question.kind === 'year' ? 'pasó algo notable' : undefined)
+		for (const { question } of questions) {
+			if (question.kind === 'year') expect(question.hint).toMatch(/^pasó [a-e] notable$/)
+			else expect(question.hint).toBeUndefined()
+		}
 		expect(s.lightning).toBeDefined()
+	})
+
+	it('never shows the same year event twice in a game, and a new game starts with all of them again', async () => {
+		const bank = fakeBank(() => [])
+		// One event for every year, as bare strings (a server from before the fame): it can only show once
+		const yearHints = async (years: number[]) => Object.fromEntries(years.map((year) => [year, ['pasó algo notable']]))
+		const { s, toRound, game } = await bankGame({ ...bank.deps, yearHints })
+		await toRound()
+		const questions = (game as any).blitz.questions as { question: { kind: string; hint?: string } }[]
+		const years = questions.filter(({ question }) => question.kind === 'year')
+		expect(years.length).toBeGreaterThan(0)
+		expect(questions.filter(({ question }) => question.hint === 'pasó algo notable')).toHaveLength(1)
+		expect([...(game as any).usedYearHints]).toEqual(['pasó algo notable'])
+		s.phase = 'end'
+		await game.start()
+		expect((game as any).usedYearHints.size).toBe(0)
 	})
 
 	it('a bank without year hints leaves the round as it was', async () => {
