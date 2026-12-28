@@ -15,8 +15,8 @@ import {
 	POSTER_LEAD_MS,
 	REBOUND_OFFER_MS,
 } from '../game'
-import type { BankQuestion, LightningFilm } from '../lightning'
-import type { ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
+import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
+import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
 function seeded(seed: number) {
@@ -1390,17 +1390,17 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 		let lists = 0
 		let ref: { pool: { id: number }[] } | null = null
 		let listed = -1
-		const emojiFilms: Deps['emojiFilms'] = async () => {
+		const contentFilms: Deps['contentFilms'] = async () => {
 			lists++
 			if (options.fails) throw new Error('offline')
 			listed = options.inPool === false ? 999999 : ref!.pool[0].id
-			return [listed]
+			return { emoji: [listed], quiz: [], curiosities: [] }
 		}
 		const emojis: Deps['emojis'] = async (film) => {
 			asked.push(film.id)
 			return film.id === listed ? PLOT : null
 		}
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.01, played: new Set(), onChange: () => {}, emojis, emojiFilms }, 'TEST1')
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.01, played: new Set(), onChange: () => {}, emojis, contentFilms }, 'TEST1')
 		ref = game as unknown as { pool: { id: number }[] }
 		while (game.snap.teams.length < 2) game.addTeam()
 		game.setOptions({ rounds: 3, aloud: false, clues: ['emoji', 'frame'], answerTime: 0, lightning: 0 })
@@ -1468,6 +1468,272 @@ describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)
 		expect(asked).toEqual(['soundtrack', 'emoji'])
 		expect(s.clue).toBeUndefined()
 		expect(s.frame?.path).toBeTruthy()
+	})
+})
+
+/** The demo films' titles and years (demo.ts), which a fake bank writes into its texts as the real one does */
+const demoFilm = (id: number) => ({ title: `Película ${id}`, original: `Movie ${id}`, year: 1974 + id })
+
+describe('quiz turns («Quiz»): one bank question about a film everybody sees', () => {
+	const cat = (film: number, change: Partial<BankQuestion> = {}): BankQuestion => ({
+		id: `q${film}`,
+		film,
+		text: `¿Qué animal sale en «${demoFilm(film).title}»?`,
+		weight: 1,
+		answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] },
+		...change,
+	})
+
+	async function quizGame(make: (film: number) => BankQuestion[] = (film) => [cat(film)], options: Partial<Options> = {}) {
+		const asked: number[] = []
+		const turnQuestions: Deps['turnQuestions'] = async (film) => {
+			asked.push(film.id)
+			return { quiz: make(film.id), curiosities: [] }
+		}
+		const game = await newGame({ clues: ['quiz'], ...options }, 2, { turnQuestions })
+		const quiz = () => game.s.clue as Extract<Clue, { kind: 'quiz' }>
+		const answer = () => quiz().options.indexOf('Un gato')
+		return { ...game, asked, quiz, answer }
+	}
+
+	it('shows the film, the question and four options, never the right one, and no help, steal or rebound', async () => {
+		const { game, s, quiz, asked } = await quizGame()
+		const film = secret(game)
+		expect(asked).toEqual([film.id])
+		expect(s.phase).toBe('guess')
+		expect(quiz()).toMatchObject({ kind: 'quiz', film: { title: film.title }, text: `¿Qué animal sale en «${film.title}»?` })
+		expect([...quiz().options].sort()).toEqual(['Un caballo', 'Un gato', 'Un loro', 'Un perro'])
+		expect(quiz().answer).toBeUndefined()
+		expect(s.guess).toMatchObject({ canHint: false, canOpen: false, stealable: false, worth: POINTS.clean })
+		expect(s.frame).toBeUndefined()
+	})
+
+	it('typing: the team picks A–D on the phone; right is worth 3 and then the card goes to the timeline as usual', async () => {
+		const { game, s, quiz, answer } = await quizGame()
+		await game.command(0, { a: 'pick', i: answer() })
+		expect([s.phase, s.kind, s.actor]).toEqual(['place', 'turn', 0])
+		expect(quiz().answer).toBe(answer())
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams.map((t) => t.score)).toEqual([POINTS.clean + POINTS.placed, 0])
+	})
+
+	it('a wrong pick scores 0, not −1, offers no rebound, shows the right answer and still places the card', async () => {
+		const { game, s, quiz, answer } = await quizGame(undefined, { rebound: true })
+		const wrong = (answer() + 1) % 4
+		await game.command(0, { a: 'pick', i: wrong })
+		expect([s.phase, s.actor]).toEqual(['place', 0])
+		expect(s.offer).toBeUndefined()
+		expect(quiz().answer).toBe(answer())
+		expect(s.teams.map((t) => t.score)).toEqual([0, 0])
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, false) })
+		expect(s.teams.map((t) => t.score)).toEqual([POINTS.misplaced, 0])
+	})
+
+	it.each([
+		['a rival picks', 1, { a: 'pick', i: 0 }],
+		['a rival steals', 1, { a: 'steal' }],
+		['the team types a title', 0, { a: 'guess', id: 1, title: 'Película 1' }],
+		['the team asks for a help', 0, { a: 'hint' }],
+		['the team pick is out of range', 0, { a: 'pick', i: 7 }],
+	] as [string, number, Command][])('nothing happens when %s', async (_, team, cmd) => {
+		const { game, s, quiz } = await quizGame()
+		await game.command(team, cmd)
+		expect([s.phase, s.actor, s.kind]).toEqual(['guess', 0, 'turn'])
+		expect(s.teams.map((t) => t.steals)).toEqual([2, 2])
+		expect(quiz().answer).toBeUndefined()
+	})
+
+	it('«No lo sé» scores 0 and goes to the timeline with the answer shown', async () => {
+		const { game, s, quiz, answer } = await quizGame()
+		await game.command(0, { a: 'giveup' })
+		expect([s.phase, s.teams[0].score]).toEqual(['place', 0])
+		expect(quiz().answer).toBe(answer())
+	})
+
+	it('aloud: the team says its answer, a rival uncovers the right one and judges it', async () => {
+		const { game, s, quiz, answer } = await quizGame(undefined, { aloud: true })
+		await game.command(0, { a: 'pick', i: answer() }) // aloud, the options are said, not picked
+		expect(s.phase).toBe('guess')
+		await game.command(0, { a: 'know' })
+		await game.command(0, { a: 'uncover' }) // never the answering team
+		expect(quiz().answer).toBeUndefined()
+		await game.command(1, { a: 'uncover' })
+		expect(quiz().answer).toBe(answer())
+		expect(s.guess!.answer).toEqual({ title: 'Un gato' })
+		await game.command(1, { a: 'judge', v: 'saga' }) // there is no saga to a question
+		expect(s.phase).toBe('guess')
+		await game.command(1, { a: 'judge', v: 'right' })
+		expect([s.phase, s.teams[0].score]).toEqual(['place', 0])
+		await game.command(0, { a: 'skip' })
+		expect(s.teams[0].score).toBe(POINTS.clean)
+	})
+
+	it('aloud: judged wrong scores 0', async () => {
+		const { game, s } = await quizGame(undefined, { aloud: true, rebound: true })
+		await game.command(0, { a: 'know' })
+		await game.command(1, { a: 'uncover' })
+		await game.command(1, { a: 'judge', v: 'wrong' })
+		expect([s.phase, s.actor, s.teams.map((t) => t.score)]).toEqual(['place', 0, [0, 0]])
+	})
+
+	it('alone, the player judges its own answer', async () => {
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [cat(film.id)], curiosities: [] })
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {}, turnQuestions }, 'TEST1')
+		game.playSolo()
+		game.setOptions({ rounds: 2, aloud: true, clues: ['quiz'], answerTime: 0, lightning: 0 })
+		await game.start()
+		const s = game.snap
+		expect(s.teams).toHaveLength(1)
+		await game.command(0, { a: 'know' })
+		await game.command(0, { a: 'uncover' })
+		await game.command(0, { a: 'judge', v: 'right' })
+		expect(s.phase).toBe('place')
+	})
+
+	it("never publishes the film's year before the reveal: masked in the text, and a question that would give it away is not asked", async () => {
+		const { game, snapshots, quiz } = await quizGame((film) => {
+			const { year } = demoFilm(film)
+			return [
+				cat(film, { id: 'release', text: '¿En qué año se estrenó?', answer: { kind: 'year', year } }),
+				cat(film, { id: 'near', text: '¿En qué año se rodó la secuela?', answer: { kind: 'year', year: year + 3 } }),
+				cat(film, { id: 'option', text: '¿Cuándo pasa?', answer: { kind: 'choice', right: `En ${year}`, wrong: ['Hoy', 'Ayer', 'Nunca'] } }),
+				cat(film, { id: 'quote', text: '¿De qué película es esta frase?', answer: { kind: 'film', wrong: ['A', 'B', 'C'] } }),
+				cat(film, { id: 'masked', text: `Rodada en ${year}, ¿qué animal sale?` }),
+			]
+		})
+		const { year } = secret(game)
+		expect(quiz().text).toBe('Rodada en ███, ¿qué animal sale?')
+		await game.command(0, { a: 'giveup' })
+		for (const snapshot of snapshots.filter((one) => one.phase !== 'reveal')) expect(JSON.stringify(snapshot)).not.toContain(String(year))
+	})
+
+	it.each([
+		['has no question for the film', async () => ({ quiz: [], curiosities: [] })],
+		[
+			'cannot be reached',
+			async () => {
+				throw new Error('offline')
+			},
+		],
+	] as [string, Deps['turnQuestions']][])('falls back to another kind when the bank %s', async (_, turnQuestions) => {
+		const { s } = await newGame({ clues: ['quiz', 'synopsis'] }, 2, { turnQuestions, random: () => 0.99 })
+		expect(s.clue?.kind).toBe('synopsis')
+	})
+
+	it('is never chosen on a screen without the bank', async () => {
+		const { s } = await newGame({ clues: ['quiz'] })
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+
+	it("its question never comes back in that game's lightning round", async () => {
+		const { game } = await quizGame()
+		const played = cat(secret(game).id)
+		const blitz = game as unknown as { bankUsed: Set<string>; lightningAsked: Set<string> }
+		expect(blitz.bankUsed.has(played.id)).toBe(true)
+		expect(
+			blitz.lightningAsked.has(
+				`text:pelicula${secret(game).id}:${played.text
+					.normalize('NFD')
+					.replace(/[̀-ͯ]/g, '')
+					.toLowerCase()
+					.replace(/[^a-z0-9]/g, '')}`,
+			),
+		).toBe(true)
+	})
+
+	it('a «Quiz» turn takes a film the bank lists for it from the pool', async () => {
+		let listed = -1
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: film.id === listed ? [cat(film.id)] : [], curiosities: [] })
+		const game = new Game(
+			{
+				tmdb: demoTmdb,
+				...instantTime(),
+				random: () => 0.01,
+				played: new Set(),
+				onChange: () => {},
+				turnQuestions,
+				contentFilms: async () => {
+					listed = (game as unknown as { pool: { id: number }[] }).pool[0].id
+					return { emoji: [], quiz: [listed], curiosities: [] }
+				},
+			},
+			'TEST1',
+		)
+		game.setOptions({ rounds: 3, aloud: false, clues: ['quiz', 'frame'], answerTime: 0, lightning: 0 })
+		await game.start()
+		expect(secret(game).id).toBe(listed)
+		expect(game.snap.clue?.kind).toBe('quiz')
+	})
+})
+
+describe('curiosity turns («Curiosidades»): guess the film from bank curiosities', () => {
+	const curiosity = (film: number, n: number): BankCuriosity => {
+		const { title, year } = demoFilm(film)
+		return { id: `c${film}-${n}`, film, text: `¿Qué película de ${year} es «${title}» (curiosidad ${n})?`, weight: 1 }
+	}
+
+	async function curiosityGame(count = 3, options: Partial<Options> = {}) {
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [], curiosities: Array.from({ length: count }, (_, n) => curiosity(film.id, n + 1)) })
+		const game = await newGame({ clues: ['curiosities'], ...options }, 2, { turnQuestions })
+		const clue = () => game.s.clue as Extract<Clue, { kind: 'curiosities' }>
+		return { ...game, clue }
+	}
+
+	it('shows one curiosity, a second with «Más pista» and a third with the last clue, for 3, 2 and 1 points', async () => {
+		const { game, s, clue } = await curiosityGame()
+		expect(s.phase).toBe('guess')
+		expect(clue().texts).toHaveLength(1)
+		await game.command(0, { a: 'open' })
+		expect(clue().texts).toHaveLength(2)
+		await game.command(0, { a: 'hint' })
+		expect(clue()).toMatchObject({ kind: 'curiosities', extra: [] })
+		expect(clue().texts).toHaveLength(3)
+		expect(new Set(clue().texts).size).toBe(3)
+		await game.command(0, rightGuess(game))
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams.map((t) => t.score)).toEqual([POINTS.hinted + POINTS.placed, 0])
+	})
+
+	it('with only two curiosities, the last clue adds the genres and the lead', async () => {
+		const { game, clue } = await curiosityGame(2)
+		await game.command(0, { a: 'hint' })
+		expect(clue().texts).toHaveLength(2)
+		expect(clue().extra).toEqual([expect.any(String), expect.stringMatching(/^Con /)])
+	})
+
+	it('masks the title and the year in every text, and never publishes either before they are due', async () => {
+		const { game, snapshots, clue } = await curiosityGame()
+		const { title, year } = secret(game)
+		expect(clue().texts[0]).toMatch(/^¿Qué película de ███ es «███» \(curiosidad \d\)\?$/)
+		await game.command(0, { a: 'hint' })
+		await game.command(0, { a: 'giveup' })
+		for (const snapshot of snapshots.filter((one) => one.phase === 'guess' || one.phase === 'loading')) {
+			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
+			expect(JSON.stringify(snapshot)).not.toContain(String(year))
+		}
+	})
+
+	it('falls back to another kind with fewer than two curiosities', async () => {
+		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [], curiosities: [curiosity(film.id, 1)] })
+		const { s } = await newGame({ clues: ['curiosities', 'synopsis'] }, 2, { turnQuestions, random: () => 0.99 })
+		expect(s.clue?.kind).toBe('synopsis')
+	})
+
+	it("its curiosities never come back in that game's lightning round", async () => {
+		const { game, clue } = await curiosityGame(2)
+		const id = secret(game).id
+		const blitz = game as unknown as { bankUsed: Set<string>; lightningAsked: Set<string> }
+		expect([...blitz.bankUsed].sort()).toEqual([`c${id}-1`, `c${id}-2`])
+		expect(blitz.lightningAsked.size).toBe(2)
+		expect(clue().texts).toHaveLength(1)
+	})
+
+	it('can be stolen like any guessing turn', async () => {
+		const { game, s } = await curiosityGame(3, { steal: true })
+		expect(s.guess!.stealable).toBe(true)
+		await game.command(1, { a: 'steal' })
+		expect([s.actor, s.kind]).toEqual([1, 'steal'])
 	})
 })
 
@@ -1601,7 +1867,7 @@ describe('quiz clues', () => {
 
 	it('offers every kind by default', async () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack', 'emoji'])
+		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack', 'emoji', 'quiz', 'curiosities'])
 	})
 })
 

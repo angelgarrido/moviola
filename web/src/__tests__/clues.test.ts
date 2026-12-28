@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, firstSentence, maskTitle, pickWeighted, savedClues, soundtrackClue } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, firstSentence, givesYearAway, maskTitle, maskYear, pickWeighted, savedClues, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -58,7 +58,7 @@ describe('firstSentence', () => {
 })
 
 /** The kinds built from the film's details alone: not the frame, nor the soundtrack, which needs a clip (`soundtrackClue`) */
-const FROM_DETAILS = CLUE_KINDS.filter((kind) => kind.id !== 'frame' && kind.id !== 'soundtrack' && kind.id !== 'emoji')
+const FROM_DETAILS = CLUE_KINDS.filter((kind) => !['frame', 'soundtrack', 'emoji', 'quiz', 'curiosities'].includes(kind.id))
 
 describe('buildClue', () => {
 	it('gives three levels for every kind, from hardest to easiest', () => {
@@ -244,7 +244,7 @@ describe('how often each kind comes up', () => {
 	const all = ['frame', 'poster', 'cast', 'characters', 'synopsis'] as const
 
 	it('weighs the frame most, then the poster, the soundtrack and the emojis, then the rest', () => {
-		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 2, cast: 1, characters: 1, synopsis: 1, soundtrack: 2, emoji: 2 })
+		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 2, cast: 1, characters: 1, synopsis: 1, soundtrack: 2, emoji: 2, quiz: 1, curiosities: 1 })
 	})
 
 	it.each([
@@ -273,7 +273,7 @@ describe('clue kinds in the lobby settings a screen saved', () => {
 
 	it('settings saved before «Banda sonora» and «Emojis» existed get both turned on, keeping what was chosen', () => {
 		// What a TV saved before this fix: no record of which kinds it knew
-		expect(savedClues({ clues: ['frame', 'poster', 'cast'] })).toEqual(['frame', 'poster', 'cast', 'soundtrack', 'emoji'])
+		expect(savedClues({ clues: ['frame', 'poster', 'cast'] })).toEqual(['frame', 'poster', 'cast', 'soundtrack', 'emoji', 'quiz', 'curiosities'])
 	})
 
 	it('a kind the saved settings knew about and left off stays off', () => {
@@ -290,5 +290,40 @@ describe('clue kinds in the lobby settings a screen saved', () => {
 		['saved settings without clues', { cluesKnown: all }],
 	])('%s leave the clues to the game defaults', (_, saved) => {
 		expect(savedClues(saved)).toBeUndefined()
+	})
+})
+
+describe('the year in bank texts («Quiz» and «Curiosidades»)', () => {
+	it('masks the year as a whole number only', () => {
+		expect(maskYear('¿Qué película de 2006 costó 20061 dólares?', 2006)).toBe('¿Qué película de ███ costó 20061 dólares?')
+	})
+
+	it.each([
+		['a year near the release', { kind: 'year', year: 2010 }, true],
+		['a year far from it', { kind: 'year', year: 1980 }, false],
+		['a year-like figure near it', { kind: 'figure', value: 2001 }, true],
+		['a figure', { kind: 'figure', value: 120 }, false],
+		['an option with the year', { kind: 'choice', right: 'En 2006', wrong: ['a', 'b', 'c'] }, true],
+		['a statement with the year', { kind: 'lie', lie: 'x', truths: ['Rodada en 2006', 'y'] }, true],
+		['plain options', { kind: 'choice', right: 'Un gato', wrong: ['a', 'b', 'c'] }, false],
+		['a true-or-false', { kind: 'true-false', value: true }, false],
+	])('%s: gives the year away is %s', (_, answer, gives) => {
+		expect(givesYearAway({ id: 'q', film: 1, text: '¿?', weight: 1, answer: answer as never }, 2006)).toBe(gives)
+	})
+})
+
+describe('curiosityClue', () => {
+	const texts = ['¿Qué película de 1999 es El Faro Rojo?', 'The Red Lighthouse se rodó en un mes.', 'Su faro era de cartón.']
+
+	it('shows one more curiosity per level, with the titles and the year masked', () => {
+		const levels = curiosityClue(texts, detail, { ...movie, year: 1999 })
+		expect(levels.map((level) => (level as { texts: string[] }).texts.length)).toEqual([1, 2, 3])
+		expect(levels[2]).toEqual({ kind: 'curiosities', texts: ['¿Qué película de ███ es ███?', '███ se rodó en un mes.', 'Su faro era de cartón.'], extra: [] })
+	})
+
+	it('with two, the last level adds the genres and the lead', () => {
+		const levels = curiosityClue(texts.slice(0, 2), detail, { ...movie, year: 1999 })
+		expect(levels[1]).toMatchObject({ extra: [] })
+		expect((levels[2] as { extra: string[] }).extra).toEqual([expect.any(String), expect.stringMatching(/^Con /)])
 	})
 })

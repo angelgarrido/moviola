@@ -21,7 +21,7 @@ The proxy refuses any route or parameter the game doesn't use, so a new category
 
 ## The question bank
 
-Only the screen's token reaches the bank's two routes: `POST /quiz/questions` (up to 100 TMDB ids; the questions come with their answers, so a phone must never get them) and `POST /quiz/votes` (a game's counts, sent once when its results screen closes or the game is ended). Phones vote through the screen, over the room's channel, never through the API: the screen counts one vote per phone and question and sends only the totals (the results screen shows the same totals, never who voted what), so votes are anonymous and a phone can't stuff them.
+Only the screen's token reaches the bank's routes: `POST /quiz/questions` (up to 100 TMDB ids; the questions come with their answers, so a phone must never get them, and the curiosities of a «Curiosidades» turn, whose answer is the film), `POST /quiz/content-films` (only the TMDB ids of the films with an emoji plot, a quiz question or two curiosities) and `POST /quiz/votes` (a game's counts, sent once when its results screen closes or the game is ended). Phones vote through the screen, over the room's channel, never through the API: the screen counts one vote per phone and question and sends only the totals (the results screen shows the same totals, never who voted what), so votes are anonymous and a phone can't stuff them.
 
 ## Real time
 

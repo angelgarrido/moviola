@@ -10,7 +10,7 @@ import { hintYears, sameSecret, soundtrackRequest, tmdbRequest } from './access.
 import { findSoundtrack, type SoundtrackOutcome } from './audio/bank.js'
 import { itunes } from './audio/itunes.js'
 import type { AudioProvider } from './audio/port.js'
-import { bankQuestions, bankVotes, emojiFilms } from './quiz/bankRoute.js'
+import { bankQuestions, bankVotes, contentFilms } from './quiz/bankRoute.js'
 import { dynamoStore } from './quiz/dynamoStore.js'
 import type { BankStore } from './quiz/store.js'
 import { parseVotes } from './quiz/votes.js'
@@ -132,13 +132,13 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		return json(200, found)
 	}
 
-	// Which films an «Emojis» turn can be played for: the screen draws one of them for such a turn.
-	// Only the screen asks, like for the questions themselves.
-	if (method === 'POST' && path === 'quiz/emoji-films') {
+	// Which films an «Emojis», «Quiz» or «Curiosidades» turn can be played for: the screen draws one of
+	// them for such a turn. Only ids. Only the screen asks, like for the questions themselves.
+	if (method === 'POST' && path === 'quiz/content-films') {
 		const claims = bearer(event)
 		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
 		if (claims.role !== 'host') return json(403, { error: 'Solo la pantalla puede pedir eso.' })
-		return json(200, { films: await emojiFilms() })
+		return json(200, { films: await contentFilms() })
 	}
 
 	// The phones' votes on the round's bank questions, counted by the screen: phones never call the API

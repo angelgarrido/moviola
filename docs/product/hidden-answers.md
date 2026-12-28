@@ -4,7 +4,8 @@ Every phone and viewer in a room receives the same snapshot, and anyone can open
 
 - **The year** appears only in the `reveal` phase, because it is what teams place on the timeline.
 - **The title** appears only once nobody can guess any more: when a rival uncovers it in voice mode, or from the placement on (`place.title`).
-- **Quiz clues** (hidden poster, cast, characters, synopsis) never carry the title or the year, and the title is masked in their texts.
+- **Quiz clues** (hidden poster, cast, characters, synopsis, curiosities) never carry the title or the year, and the title is masked in their texts; curiosities mask the year too.
+- **A «Quiz» turn** shows the title, since nobody guesses the film (the question is about it), but never the year: it is masked in the question, and a question whose options would give it away is not asked. The right option enters the snapshot only once the team has answered (or, aloud, once a rival uncovers it).
 - **The lightning round's year hint** («Pista: ese año cayó el Muro de Berlín») is shown with a «¿En qué año…?», on the TV and the phones. The year is that question's answer, not a turn's secret; the hint is an event of that year and never carries the year (in any form) or a film, which the bank checks before keeping it.
 - The secrets of a turn (title, year, TMDB id) live only in the screen's private turn state (`Turn` in `web/src/game.ts`).
 

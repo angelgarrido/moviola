@@ -4,8 +4,8 @@
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
 import { Resource } from 'sst'
 import { questionsForFilms } from './bank.js'
-import { dynamoStore, scanEmojiPlots } from './dynamoStore.js'
-import { emojiFilmIds, emojiPlots, type GameEmojiPlot, type GameQuestion, gameQuestions } from './forGame.js'
+import { dynamoStore, scanTurnContent } from './dynamoStore.js'
+import { type ContentFilms, contentFilmIds, curiosities, emojiPlots, type GameCuriosity, type GameEmojiPlot, type GameQuestion, gameQuestions } from './forGame.js'
 import type { YearEvent } from './outputs.js'
 import type { BankStore } from './store.js'
 import { applyVotes, type VoteCounts } from './votes.js'
@@ -17,12 +17,16 @@ let sqs: SQSClient | null = null
 const bankStore = () => (store ??= dynamoStore(Resource.Data.name))
 
 /**
- * `emojis`: the films' plots in emojis, for the screen's «Emojis» turn clue (apart: they are no lightning question).
+ * `emojis` and `curiosities`: the films' plots in emojis and the questions to guess them from, for the
+ * screen's «Emojis» and «Curiosidades» turns (apart: they are no lightning question).
  * `yearHints`: the events of the `years` asked for, for the round's generated year questions; the bank's own
  * year questions carry theirs. A call with no films only reads the hints.
  */
-export async function bankQuestions(tmdbIds: number[], years: number[]): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; queued: number; yearHints: Record<number, YearEvent[]> }> {
-	if (!tmdbIds.length) return { emojis: [], queued: 0, ...(await withYearHints([], years, bankStore())) }
+export async function bankQuestions(
+	tmdbIds: number[],
+	years: number[],
+): Promise<{ questions: GameQuestion[]; emojis: GameEmojiPlot[]; curiosities: GameCuriosity[]; queued: number; yearHints: Record<number, YearEvent[]> }> {
+	if (!tmdbIds.length) return { emojis: [], curiosities: [], queued: 0, ...(await withYearHints([], years, bankStore())) }
 	sqs ??= new SQSClient({})
 	const queue = sqs
 	const { questions, queued } = await questionsForFilms(tmdbIds, {
@@ -31,24 +35,24 @@ export async function bankQuestions(tmdbIds: number[], years: number[]): Promise
 		now: () => new Date(),
 	})
 	const hinted = await withYearHints(await gameQuestions(questions, bankStore()), years, bankStore())
-	return { ...hinted, emojis: emojiPlots(questions), queued }
+	return { ...hinted, emojis: emojiPlots(questions), curiosities: curiosities(questions), queued }
 }
 
 export const bankVotes = (votes: VoteCounts[]) => applyVotes(votes, bankStore())
 
-/** Emoji plots are added when a film's write run ends, so a list some minutes old is good enough */
-const EMOJI_FILMS_TTL_MS = 10 * 60 * 1000
-let emojiFilmsCache: { at: number; films: Promise<number[]> } | null = null
+/** Questions are added when a film's write run ends, so a list some minutes old is good enough */
+const CONTENT_FILMS_TTL_MS = 10 * 60 * 1000
+let contentFilmsCache: { at: number; films: Promise<ContentFilms> } | null = null
 
-/** The films with an emoji plot, kept for a while in the warm Lambda: each lookup scans the table */
-export function emojiFilms(): Promise<number[]> {
-	if (!emojiFilmsCache || Date.now() - emojiFilmsCache.at > EMOJI_FILMS_TTL_MS) {
-		const films = scanEmojiPlots(Resource.Data.name).then(emojiFilmIds)
+/** The films with content for each looked-up turn kind, kept for a while in the warm Lambda: each lookup scans the table */
+export function contentFilms(): Promise<ContentFilms> {
+	if (!contentFilmsCache || Date.now() - contentFilmsCache.at > CONTENT_FILMS_TTL_MS) {
+		const films = scanTurnContent(Resource.Data.name).then(contentFilmIds)
 		// A failed scan is not kept: the next screen asks again
 		films.catch(() => {
-			emojiFilmsCache = null
+			contentFilmsCache = null
 		})
-		emojiFilmsCache = { at: Date.now(), films }
+		contentFilmsCache = { at: Date.now(), films }
 	}
-	return emojiFilmsCache.films
+	return contentFilmsCache.films
 }

@@ -106,6 +106,17 @@ export function pickYearHint(hints: unknown, random: () => number, used: Set<str
 	return picked.text
 }
 
+/**
+ * A bank question whose answer is the film, for a «Curiosidades» turn: only its text, which may name
+ * the film and its year (the screen masks both). The same shape as `GameCuriosity` in forGame.ts.
+ */
+export interface BankCuriosity {
+	id: string
+	film: number
+	text: string
+	weight: number
+}
+
 export const LIGHTNING_QUESTIONS = 5
 const KINDS: LightningKind[] = ['year', 'first', 'original', 'spanish', 'character', 'actor', 'face', 'frame', 'revenue', 'rating', 'director']
 /** Fewer votes than this and a TMDB rating says little, so the film stays out of «which is rated higher» */
@@ -161,9 +172,12 @@ type Unkeyed = Omit<Built, 'keys'>
  * year question and a generated one count as one, as do two «who plays…» about one film.
  */
 function keysOf(question: LightningQuestion, asks?: string): string[] {
-	const about = plain(question.film?.title ?? question.quote?.line ?? '')
-	return [`text:${about}:${plain(question.text)}`, ...(asks && question.film ? [`${asks}:${about}`] : [])]
+	const about = question.film?.title ?? question.quote?.line ?? ''
+	return [textKey(about, question.text), ...(asks && question.film ? [`${asks}:${plain(about)}`] : [])]
 }
+
+/** The key of a question's text under what it is about (`keysOf`), also for a turn's bank texts the round must not repeat */
+export const textKey = (about: string, text: string) => `text:${plain(about)}:${plain(text)}`
 const keyed = (built: Unkeyed, asks?: string): Built => ({ ...built, keys: keysOf(built.question, asks) })
 
 const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
@@ -561,9 +575,9 @@ function unkeyedFromBank(q: BankQuestion, film: LightningFilm, random: () => num
  * Up to `count` bank questions, drawn at random by weight and without repeats, skipping any `used`. The
  * same draw as `pickWeighted` in functions/src/quiz/ranking.ts, which the web can't import.
  */
-export function pickBank(questions: BankQuestion[], count: number, used: (id: string) => boolean, random: () => number): BankQuestion[] {
+export function pickBank<Q extends { id: string; weight: number }>(questions: Q[], count: number, used: (id: string) => boolean, random: () => number): Q[] {
 	let left = questions.filter((q) => !used(q.id) && q.weight > 0)
-	const out: BankQuestion[] = []
+	const out: Q[] = []
 	while (out.length < count && left.length) {
 		const total = left.reduce((sum, q) => sum + q.weight, 0)
 		let target = random() * total

@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { emojiFilmIds, emojiPlots, forGame, gameQuestions } from '../forGame'
-import { AnswerType, AudioProvider, CreatedBy, Difficulty, Domain, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionStatus, QuestionType, Topic } from '../model'
+import { contentFilmIds, curiosities, emojiPlots, forGame, gameQuestions } from '../forGame'
+import {
+	AnswerType,
+	AudioProvider,
+	CreatedBy,
+	Difficulty,
+	Domain,
+	type Question,
+	type QuestionBody,
+	QuestionCategory,
+	QuestionKind,
+	QuestionPurpose,
+	QuestionStatus,
+	QuestionType,
+	Topic,
+} from '../model'
 import type { FactItem } from '../store'
 import { memoryStore } from './fakes'
 
@@ -130,16 +144,47 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 		])
 	})
 
-	it('lists each film with an active emoji plot once, so the screen can draw one for an «Emojis» turn', () => {
-		const plots = [
-			{ about: 'film:578', status: QuestionStatus.Active },
-			{ about: 'film:578', status: QuestionStatus.Active },
-			{ about: 'film:603', status: QuestionStatus.Hidden },
-			{ about: 'person:1', status: QuestionStatus.Active },
-			{ about: 'film:abc', status: QuestionStatus.Active },
-			{ about: 'film:680', status: QuestionStatus.Active },
+	it('lists, per turn kind, the films the bank has content for: an emoji plot, a quiz question, two curiosities or more', () => {
+		const emoji = (about: string, status = QuestionStatus.Active) => question({ kind: QuestionKind.Emoji, emojis: '🦈🩸', answer: 'x', options: [] }, about, { type: QuestionType.EmojiPlot, status })
+		const quiz = (about: string, body: QuestionBody = { kind: QuestionKind.TrueFalse, text: 'Se rodó en Sídney.', answer: true }) => question(body, about, { purpose: QuestionPurpose.AboutFilm })
+		const curiosity = (about: string, status = QuestionStatus.Active) =>
+			question({ kind: QuestionKind.Open, text: '¿Qué película de 2006 se rodó en un mes?', answer: 'x', options: [] }, about, { purpose: QuestionPurpose.GuessFilm, status })
+		const quote = question({ kind: QuestionKind.Quote, quote: 'Hola', answer: 'x', options: [] }, 'film:111', { type: QuestionType.Quote, purpose: QuestionPurpose.GuessFilm })
+		const items = [
+			emoji('film:578'),
+			emoji('film:578'),
+			emoji('film:603', QuestionStatus.Hidden),
+			emoji('person:1'),
+			emoji('film:abc'),
+			quiz('film:680'),
+			quiz('film:681', { kind: QuestionKind.Open, text: '¿Quién?', answer: 'x', options: [] }),
+			quote,
+			curiosity('film:700'),
+			curiosity('film:700'),
+			curiosity('film:701'),
+			curiosity('film:702'),
+			curiosity('film:702', QuestionStatus.Hidden),
 		]
-		expect(emojiFilmIds(plots)).toEqual([578, 680])
+		expect(contentFilmIds(items)).toEqual({ emoji: [578], quiz: [680], curiosities: [700] })
+	})
+
+	it('a question that asks for the film is a curiosity, never a lightning question: the round names its film above it', async () => {
+		const guess = question({ kind: QuestionKind.Choice, text: '¿Qué película de 1999 rodó sus peleas en Sídney?', answer: 'Matrix', options: ['A', 'B', 'C'] }, 'film:603', {
+			id: 'g',
+			purpose: QuestionPurpose.GuessFilm,
+		})
+		const about = question({ kind: QuestionKind.TrueFalse, text: 'Se rodó en Sídney.', answer: true }, 'film:603', { id: 'a', purpose: QuestionPurpose.AboutFilm })
+		expect((await gameQuestions([guess, about], memoryStore())).map((q) => q.id)).toEqual(['a'])
+		expect(curiosities([guess, about])).toEqual([{ id: 'g', film: 603, text: '¿Qué película de 1999 rodó sus peleas en Sídney?', weight: 0.6 }])
+	})
+
+	it.each([
+		['hidden', { status: QuestionStatus.Hidden }],
+		['about a person', { about: 'person:1' }],
+		['a famous quote', { type: QuestionType.Quote }],
+	])('a curiosity is never one %s', (_, change) => {
+		const q = question({ kind: QuestionKind.Open, text: '¿Qué película…?', answer: 'x', options: [] }, 'film:603', { purpose: QuestionPurpose.GuessFilm, ...change })
+		expect(curiosities([q])).toEqual([])
 	})
 
 	it.each(['person:6384', 'saga:2344', 'film:abc'])('skips one about %s: the screen must be able to name its film', (about) => {

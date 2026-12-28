@@ -3,8 +3,22 @@
 // No toca el DOM ni la red directamente: todo entra por `Deps`, así se puede probar entero.
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, pickWeighted, soundtrackClue } from './clues'
-import { type BankQuestion, type Built, buildLightning, countFilm, fromBank, LIGHTNING_QUESTIONS, type LightningFilm, perFilmCap, pickBank, type YearHint, yearHintsOf } from './lightning'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, pickWeighted, soundtrackClue } from './clues'
+import {
+	type BankCuriosity,
+	type BankQuestion,
+	type Built,
+	buildLightning,
+	countFilm,
+	fromBank,
+	LIGHTNING_QUESTIONS,
+	type LightningFilm,
+	perFilmCap,
+	pickBank,
+	textKey,
+	type YearHint,
+	yearHintsOf,
+} from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
 import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
@@ -72,14 +86,46 @@ export interface Deps {
 	/** The film's plot in emojis from the question bank, or null. Without it no turn is an «Emojis» turn. */
 	emojis?: (film: { id: number }) => Promise<string | null>
 	/**
-	 * The TMDB ids of the films the bank has emojis for. With it, an «Emojis» turn draws one of them from
-	 * the pool: few films have emojis, and a film drawn at random almost never does.
+	 * The TMDB ids of the films the bank has content for, per looked-up kind. With it, an «Emojis», «Quiz»
+	 * or «Curiosidades» turn draws one of them from the pool: few films have that content, and a film
+	 * drawn at random almost never does.
 	 */
-	emojiFilms?: () => Promise<number[]>
+	contentFilms?: () => Promise<ContentFilms>
+	/**
+	 * The bank's questions about the film for a «Quiz» turn and its curiosities for a «Curiosidades» turn,
+	 * answers included (they only ever reach the screen). Without it neither kind is played.
+	 */
+	turnQuestions?: (film: { id: number }) => Promise<{ quiz: BankQuestion[]; curiosities: BankCuriosity[] }>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
 	/** The solo player's best score on this screen; without it a solo game keeps no record */
 	soloBest?: { get(): number | null; set(score: number): void }
+}
+
+/** The films the bank lists per looked-up kind; the same shape as `ContentFilms` in functions/src/quiz/forGame.ts */
+export interface ContentFilms {
+	emoji: number[]
+	quiz: number[]
+	curiosities: number[]
+}
+
+/** The kinds a turn can draw a listed film for (`Deps.contentFilms`) */
+type ListedKind = keyof ContentFilms
+const LISTED_KINDS: ClueKind[] = ['emoji', 'quiz', 'curiosities']
+/** The kinds whose material needs a lookup while the turn loads */
+const LOOKED_UP: ClueKind[] = ['soundtrack', ...LISTED_KINDS]
+/** At most one curiosity per level */
+const CURIOSITY_LEVELS = 3
+const MIN_CURIOSITIES = 2
+
+/**
+ * A turn's clue levels as looked up: `quiz`, the right option of a «Quiz» turn, which stays private;
+ * `used`, the bank questions and texts it shows, which the game's lightning rounds must not ask again.
+ */
+interface Picked {
+	levels: Clue[]
+	quiz?: { answer: number }
+	used?: { ids: string[]; keys: string[] }
 }
 
 export interface QuestionBank {
@@ -165,6 +211,8 @@ interface Turn {
 	movie: Movie
 	/** The three levels of this turn's quiz clue; null on a frame turn */
 	clue: Clue[] | null
+	/** A «Quiz» turn's right option: the film is known, the team answers the question. Missing in older saves. */
+	quiz?: { answer: number } | null
 	main: string
 	extra: string[]
 	pos: string
@@ -324,8 +372,8 @@ export class Game {
 	private sagasPlayed = new Set<number>()
 	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
 	private bankGame = 0
-	/** The films with emojis in the bank, asked for once per screen (`Deps.emojiFilms`) */
-	private emojiFilmIds: Promise<Set<number>> | null = null
+	/** The films the bank has content for, per kind, asked for once per screen (`Deps.contentFilms`) */
+	private contentFilmIds: Promise<Record<ListedKind, Set<number>>> | null = null
 
 	constructor(
 		private readonly deps: Deps,
@@ -609,14 +657,20 @@ export class Game {
 
 		// Voice mode: the answering team never uncovers or judges its own answer; a rival does
 		if (cmd.a === 'uncover') return this.isRival(teamId) && s.guess.claimed && !s.guess.answer ? this.uncover() : undefined
+		// A «Quiz» turn has no saga to name: only right or wrong
+		if (cmd.a === 'judge' && turn.quiz && cmd.v === 'saga') return
 		if (cmd.a === 'judge') return this.isRival(teamId) && s.guess.answer ? this.judge(cmd.v) : undefined
 		if (cmd.a === 'steal') return this.steal(teamId)
 		if (teamId !== s.actor) return
 		if (s.guess.claimed) return // after «¡Lo sé!» only the rival's verdict can follow
 		switch (cmd.a) {
 			case 'guess':
-				if (s.opts.aloud) return
+				if (s.opts.aloud || turn.quiz) return
 				return this.isExact(cmd) ? this.onCorrect() : this.onWrong(cmd)
+			case 'pick':
+				// Typing, a «Quiz» turn is answered with an option; aloud it is said and a rival judges it
+				if (!turn.quiz || s.opts.aloud || !Number.isInteger(cmd.i) || cmd.i < 0 || cmd.i >= this.quizOptions()) return
+				return this.quizAnswered(cmd.i === turn.quiz.answer, true)
 			case 'giveup':
 				return this.onWrong(null)
 			case 'hint':
@@ -659,18 +713,24 @@ export class Game {
 		this.emit()
 		const game = this.gameId
 		try {
-			// Only awaited for an «Emojis» turn: a plain draw keeps its timing
-			const listed = this.rollsEmojiFilm() ? await this.drawEmojiFilm() : null
+			// Only awaited for a turn that rolls a listed kind: a plain draw keeps its timing
+			const kind = this.rollListedKind()
+			const listed = kind ? await this.drawListedFilm(kind) : null
 			const { movie, main, extra, detail } = listed ? { movie: listed, ...(await this.loadFrames(listed)) } : await this.drawOutsidePlayedSagas()
-			const picked = (listed && (await this.emojiLevels(movie, detail))) || (await this.lookUpClue(detail, movie))
+			// A listed film's saga counts as played too, so a later turn doesn't draw its sequel
+			if (listed?.saga) this.sagasPlayed.add(listed.saga.id)
+			const picked = (listed && kind && (await this.lookUp(kind, movie, detail))) || (await this.lookUpClue(detail, movie))
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
-			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
-			const clue = effect ? picked!.map((level) => ({ ...level, effect })) : picked
+			const levels = picked?.levels ?? null
+			const effect = levels?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
+			const clue = effect ? levels!.map((level) => ({ ...level, effect })) : levels
 			// The poster brings its own 15 seconds; any other kind gets the time chosen in the lobby
 			const answerMs = (s.opts.answerTime ?? 0) * 1000
 			const clock = effect ? newClock(POSTER_MS, true) : answerMs ? newClock(answerMs, false) : null
 			if (this.gameId !== game) return
+			for (const id of picked?.used?.ids ?? []) this.bankUsed.add(id)
+			for (const key of picked?.used?.keys ?? []) this.lightningAsked.add(key)
 			this.films.push(filmFor(movie, detail, [main, ...extra]))
 			if (this.lightningAfter(s.turn)) {
 				this.fetchBank()
@@ -679,6 +739,7 @@ export class Game {
 			this.current = {
 				movie,
 				clue,
+				quiz: picked?.quiz ?? null,
 				main,
 				extra,
 				pos: `${15 + r() * 70}% ${15 + r() * 70}%`,
@@ -719,6 +780,7 @@ export class Game {
 	private onCorrect() {
 		const s = this.snap
 		const turn = this.current!
+		if (turn.quiz) return this.quizAnswered(true, true)
 		const actor = s.teams[s.actor]
 		this.fx('correct', actor.id)
 		if (s.kind === 'steal') {
@@ -743,6 +805,7 @@ export class Game {
 	private async onWrong(guess: { id: number; title: string } | null, judgedWrong = false) {
 		const s = this.snap
 		const turn = this.current!
+		if (turn.quiz) return this.quizAnswered(false, judgedWrong)
 		const actor = s.teams[s.actor]
 		const revealed = !!s.guess!.answer
 		const answered = !!guess || judgedWrong
@@ -777,6 +840,33 @@ export class Game {
 		if (outOfTries) return this.ownerMisses(guess?.title, revealed, answered)
 		this.setGuess(turn.sagaHit ? `Casi: «${guess.title}» es de la misma saga. Punto de saga asegurado; queda un intento.` : `No es «${guess.title}». Queda un intento.`, TRIES_PER_TURN - turn.tries)
 		this.emit()
+	}
+
+	/**
+	 * A «Quiz» turn ends with the team's one answer: right is worth the clean 3, anything else 0, since
+	 * the question was never about guessing the film. No rebound and no steal: the film is known, so they
+	 * would only hand the same question, its answer now out, to another team. The card is placed as usual.
+	 * `answered`: an answer was given (picked or judged), not «No lo sé» or the clock.
+	 */
+	private quizAnswered(right: boolean, answered: boolean) {
+		const s = this.snap
+		const turn = this.current!
+		const owner = s.teams[s.owner]
+		const clue = turn.clue![0] as Extract<Clue, { kind: 'quiz' }>
+		const answer = clue.options[turn.quiz!.answer]
+		turn.clue = [{ ...clue, answer: turn.quiz!.answer }]
+		this.showClue()
+		turn.ownerPoints = right ? POINTS.clean : 0
+		if (right || answered) this.fx(right ? 'correct' : 'wrong', owner.id)
+		if (right) this.log(`${owner.name} acierta la pregunta («${answer}»): +${POINTS.clean}.`, 'good')
+		else this.log(`${answered ? `${owner.name} falla la pregunta` : `${owner.name} no la sabe`}: era «${answer}».`, answered ? 'bad' : 'info')
+		this.toPlace(s.owner, 'turn')
+	}
+
+	/** How many options this turn's «Quiz» question has */
+	private quizOptions() {
+		const clue = this.current?.clue?.[0]
+		return clue?.kind === 'quiz' ? clue.options.length : 0
 	}
 
 	/** `answered`: the team ran out by answering wrong (−1), not by saying «No lo sé» (0) */
@@ -981,7 +1071,16 @@ export class Game {
 
 	private uncover() {
 		const s = this.snap
-		const { movie } = this.current!
+		const { movie, quiz, clue } = this.current!
+		if (quiz && clue?.[0].kind === 'quiz') {
+			// The right option, so the room can judge what the team said
+			const right = clue[0].options[quiz.answer]
+			this.current!.clue = [{ ...clue[0], answer: quiz.answer }]
+			this.showClue()
+			s.guess!.answer = { title: right }
+			this.fx('uncover', s.actor, right)
+			return this.emit()
+		}
 		s.guess!.answer = { title: movie.title, original: originalTitle(movie), saga: movie.saga?.name }
 		this.fx('uncover', s.actor, movie.title) // the title is public from here on
 		this.emit()
@@ -1683,33 +1782,45 @@ export class Game {
 		}
 	}
 
-	/**
-	 * For a turn whose kind rolls «Emojis», a film from the pool that the bank has emojis for, or null to
-	 * draw as usual. The kind is rolled with the same weights as the clue itself, so «Emojis» comes up as
-	 * often as it would if every film had emojis. Only with `Deps.emojiFilms`.
-	 */
-	private rollsEmojiFilm(): boolean {
-		const chosen = this.snap.opts.clues ?? []
-		if (!this.deps.emojis || !this.deps.emojiFilms || !chosen.includes('emoji')) return false
-		return pickWeighted(chosen, (kind) => CLUE_WEIGHTS[kind], this.deps.random()) === 'emoji'
+	/** Whether this screen can look up a kind's material: the looked-up kinds need their `Deps` */
+	private canLookUp(kind: ClueKind) {
+		if (kind === 'soundtrack') return !!this.deps.soundtrack
+		if (kind === 'emoji') return !!this.deps.emojis
+		if (kind === 'quiz' || kind === 'curiosities') return !!this.deps.turnQuestions
+		return true
 	}
 
-	private async drawEmojiFilm(): Promise<Movie | null> {
-		this.emojiFilmIds ??= this.deps.emojiFilms!().then(
-			(ids) => new Set(Array.isArray(ids) ? ids : []),
+	/**
+	 * The listed kind this turn rolls, so it draws a film from the pool that the bank has that content
+	 * for; null to draw as usual. The kind is rolled with the same weights as the clue itself, so each
+	 * comes up as often as it would if every film had its content. Only with `Deps.contentFilms`.
+	 */
+	private rollListedKind(): ListedKind | null {
+		const chosen = this.snap.opts.clues ?? []
+		const listed = (kind: ClueKind) => LISTED_KINDS.includes(kind) && this.canLookUp(kind)
+		if (!this.deps.contentFilms || !chosen.some(listed)) return null
+		const kind = pickWeighted(chosen, (k) => CLUE_WEIGHTS[k], this.deps.random())
+		return listed(kind) ? (kind as ListedKind) : null
+	}
+
+	private async drawListedFilm(kind: ListedKind): Promise<Movie | null> {
+		const empty = () => ({ emoji: new Set<number>(), quiz: new Set<number>(), curiosities: new Set<number>() })
+		const ids = (list: unknown) => new Set(Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
+		this.contentFilmIds ??= this.deps.contentFilms!().then(
+			(films) => ({ emoji: ids(films?.emoji), quiz: ids(films?.quiz), curiosities: ids(films?.curiosities) }),
 			() => {
 				// Not kept: a later turn asks again
-				this.emojiFilmIds = null
-				return new Set<number>()
+				this.contentFilmIds = null
+				return empty()
 			},
 		)
-		const ids = await this.emojiFilmIds
-		if (!ids.size) return null
+		const listed = (await this.contentFilmIds)[kind]
+		if (!listed.size) return null
 		// The first turn finds the pool empty: fill it as a draw would
 		if (!this.pool.length && this.decks.some((deck) => !deck.empty)) await this.refill()
 		// From the end, like a draw: the pool is taken from its top
 		let at = this.pool.length - 1
-		while (at >= 0 && !ids.has(this.pool[at].id)) at--
+		while (at >= 0 && !listed.has(this.pool[at].id)) at--
 		if (at < 0) return null
 		const [movie] = this.pool.splice(at, 1)
 		this.deps.played.add(movie.id)
@@ -1739,15 +1850,15 @@ export class Game {
 
 	/**
 	 * One of the chosen clue kinds that this film has material for; a null clue means the frame. The
-	 * soundtrack and the emojis come back without their levels: whether there is any is only known after a lookup.
+	 * looked-up kinds come back without their levels: whether there is any is only known after a lookup.
 	 */
 	private pickClue(detail: unknown, movie: Movie, without: ClueKind[] = []): { kind: ClueKind; clue: Clue[] | null } {
 		const chosen = this.snap.opts.clues?.length ? this.snap.opts.clues : ['frame' as const]
 		const options: { kind: ClueKind; clue: Clue[] | null }[] = []
 		for (const kind of chosen) {
 			if (without.includes(kind)) continue
-			if (kind === 'soundtrack' || kind === 'emoji') {
-				if (kind === 'soundtrack' ? this.deps.soundtrack : this.deps.emojis) options.push({ kind, clue: null })
+			if (LOOKED_UP.includes(kind)) {
+				if (this.canLookUp(kind)) options.push({ kind, clue: null })
 				continue
 			}
 			const clue = kind === 'frame' ? null : buildClue(kind, detail, movie)
@@ -1759,39 +1870,71 @@ export class Game {
 	}
 
 	/**
-	 * The turn's clue levels, or null for the frame. The soundtrack and the emojis need a lookup; when one
-	 * finds nothing the draw is made again without it, so a miss can still land on the other looked-up
-	 * kind. Before, the redraw took the other one without its lookup, which showed a frame: a game with
-	 * only those two kinds then never played either on a film missing the first.
+	 * The turn's clue levels, or null for the frame. The looked-up kinds need a lookup; when one finds
+	 * nothing the draw is made again without it, so a miss can still land on another looked-up kind.
+	 * Before, the redraw took the other one without its lookup, which showed a frame: a game with only
+	 * those kinds then never played them on a film missing the first.
 	 */
-	private async lookUpClue(detail: unknown, movie: Movie): Promise<Clue[] | null> {
+	private async lookUpClue(detail: unknown, movie: Movie): Promise<Picked | null> {
 		const missed: ClueKind[] = []
 		for (;;) {
 			const { kind, clue } = this.pickClue(detail, movie, missed)
-			if (kind !== 'soundtrack' && kind !== 'emoji') return clue
-			const levels = kind === 'soundtrack' ? await this.soundtrackLevels(movie, detail) : await this.emojiLevels(movie, detail)
-			if (levels) return levels
+			if (!LOOKED_UP.includes(kind)) return clue && { levels: clue }
+			const picked = await this.lookUp(kind, movie, detail)
+			if (picked) return picked
 			missed.push(kind)
 		}
 	}
 
-	/** The «Emojis» turn's levels, or null when the bank has none for the film or can't be reached */
-	private async emojiLevels(movie: Movie, detail: unknown): Promise<Clue[] | null> {
+	/** A looked-up kind's levels for this film, or null when there is nothing for it or the lookup fails */
+	private async lookUp(kind: ClueKind, movie: Movie, detail: unknown): Promise<Picked | null> {
 		try {
-			const emojis = await this.deps.emojis!({ id: movie.id })
-			return emojis ? emojiClue(emojis, detail) : null
+			if (kind === 'soundtrack') {
+				const clip = await this.deps.soundtrack!({ id: movie.id, title: movie.title, original: movie.original, year: movie.year })
+				return clip ? { levels: soundtrackClue(clip, detail, movie) } : null
+			}
+			if (kind === 'emoji') {
+				const emojis = await this.deps.emojis!({ id: movie.id })
+				return emojis ? { levels: emojiClue(emojis, detail) } : null
+			}
+			const found = await this.deps.turnQuestions!({ id: movie.id })
+			return kind === 'quiz' ? this.quizLevels(movie, found?.quiz) : this.curiosityLevels(movie, detail, found?.curiosities)
 		} catch {
 			return null
 		}
 	}
 
-	/** The soundtrack turn's levels, or null when no clip is found or the lookup fails */
-	private async soundtrackLevels(movie: Movie, detail: unknown): Promise<Clue[] | null> {
-		try {
-			const clip = await this.deps.soundtrack!({ id: movie.id, title: movie.title, original: movie.original, year: movie.year })
-			return clip ? soundtrackClue(clip, detail, movie) : null
-		} catch {
-			return null
+	/**
+	 * A «Quiz» turn: one of the film's bank questions, asked with options under its title and poster, as
+	 * the lightning round would ask it. Never one whose answer is the film (a quote), one that would give
+	 * the year away, or one this game asked already; the year is masked in its text.
+	 */
+	private quizLevels(movie: Movie, questions: BankQuestion[] | undefined): Picked | null {
+		const film: LightningFilm = { id: movie.id, title: movie.title, original: movie.original, year: movie.year, poster: movie.poster, cast: [] }
+		const fit = (Array.isArray(questions) ? questions : []).filter((q) => q?.film === movie.id && q.answer && q.answer.kind !== 'film' && !givesYearAway(q, movie.year))
+		for (const q of pickBank(fit, fit.length, (id) => this.bankUsed.has(id), this.deps.random)) {
+			const built = fromBank(q, film, this.deps.random)
+			if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
+			const { question } = built
+			const clue: Clue = { kind: 'quiz', film: question.film ?? { title: movie.title }, text: maskYear(question.text, movie.year), options: question.options }
+			return { levels: [clue], quiz: { answer: built.answer }, used: { ids: [q.id], keys: built.keys } }
+		}
+		return null
+	}
+
+	/** A «Curiosidades» turn: up to three of the film's curiosities, by weight, none this game showed already */
+	private curiosityLevels(movie: Movie, detail: unknown, curiosities: BankCuriosity[] | undefined): Picked | null {
+		const keyOf = (c: BankCuriosity) => textKey(movie.title, c.text)
+		const fit = (Array.isArray(curiosities) ? curiosities : []).filter((c) => c?.film === movie.id && typeof c.text === 'string' && c.text.trim() && !this.lightningAsked.has(keyOf(c)))
+		const chosen = pickBank(fit, CURIOSITY_LEVELS, (id) => this.bankUsed.has(id), this.deps.random)
+		if (chosen.length < MIN_CURIOSITIES) return null
+		return {
+			levels: curiosityClue(
+				chosen.map((c) => c.text),
+				detail,
+				movie,
+			),
+			used: { ids: chosen.map((c) => c.id), keys: chosen.map(keyOf) },
 		}
 	}
 
@@ -1830,9 +1973,11 @@ export class Game {
 		const g = s.guess!
 		const ownersMove = s.kind === 'turn' && !g.hinting && !g.answer && !g.claimed
 		const timed = !!turn.clock?.reveals // time gives the clues on the hidden poster
-		g.canHint = ownersMove && !timed && !turn.hintUsed && (!!turn.clue || s.opts.trailer || turn.extra.length > 0 || s.opts.zoom)
-		g.canOpen = ownersMove && !timed && (!!turn.clue || s.opts.zoom) && !turn.opened && !turn.hintUsed
-		g.stealable = ownersMove && s.opts.steal && s.teams.length > 1 && !turn.clock?.held
+		// A «Quiz» turn is one question with no levels, and nothing to steal: see `quizAnswered`
+		const quiz = !!turn.quiz
+		g.canHint = ownersMove && !timed && !quiz && !turn.hintUsed && (!!turn.clue || s.opts.trailer || turn.extra.length > 0 || s.opts.zoom)
+		g.canOpen = ownersMove && !timed && !quiz && (!!turn.clue || s.opts.zoom) && !turn.opened && !turn.hintUsed
+		g.stealable = ownersMove && !quiz && s.opts.steal && s.teams.length > 1 && !turn.clock?.held
 		g.worth = s.kind === 'rebound' ? POINTS.rebound : this.filmValue()
 	}
 
