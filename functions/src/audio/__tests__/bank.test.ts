@@ -159,6 +159,19 @@ describe("finding a film's soundtrack", () => {
 		expect(await findSoundtrack(JAWS, { store: { ...broken, addVotes: broken.questions }, audio: provider([TRACK]).audio, ...deps })).toEqual(TRACK)
 	})
 
+	it.each([
+		['a kept track', 'bank-hit', [TRACK], []],
+		["the provider's track", 'provider-hit', [], [TRACK]],
+		['nothing found', 'none', [], []],
+		['a provider failure, with its reason', 'error', [], new Error('iTunes answered 403')],
+	] as const)('reports where the track came from: %s', async (_, outcome, kept, answer) => {
+		const store = memoryStore()
+		for (const track of kept) await store.putQuestion(soundtrackQuestion(JAWS, track, deps))
+		const reports: unknown[] = []
+		await findSoundtrack(JAWS, { store, audio: provider(answer as never).audio, ...deps, report: (r) => reports.push(r) })
+		expect(reports).toEqual([outcome === 'error' ? { outcome, error: 'iTunes answered 403' } : { outcome }])
+	})
+
 	it("still plays a kept track when its shown count can't be written", async () => {
 		const store = memoryStore()
 		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))

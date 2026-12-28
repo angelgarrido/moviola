@@ -71,6 +71,9 @@ export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
 	return tracks.reduce<StoredTrack | null>((best, stored) => (!best || stored.shown < best.shown ? stored : best), null)
 }
 
+/** Where a lookup's track came from, for the API's log: a failed provider call is otherwise silent */
+export type SoundtrackOutcome = { outcome: 'bank-hit' | 'provider-hit' | 'none' } | { outcome: 'error'; error: string }
+
 /**
  * A track for the film's turn: from the bank when it has some, else from the provider, keeping all it
  * finds. A track played from the bank counts as shown, which is what makes the next turn pick another.
@@ -78,7 +81,13 @@ export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
  */
 export async function findSoundtrack(
 	film: BankFilm,
-	deps: { store: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'>; audio: AudioProvider; newId: () => string; now: () => Date },
+	deps: {
+		store: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'>
+		audio: AudioProvider
+		newId: () => string
+		now: () => Date
+		report?: (outcome: SoundtrackOutcome) => void
+	},
 ): Promise<SoundtrackTrack | null> {
 	const about = `film:${film.id}`
 	const kept = await deps.store.questions(about).then(
@@ -87,9 +96,15 @@ export async function findSoundtrack(
 	)
 	if (kept) {
 		await deps.store.addVotes(about, { id: kept.id, film: film.id, shown: 1, likes: 0, dislikes: 0, wrong: 0 }).catch(() => null)
+		deps.report?.({ outcome: 'bank-hit' })
 		return kept.track
 	}
-	const tracks = await deps.audio.soundtracks(film).catch((): SoundtrackTrack[] => [])
+	let failure: string | null = null
+	const tracks = await deps.audio.soundtracks(film).catch((error): SoundtrackTrack[] => {
+		failure = error instanceof Error ? error.message : String(error)
+		return []
+	})
 	for (const track of tracks) await deps.store.putQuestion(soundtrackQuestion(film, track, deps)).catch(() => false)
+	deps.report?.(failure !== null ? { outcome: 'error', error: failure } : { outcome: tracks.length ? 'provider-hit' : 'none' })
 	return tracks[0] ?? null
 }

@@ -607,11 +607,7 @@ export class Game {
 		try {
 			const movie = await this.draw()
 			const { main, extra, detail } = await this.loadFrames(movie)
-			let { kind, clue: picked } = this.pickClue(detail, movie)
-			// The soundtrack needs a lookup; without a clip the turn takes one of the other kinds
-			if (kind === 'soundtrack') picked = (await this.soundtrackLevels(movie, detail)) ?? this.pickClue(detail, movie, 'soundtrack').clue
-			// So do the emojis, from the bank
-			if (kind === 'emoji') picked = (await this.emojiLevels(movie, detail)) ?? this.pickClue(detail, movie, 'emoji').clue
+			const picked = await this.lookUpClue(detail, movie)
 			const r = this.deps.random
 			// The hidden poster is a race against the clock, hidden a different way each turn
 			const effect = picked?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
@@ -1532,11 +1528,11 @@ export class Game {
 	 * One of the chosen clue kinds that this film has material for; a null clue means the frame. The
 	 * soundtrack and the emojis come back without their levels: whether there is any is only known after a lookup.
 	 */
-	private pickClue(detail: unknown, movie: Movie, without?: ClueKind): { kind: ClueKind; clue: Clue[] | null } {
+	private pickClue(detail: unknown, movie: Movie, without: ClueKind[] = []): { kind: ClueKind; clue: Clue[] | null } {
 		const chosen = this.snap.opts.clues?.length ? this.snap.opts.clues : ['frame' as const]
 		const options: { kind: ClueKind; clue: Clue[] | null }[] = []
 		for (const kind of chosen) {
-			if (kind === without) continue
+			if (without.includes(kind)) continue
 			if (kind === 'soundtrack' || kind === 'emoji') {
 				if (kind === 'soundtrack' ? this.deps.soundtrack : this.deps.emojis) options.push({ kind, clue: null })
 				continue
@@ -1547,6 +1543,23 @@ export class Game {
 		// With nothing to choose from there is no draw, so a frames-only game uses no extra randomness
 		if (options.length < 2) return options[0] ?? { kind: 'frame', clue: null }
 		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random())
+	}
+
+	/**
+	 * The turn's clue levels, or null for the frame. The soundtrack and the emojis need a lookup; when one
+	 * finds nothing the draw is made again without it, so a miss can still land on the other looked-up
+	 * kind. Before, the redraw took the other one without its lookup, which showed a frame: a game with
+	 * only those two kinds then never played either on a film missing the first.
+	 */
+	private async lookUpClue(detail: unknown, movie: Movie): Promise<Clue[] | null> {
+		const missed: ClueKind[] = []
+		for (;;) {
+			const { kind, clue } = this.pickClue(detail, movie, missed)
+			if (kind !== 'soundtrack' && kind !== 'emoji') return clue
+			const levels = kind === 'soundtrack' ? await this.soundtrackLevels(movie, detail) : await this.emojiLevels(movie, detail)
+			if (levels) return levels
+			missed.push(kind)
+		}
 	}
 
 	/** The «Emojis» turn's levels, or null when the bank has none for the film or can't be reached */
