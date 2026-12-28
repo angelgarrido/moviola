@@ -168,6 +168,8 @@ interface Movie extends Card {
 const LIGHTNING_FRAMES = 3
 /** How many of a director's films to keep for «which is NOT by»: the best known, which people may have seen */
 const DIRECTOR_FILMS = 8
+/** How many films beyond the ones seen a lightning round loads, so its five questions can be about five films */
+const EXTRA_FILMS = 6
 
 /**
  * A film as the lightning round needs it: from the movie and, when it loaded, its details with the cast,
@@ -332,13 +334,20 @@ export class Game {
 	/** Goes up when a game is ended, so a film still on its way to the old game is dropped */
 	private gameId = 0
 	/**
-	 * Films already seen in this game (each team's first card and every turn's film), the only ones the
-	 * lightning round asks about: a film still in the deck could come up later, and its year would give
-	 * away where it goes on the timeline.
+	 * Films already seen in this game (each team's first card and every turn's film), which the lightning
+	 * round asks about along with its `extraFilms`; never a film still in the deck, which could come up
+	 * later with its year given away.
 	 */
 	private films: LightningFilm[] = []
 	/** The best-known films of each director seen, by TMDB person id, fetched before a lightning round */
 	private directorFilms = new Map<number, string[]>()
+	/**
+	 * Films of the chosen categories that are not in the game, for the next lightning round only, so its
+	 * questions spread over more films than the few seen in the first rounds. Taken from a deck page the
+	 * game hasn't fetched yet and marked as `seen`, so they never come up as a turn (their year would
+	 * then be known). Not saved: a restored game asks about the films seen until the next round's.
+	 */
+	private extraFilms: LightningFilm[] = []
 	/** The lightning round in course: its questions with their answers, and each team's picks and score */
 	private blitz: {
 		id: number
@@ -584,6 +593,7 @@ export class Game {
 		this.lightningAsked.clear()
 		this.sagasPlayed.clear()
 		this.directorFilms.clear()
+		this.extraFilms = []
 		this.bankGame++
 		try {
 			this.films = []
@@ -735,6 +745,7 @@ export class Game {
 			if (this.lightningAfter(s.turn)) {
 				this.fetchBank()
 				this.fetchDirectors()
+				this.fetchExtraFilms()
 			}
 			this.current = {
 				movie,
@@ -1399,9 +1410,9 @@ export class Game {
 	 * so the answer is in by the time the round starts. Never waited for: a slow or failed bank only
 	 * means a round of generated questions.
 	 */
-	private fetchBank() {
+	private fetchBank(films = this.films) {
 		const bank = this.deps.bank
-		const ids = [...new Set(this.films.flatMap((film) => (film.id && !this.bankAsked.has(film.id) ? [film.id] : [])))]
+		const ids = [...new Set(films.flatMap((film) => (film.id && !this.bankAsked.has(film.id) ? [film.id] : [])))]
 		if (!bank || !ids.length) return
 		for (const id of ids) this.bankAsked.add(id)
 		const game = this.bankGame
@@ -1412,13 +1423,13 @@ export class Game {
 			},
 			() => {},
 		)
-		this.fetchYearHints()
+		this.fetchYearHints(films)
 	}
 
 	/** The events of the films' years not asked yet, like the bank: never waited for, a failure only means no hint */
-	private fetchYearHints() {
+	private fetchYearHints(films: LightningFilm[]) {
 		const bank = this.deps.bank
-		const years = [...new Set(this.films.map((film) => film.year))].filter((year) => year > 0 && !this.yearHints.has(year))
+		const years = [...new Set(films.map((film) => film.year))].filter((year) => year > 0 && !this.yearHints.has(year))
 		if (!bank?.yearHints || !years.length) return
 		for (const year of years) this.yearHints.set(year, [])
 		const game = this.bankGame
@@ -1457,18 +1468,55 @@ export class Game {
 		}
 	}
 
+	/**
+	 * Loads up to `EXTRA_FILMS` films for the next round (`extraFilms`), during the turn before it, like
+	 * the bank: one page of a chosen category's deck that hasn't been fetched yet, and each film's details
+	 * (the call a turn makes, so the cache keeps it), then the bank's questions about them. Never waited
+	 * for: a failure only means a round about the films seen.
+	 */
+	private fetchExtraFilms() {
+		const random = this.deps.random
+		this.extraFilms = []
+		const decks = this.decks.filter((deck) => deck.pagesLeft?.length)
+		if (!decks.length) return
+		const deck = decks[Math.floor(random() * decks.length)]
+		// Only read, not taken: the deck still fetches that page later, and skips the films marked seen here
+		const page = deck.pagesLeft![Math.floor(random() * deck.pagesLeft!.length)]
+		const game = this.bankGame
+		const loadOne = async (movie: Movie) => {
+			const detail = await this.deps.tmdb(`/movie/${movie.id}`, { language: 'es-ES', append_to_response: 'images,credits', include_image_language: 'null' })
+			return filmFor(movie, detail, [movie.backdrop])
+		}
+		const load = async () => {
+			const data = await this.deps.tmdb('/discover/movie', { ...this.discoverParams(deck), page })
+			if (this.bankGame !== game) return
+			const fresh = (Array.isArray(data?.results) ? data.results : []).filter((m: any) => Number.isInteger(m?.id) && m.release_date && m.backdrop_path && !this.seen.has(m.id))
+			const chosen: Movie[] = shuffle(fresh, random)
+				.slice(0, EXTRA_FILMS)
+				.map((m: any) => ({ id: m.id, title: m.title, original: m.original_title, year: Number(m.release_date.slice(0, 4)), poster: m.poster_path ?? undefined, backdrop: m.backdrop_path }))
+			// Marked at once, before the details come back: a refill meanwhile must not put them in the deck
+			for (const movie of chosen) this.seen.add(movie.id)
+			const loaded = await Promise.allSettled(chosen.map(loadOne))
+			if (this.bankGame !== game) return
+			this.extraFilms = loaded.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+			this.fetchBank(this.extraFilms)
+		}
+		load().catch(() => {})
+	}
+
 	/** Up to two bank questions about films seen in this game, by weight; none played in this game or lately on this screen */
 	private bankRound(perFilm: Map<string, number>): Built[] {
 		const recent = this.deps.bank?.recent
 		const candidates = pickBank(this.bankPool, this.bankPool.length, (id) => this.bankUsed.has(id) || !!recent?.has(id), this.deps.random)
 		const out: Built[] = []
 		// A film with many bank questions would otherwise take both places: first one per film, then any
-		for (const most of [1, perFilmCap(this.films.length)]) {
+		const films = this.roundFilms()
+		for (const most of [1, perFilmCap(films.length)]) {
 			for (const q of candidates) {
 				if (out.length >= BANK_PER_ROUND) break
-				const film = this.films.find((f) => f.id === q.film)
+				const film = films.find((f) => f.id === q.film)
 				if (!film || (perFilm.get(film.title) ?? 0) >= most || out.some((built) => built.question.bank === q.id)) continue
-				const built = fromBank(q, film, this.deps.random, this.films, this.usedYearHints)
+				const built = fromBank(q, film, this.deps.random, films, this.usedYearHints)
 				// The bank may keep the same question twice under different ids, or one the game asked already
 				if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
 				for (const key of built.keys) this.lightningAsked.add(key)
@@ -1479,11 +1527,16 @@ export class Game {
 		return out
 	}
 
+	/** The films a round may ask about: those seen in this game and the round's extra ones */
+	private roundFilms() {
+		return [...this.films, ...this.extraFilms]
+	}
+
 	private startLightning() {
 		// The round's questions about each film, the bank's and the generated ones, so no film takes it
 		const perFilm = new Map<string, number>()
 		const bank = this.bankRound(perFilm)
-		const generated = buildLightning(this.films, this.deps.random, {
+		const generated = buildLightning(this.roundFilms(), this.deps.random, {
 			count: LIGHTNING_QUESTIONS - bank.length,
 			directorFilms: this.directorFilms,
 			asked: this.lightningAsked,
@@ -1713,15 +1766,7 @@ export class Game {
 			this.decks.filter((d) => !d.empty),
 			random,
 		)) {
-			const base = {
-				language: 'es-ES',
-				include_adult: false,
-				sort_by: 'vote_count.desc',
-				'vote_count.gte': deck.minVotes,
-				// Missing counts as on: a game saved before the option existed should leave shorts out too
-				...(this.snap.opts.noShorts !== false ? { 'with_runtime.gte': 30 } : {}),
-				...deck.params,
-			}
+			const base = this.discoverParams(deck)
 			if (!deck.pagesLeft) {
 				const first = await tmdb('/discover/movie', { ...base, page: 1 })
 				if (!first.total_results) {
@@ -1747,6 +1792,19 @@ export class Game {
 		}
 		shuffle(this.pool, random)
 		shuffle(this.replays, random)
+	}
+
+	/** The /discover/movie parameters of a deck's pages, but the page */
+	private discoverParams(deck: CategoryDeck) {
+		return {
+			language: 'es-ES',
+			include_adult: false,
+			sort_by: 'vote_count.desc',
+			'vote_count.gte': deck.minVotes,
+			// Missing counts as on: a game saved before the option existed should leave shorts out too
+			...(this.snap.opts.noShorts !== false ? { 'with_runtime.gte': 30 } : {}),
+			...deck.params,
+		}
 	}
 
 	private async draw(): Promise<Movie> {
