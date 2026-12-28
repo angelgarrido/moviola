@@ -7,11 +7,13 @@ import { randomInt, randomUUID } from 'node:crypto'
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda'
 import { Resource } from 'sst'
 import { hintYears, sameSecret, soundtrackRequest, tmdbRequest } from './access.js'
+import { adminLogin, verifyAdminToken } from './adminAuth.js'
 import { findSoundtrack, type SoundtrackOutcome } from './audio/bank.js'
 import { itunes } from './audio/itunes.js'
 import type { AudioProvider } from './audio/port.js'
+import { type AdminStore, editQuestion, listQuestions, parseListQuery, questionDetail, setQuestionStatus, sortFeedback } from './quiz/admin.js'
 import { bankQuestions, bankVotes, contentFilms } from './quiz/bankRoute.js'
-import { dynamoStore } from './quiz/dynamoStore.js'
+import { adminStore, dynamoStore } from './quiz/dynamoStore.js'
 import type { BankStore } from './quiz/store.js'
 import { parseVotes } from './quiz/votes.js'
 import { inviteFor, isRoomCode, isValidInvite, newRoomCode, type Role, signToken, verifyToken } from './token.js'
@@ -30,6 +32,12 @@ const bank: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'> = {
 	putQuestion: async (question) => openTable().putQuestion(question),
 	addVotes: async (about, votes) => openTable().addVotes(about, votes),
 }
+
+let admin: AdminStore | null = null
+const openAdmin = () => (admin ??= adminStore(Resource.Data.name))
+
+/** A question's key in an admin path: `<kind>:<id>` and the question's id, as the pipeline makes them */
+const ADMIN_QUESTION = /^admin\/questions\/([a-z]+:[A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})(\/status)?$/
 
 /** A structured log line: what a lookup found, never a token or anything about the players */
 const logLine = (fields: Record<string, unknown>) => console.log(JSON.stringify(fields))
@@ -51,7 +59,7 @@ function bearer(event: APIGatewayProxyEventV2) {
 }
 
 /** The request's JSON body; anything unreadable counts as an empty one */
-function bodyOf(body: string | undefined): { role?: Role; code?: unknown; invite?: unknown; films?: unknown; years?: unknown } {
+function bodyOf(body: string | undefined): { role?: Role; code?: unknown; key?: unknown; invite?: unknown; films?: unknown; years?: unknown } {
 	try {
 		const parsed: unknown = JSON.parse(body || '{}')
 		return parsed && typeof parsed === 'object' ? parsed : {}
@@ -171,5 +179,65 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		return json(200, { track }, { 'cache-control': 'private, max-age=3600' })
 	}
 
+	if (path === 'admin' || path.startsWith('admin/')) return adminRoute(method, path, event)
+
+	return json(404, { error: 'No encontrado' })
+}
+
+/**
+ * The admin page's routes (`/admin`). Only an admin token reaches them: a room token, even the screen's,
+ * gets a 401. The token is no room token either, so it opens no MQTT topic and no TMDB route.
+ */
+async function adminRoute(method: string, path: string, event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
+	if (method === 'POST' && path === 'admin/login') {
+		const login = adminLogin(bodyOf(event.body), { hostCode: Resource.SecretHostCode.value, adminKey: Resource.SecretAdminKey.value })
+		return login.ok ? json(200, { token: login.token, exp: login.exp }) : json(login.status, { error: login.error })
+	}
+	const header = event.headers.authorization ?? ''
+	if (!header.startsWith('Bearer ') || !verifyAdminToken(header.slice(7), Resource.SecretAdminKey.value)) return json(401, { error: 'Falta un token de administración válido' })
+	const query = new URLSearchParams(event.rawQueryString)
+	const now = new Date().toISOString()
+
+	if (method === 'GET' && path === 'admin/questions') {
+		const filter = parseListQuery(query)
+		if (!filter) return json(400, { error: 'Filtro no válido' })
+		const { questions, names } = await openAdmin().scan()
+		return json(200, listQuestions(questions, names, filter))
+	}
+	if (method === 'GET' && path === 'admin/feedback') {
+		const filter = parseListQuery(query)
+		if (!filter) return json(400, { error: 'Filtro no válido' })
+		return json(200, { rows: sortFeedback(await openAdmin().feedback(), filter.sort) })
+	}
+	// The path arrives percent-encoded when the client encodes the `:` of `film:603`
+	let decoded = ''
+	try {
+		decoded = decodeURIComponent(path)
+	} catch {
+		return json(400, { error: 'Ruta no válida' })
+	}
+	const key = ADMIN_QUESTION.exec(decoded)
+	if (key) {
+		const [, about, id, status] = key
+		if (method === 'GET' && !status) {
+			const detail = await questionDetail(openAdmin(), about, id)
+			return detail ? json(200, detail) : json(404, { error: 'No existe esa pregunta' })
+		}
+		let body: unknown
+		try {
+			body = JSON.parse(event.body || 'null')
+		} catch {
+			return json(400, { error: 'Cambio no válido' })
+		}
+		if (method === 'POST' && status) {
+			const result = await setQuestionStatus(openAdmin(), about, id, body, now)
+			return json(result.status, result.body)
+		}
+		if (method === 'POST') {
+			const result = await editQuestion(openAdmin(), about, id, body, now)
+			logLine({ route: 'admin/edit', about, id, outcome: result.status })
+			return json(result.status, result.body)
+		}
+	}
 	return json(404, { error: 'No encontrado' })
 }

@@ -6,6 +6,7 @@ declare module 'sst' {
 		SecretTmdbToken: { type: 'sst.sst.Secret'; value: string }
 		SecretRoomTokenKey: { type: 'sst.sst.Secret'; value: string }
 		SecretHostCode: { type: 'sst.sst.Secret'; value: string }
+		SecretAdminKey: { type: 'sst.sst.Secret'; value: string }
 		SecretAnthropicKey: { type: 'sst.sst.Secret'; value: string }
 		Data: { name: string; type: 'sst.aws.Dynamo' }
 		QuizCollectQueue: { type: 'sst.aws.Queue'; url: string }

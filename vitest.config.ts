@@ -36,6 +36,7 @@ export default defineConfig({
 				'web/src/spatial.ts',
 				'web/src/lightning.ts',
 				'functions/src/access.ts',
+				'functions/src/adminAuth.ts',
 				'functions/src/audio/itunesSelect.ts',
 				'functions/src/audio/bank.ts',
 				'functions/src/audio/pace.ts',
@@ -71,6 +72,7 @@ export default defineConfig({
 				'functions/src/quiz/seed.ts',
 				'functions/src/quiz/transfer.ts',
 				'functions/src/quiz/fingerprint.ts',
+				'functions/src/quiz/admin.ts',
 			],
 			reporter: ['text', 'lcov'],
 			thresholds: {

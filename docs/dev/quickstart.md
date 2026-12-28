@@ -33,6 +33,8 @@ npm run format    # formatea todo con Biome
 npm run check     # comprueba formato y lint, como en CI
 ```
 
+La página de administración del banco de preguntas también tiene demostración: `http://localhost:5173/admin?demo` (acepta cualquier código y usa unas preguntas inventadas). En un stage desplegado está en `/admin` y pide el código de anfitrión y `SecretAdminKey`.
+
 Al hacer commit, un gancho de Husky comprueba con Biome los ficheros preparados y para el commit si no están formateados: ejecuta `npm run format` y vuelve a añadirlos.
 
 ## Desplegar
@@ -79,6 +81,6 @@ Ya está hecho para Moviola. Los pasos completos, con los comandos y válidos ta
 | `npm run quiz:compare-plan -- 578 603` | Compara el paso de plan con Haiku y con Opus sobre los hechos ya guardados en `dev` (no guarda nada). Gasta dinero, sobre todo en Opus |
 | `npm run remove -- --stage <stage>` | Borra un stage |
 
-Secretos (ver `secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey`, `SecretHostCode` (el código de anfitrión) y `SecretAnthropicKey` (la clave de la API de Anthropic del banco de preguntas). Los cuatro tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
+Secretos (ver `secrets.template`): `SecretTmdbToken` (token de acceso de lectura de TMDB, que el proxy envía como `Authorization: Bearer`), `SecretRoomTokenKey`, `SecretHostCode` (el código de anfitrión), `SecretAdminKey` (la clave de la página `/admin`, que también firma sus sesiones) y `SecretAnthropicKey` (la clave de la API de Anthropic del banco de preguntas). Los cinco tienen que estar en el archivo de secretos del stage antes de desplegar; si falta uno, el despliegue falla. `SecretTmdbApiKey` (la clave corta v3) puede guardarse como respaldo, pero la app no la usa. SST exige que el nombre empiece por mayúscula, así que siguen la forma `SecretXxx` de `today`.
 
 CloudFront, su certificado (us-east-1) y el registro DNS de Route 53 quedan fuera de `eu-west-3`; `npx sst remove --stage <stage>` lo borra todo igualmente.

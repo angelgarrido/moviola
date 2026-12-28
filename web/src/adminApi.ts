@@ -1,0 +1,230 @@
+// The admin page's calls to the API (`/admin/*` in functions/src/api.ts). The shapes mirror
+// functions/src/quiz/admin.ts by hand: `web` and `functions` share no code.
+// In demo mode (no API, or `?demo`) a few made-up questions live in memory and any login works.
+
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
+export const DEMO = !API_URL || new URLSearchParams(location.search).has('demo')
+
+export type AdminKind = 'trivia' | 'curiosity' | 'emoji-plot' | 'quote' | 'soundtrack'
+export type AdminSort = 'dislikes' | 'wrong' | 'shown' | 'newest'
+export type Difficulty = 'easy' | 'medium' | 'hard'
+
+export interface AdminFilter {
+	film?: string
+	kind?: AdminKind | ''
+	status?: 'active' | 'retired' | ''
+	q?: string
+	sort: AdminSort
+	page: number
+}
+
+export interface AdminRow {
+	about: string
+	id: string
+	kind: AdminKind
+	status: string
+	text: string
+	answer: string
+	film: string
+	difficulty: Difficulty
+	shown: number
+	likes: number
+	dislikes: number
+	wrong: number
+	createdAt: string
+	edited: boolean
+}
+
+export interface AdminPage {
+	rows: AdminRow[]
+	total: number
+	page: number
+	pages: number
+}
+
+export interface FeedbackRow {
+	kind: string
+	film: number
+	shown: number
+	likes: number
+	dislikes: number
+	wrong: number
+}
+
+/** A stored question as the API sends it; the body's fields depend on its kind */
+export interface AdminQuestion {
+	id: string
+	about: string
+	type: string
+	status: string
+	difficulty: Difficulty
+	body: Record<string, unknown> & { kind: string }
+	sources: { url: string; site: string }[]
+	createdAt: string
+	editedAt?: string
+	shown: number
+	likes: number
+	dislikes: number
+	wrong: number
+}
+
+export interface AdminDetail {
+	question: AdminQuestion
+	film: { name: string; year?: number; tmdbId?: number } | null
+	facts: { id: string; statement: string; sources: { url: string; site: string }[] }[]
+}
+
+export interface QuestionEdit {
+	text?: string
+	answer?: string | number | boolean
+	options?: string[]
+	difficulty?: Difficulty
+}
+
+/** The server said no; `problems` lists what the bank's rules found wrong with an edit */
+export class AdminError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+		readonly problems: string[] = [],
+	) {
+		super(message)
+	}
+}
+
+async function call<T>(method: 'GET' | 'POST', path: string, token: string | null, body?: unknown): Promise<T> {
+	const headers: Record<string, string> = { 'content-type': 'application/json' }
+	if (token) headers.authorization = `Bearer ${token}`
+	let response: Response
+	try {
+		response = await fetch(`${API_URL}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+	} catch {
+		throw new AdminError('No se ha podido conectar con el servidor.', 0)
+	}
+	const data = await response.json().catch(() => ({}))
+	if (!response.ok) throw new AdminError(data.error ?? `Error ${response.status}`, response.status, Array.isArray(data.problems) ? data.problems : [])
+	return data as T
+}
+
+const questionPath = (about: string, id: string) => `admin/questions/${encodeURIComponent(about)}/${encodeURIComponent(id)}`
+
+function listQuery(filter: AdminFilter): string {
+	const query = new URLSearchParams({ sort: filter.sort, page: String(filter.page) })
+	if (filter.film?.trim()) query.set('film', filter.film.trim())
+	if (filter.kind) query.set('kind', filter.kind)
+	if (filter.status) query.set('status', filter.status)
+	if (filter.q?.trim()) query.set('q', filter.q.trim())
+	return query.toString()
+}
+
+export interface AdminApi {
+	login(code: string, key: string): Promise<{ token: string; exp: number }>
+	list(token: string, filter: AdminFilter): Promise<AdminPage>
+	detail(token: string, about: string, id: string): Promise<AdminDetail>
+	edit(token: string, about: string, id: string, edit: QuestionEdit): Promise<void>
+	setStatus(token: string, about: string, id: string, status: 'active' | 'retired'): Promise<void>
+	feedback(token: string, sort: AdminSort): Promise<FeedbackRow[]>
+}
+
+const remote: AdminApi = {
+	login: (code, key) => call('POST', 'admin/login', null, { code, key }),
+	list: (token, filter) => call('GET', `admin/questions?${listQuery(filter)}`, token),
+	detail: (token, about, id) => call('GET', questionPath(about, id), token),
+	edit: async (token, about, id, edit) => void (await call('POST', questionPath(about, id), token, edit)),
+	setStatus: async (token, about, id, status) => void (await call('POST', `${questionPath(about, id)}/status`, token, { status })),
+	feedback: async (token, sort) => (await call<{ rows: FeedbackRow[] }>('GET', `admin/feedback?sort=${sort}`, token)).rows,
+}
+
+// ─── Demo ──────────────────────────────────────────────────────────────────────────────────────────
+// Made-up films and questions, enough to try the filters, the edit form and the soundtrack player.
+
+const demoQuestion = (id: string, type: string, body: AdminQuestion['body'], votes: Partial<AdminQuestion> = {}): AdminQuestion => ({
+	id,
+	about: 'film:1',
+	type,
+	status: 'active',
+	difficulty: 'easy',
+	body,
+	sources: [{ url: 'https://example.com/la-sombra-del-faro', site: 'example.com' }],
+	createdAt: `2026-12-${String(10 + Number(id.slice(1))).padStart(2, '0')}T00:00:00.000Z`,
+	shown: 0,
+	likes: 0,
+	dislikes: 0,
+	wrong: 0,
+	...votes,
+})
+
+const demoQuestions: AdminQuestion[] = [
+	demoQuestion(
+		'q1',
+		'trivia',
+		{ kind: 'choice', text: '¿En qué isla se rodó el faro?', answer: 'Lanzarote', options: ['Menorca', 'Ibiza', 'La Palma'] },
+		{ shown: 12, dislikes: 4, wrong: 1, likes: 3 },
+	),
+	demoQuestion('q2', 'trivia', { kind: 'number', text: '¿Cuántas semanas duró el rodaje?', answer: 9 }, { shown: 7, wrong: 3 }),
+	demoQuestion('q3', 'quote', { kind: 'quote', quote: 'La luz siempre vuelve, <b>aunque tarde</b>.', answer: 'La sombra del faro', options: [] }, { shown: 3, likes: 2 }),
+	demoQuestion('q4', 'emoji-plot', { kind: 'emoji', emojis: '🌊🗼👻', answer: 'La sombra del faro', options: [] }, { status: 'hidden', dislikes: 6, shown: 9 }),
+	demoQuestion('q5', 'soundtrack', {
+		kind: 'audio',
+		track: { provider: 'itunes', id: '1', title: 'Tema del faro', artist: 'Orquesta de prueba', preview: 'demo:tune' },
+		answer: 'La sombra del faro',
+		options: [],
+	}),
+]
+
+const kindOf = (q: AdminQuestion): AdminKind => (q.type === 'trivia' ? 'trivia' : (q.type as AdminKind))
+const shownText = (body: AdminQuestion['body']) =>
+	String(body.kind === 'quote' ? body.quote : body.kind === 'emoji' ? body.emojis : body.kind === 'audio' ? (body.track as { title: string }).title : body.text)
+const shownAnswer = (body: AdminQuestion['body']) => (body.kind === 'true-false' ? (body.answer ? 'Verdadero' : 'Falso') : String(body.answer ?? body.lie))
+
+const demo: AdminApi = {
+	login: async () => ({ token: 'demo', exp: Math.floor(Date.now() / 1000) + 3600 }),
+	async list(_, filter) {
+		const search = filter.q?.trim().toLowerCase()
+		const rows = demoQuestions
+			.filter((q) => !filter.kind || kindOf(q) === filter.kind)
+			.filter((q) => !filter.status || (q.status === 'active') === (filter.status === 'active'))
+			.filter((q) => !search || `${shownText(q.body)} ${shownAnswer(q.body)}`.toLowerCase().includes(search))
+			.sort((a, b) => (filter.sort === 'newest' ? b.createdAt.localeCompare(a.createdAt) : b[filter.sort] - a[filter.sort]))
+			.map((q) => ({
+				about: q.about,
+				id: q.id,
+				kind: kindOf(q),
+				status: q.status,
+				text: shownText(q.body),
+				answer: shownAnswer(q.body),
+				film: 'La sombra del faro',
+				difficulty: q.difficulty,
+				shown: q.shown,
+				likes: q.likes,
+				dislikes: q.dislikes,
+				wrong: q.wrong,
+				createdAt: q.createdAt,
+				edited: !!q.editedAt,
+			}))
+		return { rows, total: rows.length, page: 1, pages: 1 }
+	},
+	async detail(_, __, id) {
+		const question = demoQuestions.find((q) => q.id === id)
+		if (!question) throw new AdminError('No existe esa pregunta', 404)
+		return { question: structuredClone(question), film: { name: 'La sombra del faro', year: 1994 }, facts: [] }
+	},
+	async edit(_, __, id, edit) {
+		const question = demoQuestions.find((q) => q.id === id)
+		if (!question) throw new AdminError('No existe esa pregunta', 404)
+		if (edit.text !== undefined && !edit.text.trim()) throw new AdminError('Cambio no válido', 400, ['text: required'])
+		const field = question.body.kind === 'quote' ? 'quote' : question.body.kind === 'emoji' ? 'emojis' : 'text'
+		if (edit.text !== undefined) question.body[field] = edit.text
+		if (edit.answer !== undefined) question.body.answer = edit.answer
+		if (edit.options !== undefined) question.body.options = edit.options
+		if (edit.difficulty) question.difficulty = edit.difficulty
+		question.editedAt = new Date().toISOString()
+	},
+	async setStatus(_, __, id, status) {
+		const question = demoQuestions.find((q) => q.id === id)
+		if (question) question.status = status === 'active' ? 'active' : 'hidden'
+	},
+	feedback: async () => [{ kind: 'frame', film: 1, shown: 4, likes: 1, dislikes: 2, wrong: 0 }],
+}
+
+export const adminApi: AdminApi = DEMO ? demo : remote

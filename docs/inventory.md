@@ -78,6 +78,7 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 | `SecretTmdbApiKey` | Nothing in the app (TMDB issues it together with the token); kept as a fallback for manual tests | `.secrets.<stage>` only (not declared in `sst.config.ts`) |
 | `SecretRoomTokenKey` | `Api`, `Realtime` authorizer (signs and checks room tokens) | SST secret per stage, loaded from `.secrets.<stage>` |
 | `SecretHostCode` | `Api` (asked for when creating a room; without it there is no host token and no TMDB access) | SST secret per stage, loaded from `.secrets.<stage>`. Each screen also keeps the code it was given in its browser's `localStorage` (`moviolaHostCode`). |
+| `SecretAdminKey` | `Api` (asked for, with the host code, by the admin page `/admin`; signs the one-hour admin tokens) | SST secret per stage, loaded from `.secrets.<stage>`. Never kept in the browser: the page keeps only the admin token, in `sessionStorage`. |
 | `SecretAnthropicKey` | The question bank's `collect` and `write` workers (model calls and web search) | SST secret per stage, loaded from `.secrets.<stage>`. Created in the Anthropic console; set a spend limit there. |
 
 - **Local files:** `.secrets` (personal stage), `.secrets.dev` and `.secrets.prod`. Git ignores every `.secrets*` file; `secrets.template` lists the keys.

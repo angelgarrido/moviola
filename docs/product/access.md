@@ -27,3 +27,11 @@ Only the screen's token reaches the bank's routes: `POST /quiz/questions` (up to
 ## Real time
 
 The screen is the only one that can publish the game state; controllers only send commands; viewers only listen. Each token reaches its own room's topics and nothing else.
+
+## The admin page
+
+`/admin` lets whoever knows both the host code and the admin key (`SecretAdminKey`) see and edit the question bank: list and search questions with their votes, edit a question's text, answer, options and difficulty, retire or restore it, and read the votes on turns built from TMDB. Players never see it.
+
+- **Login.** Both values go to the server once (`POST /admin/login`) and are compared in constant time; a wrong or missing one gets the same answer, which doesn't say which. Neither is stored in the browser.
+- **Admin token.** The server returns a token that lasts one hour, signed with the admin key; the page keeps it in `sessionStorage`, so closing the tab ends the session. It opens only the `/admin/*` routes: no room, no MQTT topic, no TMDB call. Room tokens, the screen's included, can't reach `/admin/*`.
+- **Rotating.** Changing `SecretAdminKey` closes the page to the old key and ends every admin session at once.
