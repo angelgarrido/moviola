@@ -84,6 +84,15 @@ export const fetchEmojiPlot = (session: Session, film: number): Promise<string |
 				Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null,
 			)
 
+/**
+ * The TMDB ids of the films the bank has emojis for, so an «Emojis» turn can draw one of them. Demo
+ * mode: none, since every demo film gets the same made-up emojis anyway.
+ */
+export const fetchEmojiFilms = (session: Session): Promise<number[]> =>
+	DEMO
+		? Promise.resolve([])
+		: post<{ films?: unknown }>('quiz/emoji-films', {}, session.token).then((data) => (Array.isArray(data.films) ? data.films.filter((id): id is number => Number.isInteger(id)) : []))
+
 /** A lightning round's vote counts, anonymous; demo mode only shows them in the console */
 export const sendBankVotes = (session: Session, votes: BankVoteCounts[]): Promise<void> =>
 	DEMO ? Promise.resolve(console.info('Votos del banco', votes)) : post('quiz/votes', { votes }, session.token).then(() => undefined)

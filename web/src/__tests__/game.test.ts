@@ -1378,6 +1378,61 @@ describe('emoji turns («Emojis»)', () => {
 	})
 })
 
+describe('drawing a film the bank has emojis for («Emojis»)', () => {
+	const PLOT = '🦈🩸🏖️👥'
+
+	/**
+	 * A game whose bank lists one film with an emoji plot: the one at the bottom of the pool, which a
+	 * plain draw would take last. A draw of 0.01 picks the first chosen kind, 0.99 the last.
+	 */
+	async function listedGame(options: { inPool?: boolean; draw?: number; fails?: boolean } = {}) {
+		const asked: number[] = []
+		let lists = 0
+		let ref: { pool: { id: number }[] } | null = null
+		let listed = -1
+		const emojiFilms: Deps['emojiFilms'] = async () => {
+			lists++
+			if (options.fails) throw new Error('offline')
+			listed = options.inPool === false ? 999999 : ref!.pool[0].id
+			return [listed]
+		}
+		const emojis: Deps['emojis'] = async (film) => {
+			asked.push(film.id)
+			return film.id === listed ? PLOT : null
+		}
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.01, played: new Set(), onChange: () => {}, emojis, emojiFilms }, 'TEST1')
+		ref = game as unknown as { pool: { id: number }[] }
+		while (game.snap.teams.length < 2) game.addTeam()
+		game.setOptions({ rounds: 3, aloud: false, clues: ['emoji', 'frame'], answerTime: 0, lightning: 0 })
+		await game.start()
+		return { game, s: game.snap, asked, listed: () => listed, lists: () => lists }
+	}
+
+	it('an «Emojis» turn takes a listed film from the pool, even when the plain draw would take another', async () => {
+		const { game, s, asked, listed } = await listedGame()
+		expect(secret(game).id).toBe(listed())
+		expect(asked).toEqual([listed()])
+		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, extra: [] })
+		expect((game as unknown as { pool: { id: number }[] }).pool.some((movie) => movie.id === listed())).toBe(false)
+	})
+
+	it.each([
+		['no listed film is in the pool', { inPool: false }],
+		['the list cannot be read', { fails: true }],
+	])('draws as usual when %s, and the turn falls back to the frame', async (_, options) => {
+		const { s, game, listed } = await listedGame(options)
+		expect(secret(game).id).not.toBe(listed())
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+
+	it('draws as usual when the turn rolls another kind, without asking for the emojis', async () => {
+		const { game, listed, asked } = await listedGame({ draw: 0.99 })
+		expect(secret(game).id).not.toBe(listed())
+		expect(asked).toEqual([])
+	})
+})
+
 describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)', () => {
 	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes' }
 	const PLOT = '🦈🩸🏖️👥'

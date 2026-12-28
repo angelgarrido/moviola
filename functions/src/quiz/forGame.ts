@@ -3,7 +3,7 @@
 // that film above the question, except when the film is the answer (a quote). The
 // screen builds the options; the answer travels with them but only ever to the screen.
 
-import { AnswerType, type Question, QuestionKind } from './model.js'
+import { AnswerType, type Question, QuestionKind, QuestionStatus } from './model.js'
 import { voteFactor } from './ranking.js'
 import type { BankStore } from './store.js'
 
@@ -116,4 +116,17 @@ export function emojiPlots(questions: Question[]): GameEmojiPlot[] {
 		plots.push({ id: q.id, film: Number(film[1]), emojis: q.body.emojis })
 	}
 	return plots
+}
+
+/**
+ * The films with an active emoji plot, once each, so the screen can draw one of them for an «Emojis»
+ * turn: few films have one, and a film drawn at random almost never does.
+ */
+export function emojiFilmIds(plots: Pick<Question, 'about' | 'status'>[]): number[] {
+	const films = new Set<number>()
+	for (const plot of plots) {
+		const film = /^film:(\d+)$/.exec(plot.about)
+		if (film && plot.status === QuestionStatus.Active) films.add(Number(film[1]))
+	}
+	return [...films]
 }
