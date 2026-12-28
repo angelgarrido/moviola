@@ -61,6 +61,14 @@
 - Un rebote, de película o de línea, va a un solo equipo y una sola vez. Con dos equipos pasa solo al otro. Con tres o más hay que pedirlo: sale el botón «¡Rebote!» y se lo lleva el primero que lo pulse; si nadie lo pulsa en 10 segundos, no hay rebote.
 - Robo: mientras otro equipo adivina, cualquiera puede pulsar ¡Robo! (2 por equipo y partida). Si acierta se lleva los puntos de la película y la coloca en su línea; cada fallo, de película o de línea, le resta 3. Durante un robo siguen valiendo los rebotes.
 
+### Modo solitario
+
+- En el paso de los equipos, «Modo solitario» deja un solo equipo: juegas tú solo, con un móvil de mando y la tele de pantalla.
+- Se juega igual, con el mismo número de rondas y los mismos puntos, pero sin rivales: no hay robos ni rebotes. Si fallas o dices «No lo sé», no se la lleva nadie y pasas a colocarla en tu línea.
+- En voz alta, tú pulsas «¡Lo sé!», la dices, la destapas y dices con sinceridad si acertaste. Si prefieres que lo juzgue el juego, elige escribir el título en los ajustes.
+- Ronda relámpago en solitario: cada acierto vale 1 punto y no hay puntos por más aciertos ni por ser el más rápido; acertar las 5 («¡pleno!») vale 1 punto más.
+- Al acabar, la tele enseña tu récord en esa pantalla y avisa si lo has batido («¡Nuevo récord!»). Se guarda en el navegador de la tele.
+
 ### Películas
 
 - Películas: cada categoría saca las suyas de las más votadas en TMDB, a elegir entre «Muy conocidas» (unas 300), «Conocidas» (unas 1.000, por defecto) y «Para cinéfilos» (unas 3.000). Con «Sin cortos», activado por defecto, se dejan fuera las películas de menos de 30 minutos.

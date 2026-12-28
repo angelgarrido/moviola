@@ -26,6 +26,7 @@ const HOST_KEY = 'moviolaHost'
 /** Also in the tab: a phone that reloads goes back in with its token, as its invite has expired by then */
 const PAD_SESSION_KEY = 'moviolaPadSession'
 const PLAYED_KEY = 'moviolaPlayed'
+const SOLO_BEST_KEY = 'moviolaSoloBest'
 /** Enough for many evenings; past it the oldest are forgotten first */
 const PLAYED_LIMIT = 3000
 /** Bank questions this screen showed lately, so the next games ask others */
@@ -221,6 +222,7 @@ async function host(session: Session, saved?: unknown) {
 			soundtrack: makeSoundtrack(session.token),
 			emojis: (film) => fetchEmojiPlot(session, film.id),
 			bank: questionBank(session),
+			soloBest: soloBest(),
 		},
 		session.room,
 	)
@@ -356,6 +358,28 @@ function questionBank(session: Session): QuestionBank {
 					// without storage they are only remembered until the page closes
 				}
 			},
+		},
+	}
+}
+
+/** The solo player's best score on this screen; without storage it lasts until the page closes */
+function soloBest() {
+	let best: number | null = null
+	try {
+		const stored = Number.parseInt(localStorage.getItem(SOLO_BEST_KEY) ?? '', 10)
+		if (Number.isInteger(stored)) best = stored
+	} catch {
+		// nothing remembered: the first solo game sets the record
+	}
+	return {
+		get: () => best,
+		set(score: number) {
+			best = score
+			try {
+				localStorage.setItem(SOLO_BEST_KEY, String(score))
+			} catch {
+				// kept in memory only
+			}
 		},
 	}
 }

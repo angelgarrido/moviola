@@ -18,6 +18,8 @@ export function tvLine(s: Snapshot): Narration | null {
 	if (s.phase === 'pass') return info(counting(s) ? `Le toca a ${actor}: ¡acción en ${seconds(s)} segundos!` : `Le toca a ${actor}: que pulse «¡Acción!»`)
 	if (s.phase === 'lightning' && s.lightning) {
 		const l = s.lightning
+		if (l.done && s.teams.length === 1) return info(l.done.perfect ? 'Fin de la ronda relámpago · ¡pleno! +1' : `Fin de la ronda relámpago · ${l.done.right[0] ?? 0} de ${l.total}`)
+		if (s.teams.length === 1) return info(`Ronda relámpago · pregunta ${l.index + 1} de ${l.total}`)
 		if (l.done) return info(l.done.bonus === null ? 'Fin de la ronda relámpago · nadie acertó' : `Fin de la ronda relámpago · bonus para ${s.teams[l.done.bonus]?.name ?? ''}`)
 		return info(`Ronda relámpago · pregunta ${l.index + 1} de ${l.total} · responded todos a la vez`)
 	}
@@ -40,8 +42,9 @@ export function tvLine(s: Snapshot): Narration | null {
 	}
 	if (s.phase === 'guess' && s.guess) {
 		const g = s.guess
-		if (g.answer) return info(`«${g.answer.title}»${g.answer.saga ? ` (saga ${g.answer.saga})` : ''} · ¿lo ha dicho bien ${actor}?`)
-		if (g.claimed) return info(`¡${actor} lo sabe! Escuchad su respuesta`)
+		const solo = s.teams.length === 1
+		if (g.answer) return info(`«${g.answer.title}»${g.answer.saga ? ` (saga ${g.answer.saga})` : ''} · ${solo ? '¿la has acertado? Sé sincero' : `¿lo ha dicho bien ${actor}?`}`)
+		if (g.claimed) return info(solo ? '¡La sabes! Dila en voz alta y destápala' : `¡${actor} lo sabe! Escuchad su respuesta`)
 		const worth = g.worth != null ? ` · vale ${g.worth}` : ''
 		if (g.hinting) return info(`Moviola en marcha${worth}`)
 		if (s.kind === 'rebound') return info(`Rebote para ${actor}${worth}`)
@@ -69,6 +72,11 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 	if (s.phase === 'place') return info(ours ? 'Colocad la película en vuestra línea: tocad un hueco y confirmad.' : `${actor} está colocando la película.`)
 	if (s.phase !== 'guess' || !s.guess) return null
 	const g = s.guess
+	// Alone, the player answers and judges: nobody else is in the room to do it
+	if (ours && s.teams.length === 1) {
+		if (g.answer) return info('¿Era esa? Sé sincero: Acertó, Solo la saga o Falló.')
+		if (g.claimed) return info('Dila en voz alta y pulsa «Destapar».')
+	}
 	if (ours) {
 		if (g.answer) return info('Un rival decide si la habéis acertado.')
 		if (g.claimed) return info('Decid la película en voz alta. Un rival la destapará.')
