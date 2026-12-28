@@ -5,6 +5,8 @@
 // which the screen fetches before the round (`directorFilms`). The question bank adds its own
 // (`fromBank`), which the screen fetches for the films seen so far.
 
+import { isLiteralTitle } from './titleLiteral'
+
 export type LightningKind = 'year' | 'first' | 'original' | 'spanish' | 'character' | 'actor' | 'face' | 'frame' | 'revenue' | 'rating' | 'director'
 
 /** A film as the round needs it: what a game already has after loading it */
@@ -151,6 +153,15 @@ function choice(right: string, wrong: string[], random: () => number): { options
 
 const hasOriginal = (film: LightningFilm) => !!film.original && plain(film.original) !== plain(film.title)
 
+/**
+ * The films a title question may ask about: those whose Spanish title changed the meaning, which only
+ * knowing the film answers, or all of them when none did. A literal one still serves as a wrong option.
+ */
+function titleQuestionFilms(candidates: LightningFilm[]): LightningFilm[] {
+	const loose = candidates.filter((film) => !isLiteralTitle(film.original!, film.title))
+	return loose.length ? loose : candidates
+}
+
 /** A character that doesn't give the film away and is a person on screen, not only a voice */
 function usableCharacter(character: string, film: LightningFilm): string | null {
 	const clean = character.replace(/\((voz|voice)\)/gi, '').trim()
@@ -256,7 +267,7 @@ function build(
 		case 'original': {
 			const candidates = films.filter(hasOriginal)
 			if (candidates.length < 4) return null
-			const film = pick(open(candidates), random)
+			const film = pick(open(titleQuestionFilms(candidates)), random)
 			if (!film) return null
 			const built = choice(
 				film.original!,
@@ -269,7 +280,7 @@ function build(
 			// The reverse of `original`; the film is the answer, so no header names it
 			const candidates = films.filter(hasOriginal)
 			if (candidates.length < 4) return null
-			const film = pick(open(candidates), random)
+			const film = pick(open(titleQuestionFilms(candidates)), random)
 			if (!film) return null
 			const built = choice(
 				film.title,
