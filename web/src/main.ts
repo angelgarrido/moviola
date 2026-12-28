@@ -161,16 +161,25 @@ function home() {
 	}
 	// Demo mode has no server, so nobody to ask for a code
 	if (!DEMO && !savedHostCode()) codeField.hidden = false
+	// Enter (the OK key on a TV keyboard) creates the game straight from the code field
+	codeInput.addEventListener('keydown', (event) => {
+		if (event.key !== 'Enter') return
+		event.preventDefault()
+		create.click()
+	})
 	create.addEventListener('click', async () => {
 		const code = DEMO ? '' : codeInput.value.trim() || savedHostCode()
 		if (!DEMO && !code) return askForCode('Escribe el código de anfitrión.')
 		create.disabled = true
+		// Shows at once that the press was taken: creating the room takes a moment
+		create.textContent = 'Creando partida…'
 		try {
 			const session = await createRoom(code)
 			saveHostCode(code)
 			await host(session)
 		} catch (error) {
 			create.disabled = false
+			create.textContent = 'Crear partida'
 			if (error instanceof ApiError && error.status === 403) {
 				// The saved code no longer works (it was changed, or mistyped): ask again
 				saveHostCode('')
