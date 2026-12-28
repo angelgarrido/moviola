@@ -2474,6 +2474,93 @@ describe('the lightning round («ronda relámpago»)', () => {
 		expect(fetched.every((titles) => titles.join() === 'Otra')).toBe(true)
 	})
 
+	describe('films beyond the ones played', () => {
+		/** A catalogue of 200 films over 10 pages, so the decks have pages left when the round comes; details as in the demo */
+		/** `failExtras`: every discover call fails once the turn's details are asked for, so only the round's page fails */
+		const wideTmdb = (calls: string[] = [], failExtras = false): Deps['tmdb'] => {
+			let turnLoaded = false
+			return async (path, params = {}) => {
+				calls.push(`${path} ${JSON.stringify(params)}`)
+				if (path.startsWith('/movie/')) turnLoaded = true
+				if (path === '/discover/movie') {
+					if (failExtras && turnLoaded) throw new Error('TMDB caído')
+					const page = Number(params.page ?? 1)
+					const results = Array.from({ length: 20 }, (_, i) => (page - 1) * 20 + i + 1).map((id) => ({
+						id,
+						title: `Película ${id}`,
+						original_title: `Movie ${id}`,
+						release_date: `${1950 + (id % 70)}-06-01`,
+						poster_path: `demo:${id}:poster`,
+						backdrop_path: `demo:${id}:0`,
+					}))
+					return { total_pages: 10, total_results: 200, results }
+				}
+				return demoTmdb(path, params)
+			}
+		}
+		/** Solo, a round after the first turn: only two films seen, the first card and the turn's */
+		async function soloRound(tmdb: Deps['tmdb'], options: Partial<Options> = {}) {
+			const game = new Game({ tmdb, ...steppedTime(), random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1')
+			game.playSolo()
+			game.setOptions({ rounds: 3, aloud: true, clues: ['frame'], answerTime: 0, lightning: 1, ...options })
+			await game.start()
+			const s = game.snap
+			const finishTurn = async () => {
+				await game.command(s.actor, { a: 'giveup' })
+				await game.command(s.actor, { a: 'skip' })
+				await game.command(s.owner, { a: 'next' })
+			}
+			return { game, s, finishTurn }
+		}
+
+		it('a round after one solo turn asks about at least four different films', async () => {
+			const { game, s, finishTurn } = await soloRound(wideTmdb())
+			expect((game as any).films).toHaveLength(2)
+			await finishTurn()
+			expect(s.phase).toBe('lightning')
+			const questions = (game as any).blitz.questions as { film?: string; question: { options: string[] } }[]
+			expect(questions).toHaveLength(5)
+			// A question is about its film, or, comparing films («which came first»), about those in its options
+			const titles = new Set([...(game as any).films, ...(game as any).extraFilms].map((f: LightningFilm) => f.title))
+			const about = new Set(questions.flatMap((q) => (q.film ? [q.film] : q.question.options.filter((o) => titles.has(o)))))
+			expect(about.size).toBeGreaterThanOrEqual(4)
+		})
+
+		it('takes the extra films from a page of the chosen categories, never a film still in the deck, and keeps them out of later turns', async () => {
+			const calls: string[] = []
+			const { game, s, finishTurn } = await soloRound(wideTmdb(calls), { cats: [8] })
+			const deckBefore = new Set([...((game as any).pool as { id: number }[])].map((m) => m.id))
+			const turnFilm = secret(game).id
+			await finishTurn()
+			expect(s.phase).toBe('lightning')
+			const extras = (game as any).extraFilms as LightningFilm[]
+			expect(extras.length).toBeGreaterThanOrEqual(3)
+			expect(extras.length).toBeLessThanOrEqual(6)
+			for (const extra of extras) {
+				expect(deckBefore.has(extra.id!)).toBe(false)
+				expect(extra.id).not.toBe(turnFilm)
+				expect((game as any).seen.has(extra.id)).toBe(true) // so no refill brings it as a turn
+				expect(extra.cast.length).toBeGreaterThan(0) // from its details call
+			}
+			const discovers = calls.filter((call) => call.startsWith('/discover/movie '))
+			expect(discovers.at(-1)).toContain('"with_genres":28') // the chosen category's deck
+			// The round over, no later turn plays an extra film
+			const extraIds = new Set(extras.map((f) => f.id))
+			const pool = [...((game as any).pool as { id: number }[]), ...((game as any).replays as { id: number }[])]
+			expect(pool.some((m) => extraIds.has(m.id))).toBe(false)
+		})
+
+		it('falls back to the films seen when the extra films fail to load', async () => {
+			const { game, s, finishTurn } = await soloRound(wideTmdb([], true))
+			const seen = new Set(((game as any).films as LightningFilm[]).map((f) => f.title))
+			await finishTurn()
+			expect((game as any).extraFilms).toEqual([])
+			expect(s.phase).toBe('lightning')
+			const films = ((game as any).blitz.questions as { film?: string }[]).map((q) => q.film).filter(Boolean)
+			expect(films.every((title) => seen.has(title!))).toBe(true)
+		})
+	})
+
 	it('never shows the answer before the reveal', async () => {
 		const { s, finishTurn, game } = await lightningGame()
 		await finishTurn()
