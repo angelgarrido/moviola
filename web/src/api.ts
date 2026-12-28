@@ -109,10 +109,10 @@ const filmIds = (list: unknown): number[] => (Array.isArray(list) ? list.filter(
  * The TMDB ids of the films the bank has content for, per looked-up kind, so an «Emojis», «Quiz» or
  * «Curiosidades» turn can draw one of them. Demo mode: none, since every demo film gets made-up content anyway.
  */
-export const fetchContentFilms = (session: Session): Promise<ContentFilms> =>
+export const fetchContentFilms = (session: Session, cats: number[]): Promise<ContentFilms> =>
 	DEMO
 		? Promise.resolve({ emoji: [], quiz: [], curiosities: [] })
-		: post<{ films?: Partial<Record<keyof ContentFilms, unknown>> }>('quiz/content-films', {}, session.token).then(({ films }) => ({
+		: post<{ films?: Partial<Record<keyof ContentFilms, unknown>> }>('quiz/content-films', { cats }, session.token).then(({ films }) => ({
 				emoji: filmIds(films?.emoji),
 				quiz: filmIds(films?.quiz),
 				curiosities: filmIds(films?.curiosities),

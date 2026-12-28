@@ -262,7 +262,7 @@ async function host(session: Session, saved?: unknown) {
 			onChange: publish,
 			soundtrack: makeSoundtrack(session.token),
 			emojis: (film) => fetchEmojiPlot(session, film.id),
-			contentFilms: () => fetchContentFilms(session),
+			contentFilms: (cats) => fetchContentFilms(session, cats),
 			turnQuestions: (film) => fetchTurnQuestions(session, film.id),
 			bank: questionBank(session),
 			soloBest: soloBest(),

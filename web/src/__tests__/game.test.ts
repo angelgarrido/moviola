@@ -1433,6 +1433,94 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 	})
 })
 
+describe('the content-aware draw: a listed kind draws from every film the bank has it for', () => {
+	const PLOT = '🦈🩸🏖️👥'
+	/** Ten catalog pages of 20 films; the details of any of them, as TMDB gives them */
+	const catalog = (pages: number, requested: number[] = []): Tmdb => {
+		const discover = pagedTmdb(pages, requested)
+		return async (path, params = {}) => {
+			const detail = /^\/movie\/(\d+)$/.exec(path)
+			if (!detail) return discover(path, params)
+			const id = Number(detail[1])
+			const page = Math.floor(id / 100)
+			const n = id % 100
+			if (page < 1 || page > pages || n >= 20) return demoTmdb('/movie/999999', params)
+			return {
+				...(await demoTmdb(`/movie/${(id % 40) + 1}`, params)),
+				belongs_to_collection: null,
+				title: `P${page}-${n}`,
+				original_title: `P${page}-${n}`,
+				release_date: `${1950 + n}-01-01`,
+				backdrop_path: `demo:${id}:0`,
+				vote_count: 5000,
+				runtime: 100,
+			}
+		}
+	}
+
+	async function listedGame(listed: number[], options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
+		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? PLOT : null)
+		const contentFilms: Deps['contentFilms'] = async () => ({ emoji: listed, quiz: [], curiosities: [] })
+		return newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false, clues: ['emoji'], ...options }, 2, { tmdb: catalog(10), emojis, contentFilms, ...deps })
+	}
+
+	async function playTurns(game: Game, turns: number) {
+		const s = game.snap
+		const films: { id: number; kind?: ClueKind }[] = []
+		for (let turn = 0; turn < turns; turn++) {
+			films.push({ id: secret(game).id, kind: s.clue?.kind })
+			await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'skip' })
+			await game.command(s.owner, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		return films
+	}
+
+	it('plays every listed film once, wherever it sits in the catalog, not only those in the pages fetched', async () => {
+		// One film per page from page 3 on: the deck's first refill brings two pages, which hold none of them
+		const listed = [305, 410, 515, 601, 707, 812, 903, 1019]
+		const { game, s } = await listedGame(listed)
+		const films = await playTurns(game, 8)
+		expect(s.phase).toBe('end')
+		expect(films.map((f) => f.kind)).toEqual(Array(8).fill('emoji'))
+		expect(films.map((f) => f.id).sort((a, b) => a - b)).toEqual(listed)
+	})
+
+	it('never draws a listed film outside the chosen categories, and plays the turn with a film that fits', async () => {
+		// «Acción» (genre 28): the catalog's details carry the demo genres, never 28, and the listed film is on no page read
+		const { game, s } = await listedGame([905], { cats: [8], clues: ['emoji', 'frame'] }, { random: () => 0.01 })
+		expect(secret(game).id).not.toBe(905)
+		expect(s.clue).toBeUndefined()
+		expect(s.frame?.path).toBeTruthy()
+	})
+
+	it('prefers listed films not played in earlier games, and replays one only when none is left', async () => {
+		const played = new Set([305, 410])
+		const { game } = await listedGame([305, 410, 515], {}, { played })
+		const films = await playTurns(game, 3)
+		expect(films.map((f) => [f.id, f.kind])).toEqual([
+			[515, 'emoji'],
+			[expect.any(Number), 'emoji'],
+			[expect.any(Number), 'emoji'],
+		])
+		expect(new Set(films.map((f) => f.id))).toEqual(new Set([305, 410, 515]))
+	})
+
+	it('asks for the lists once per game, with the chosen categories', async () => {
+		const asked: number[][] = []
+		const contentFilms: Deps['contentFilms'] = async (cats) => {
+			asked.push(cats)
+			return { emoji: [305, 410, 515, 601], quiz: [], curiosities: [] }
+		}
+		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => PLOT })
+		await playTurns(game, 8)
+		expect(s.phase).toBe('end')
+		await game.start()
+		expect(asked).toEqual([[0], [0]])
+	})
+})
+
 describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)', () => {
 	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes' }
 	const PLOT = '🦈🩸🏖️👥'
