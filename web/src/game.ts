@@ -13,6 +13,7 @@ import {
 	fromBank,
 	LIGHTNING_QUESTIONS,
 	type LightningFilm,
+	type LightningQuestion,
 	perFilmCap,
 	pickBank,
 	textKey,
@@ -20,7 +21,7 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
+import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, PosterEffect, Snapshot, SoundtrackClip, Team, Tmdb, Tone } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = {
@@ -238,6 +239,10 @@ interface Turn {
 	ownerPoints: number
 	busy: boolean
 	log: LogLine[]
+	/** The bank content this turn shows, the scores when it started and who answered right or wrong, for the results. Missing in older saves. */
+	bank?: string[]
+	scores?: number[]
+	answers?: Record<number, boolean>
 }
 
 /** Running since `since` (null when stopped) on top of `base`; `run` cancels a superseded tick */
@@ -307,6 +312,7 @@ export interface SavedGame {
 	frameId: number
 	/** Films already seen in this game, for the lightning round; missing in older saves */
 	films?: LightningFilm[]
+	played?: PlayedQuestion[]
 }
 
 /** Checks the whole shape before anything is touched: a half-applied restore would leave the screen broken */
@@ -345,6 +351,8 @@ export class Game {
 	 * later with its year given away.
 	 */
 	private films: LightningFilm[] = []
+	/** Every question of this game so far, in play order, for the results (`Snapshot.played`) */
+	private played: PlayedQuestion[] = []
 	/** The best-known films of each director seen, by TMDB person id, fetched before a lightning round */
 	private directorFilms = new Map<number, string[]>()
 	/**
@@ -507,6 +515,7 @@ export class Game {
 			fxId: this.fxId,
 			frameId: this.frameId,
 			films: this.films,
+			played: this.played,
 		})
 	}
 
@@ -527,6 +536,7 @@ export class Game {
 		this.fxId = saved.fxId
 		this.frameId = saved.frameId
 		this.films = saved.films ?? []
+		this.played = saved.played ?? []
 		this.pendingFx = []
 		// The lightning round's questions and picks died with the old page: the game goes on without the rest of it
 		if (this.snap.phase === 'lightning') {
@@ -594,6 +604,7 @@ export class Game {
 		this.bankPool = []
 		this.bankAsked.clear()
 		this.bankUsed.clear()
+		this.played = []
 		this.yearHints.clear()
 		this.usedYearHints.clear()
 		this.lightningAsked.clear()
@@ -772,6 +783,9 @@ export class Game {
 				ownerPoints: 0,
 				busy: false,
 				log: [],
+				bank: picked?.review?.map((item) => item.id),
+				scores: s.teams.map((team) => team.score),
+				answers: {},
 			}
 		} catch (error) {
 			if (this.gameId !== game) return
@@ -1346,6 +1360,7 @@ export class Game {
 	private reveal() {
 		const s = this.snap
 		const { movie, main, pos, log } = this.current!
+		this.recordTurn(this.current!)
 		s.phase = 'reveal'
 		s.place = undefined
 		s.timer = undefined
@@ -1364,6 +1379,7 @@ export class Game {
 		if (s.turn >= s.opts.rounds * s.teams.length) {
 			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
 			this.reviewBank()
+			s.played = structuredClone(this.played)
 			this.current = null
 			this.keepSoloBest()
 			this.fx('end')
@@ -1611,6 +1627,7 @@ export class Game {
 		// Who chose what, only now: while asked, a team could copy another's answer
 		const picks = this.snap.teams.map((team) => blitz.picks.get(team.id)?.i ?? null)
 		this.snap.lightning!.reveal = { answer, right: right.sort((a, b) => a - b), picks }
+		this.recordLightning(blitz.questions[index].question, answer, picks)
 		this.snap.timer = undefined
 		const wait = LIGHTNING_SHOW_MS
 		// The phones draw this countdown on their «Siguiente», which skips it (`skipLightningWait`)
@@ -1724,6 +1741,7 @@ export class Game {
 		})
 		this.bankShown.clear()
 		this.snap.bankReview = undefined
+		this.snap.played = undefined
 		for (let from = 0; from < counts.length; from += VOTES_PER_REQUEST) this.deps.bank?.votes(counts.slice(from, from + VOTES_PER_REQUEST))
 	}
 
@@ -2046,6 +2064,35 @@ export class Game {
 		this.current!.log.push({ text, tone })
 	}
 
+	/** A turn for the results, at its reveal: its answer, and each team's verdict and points over the turn */
+	private recordTurn(turn: Turn) {
+		const s = this.snap
+		const { movie } = turn
+		const kind = turn.clue?.[0].kind ?? 'frame'
+		const film = `${movie.title} (${movie.year})`
+		const quiz = turn.clue?.[0].kind === 'quiz' ? turn.clue[0] : null
+		const results = s.teams.flatMap((team) => {
+			const ok = turn.answers?.[team.id] ?? null
+			const points = turn.scores ? team.score - (turn.scores[team.id] ?? 0) : 0
+			return ok !== null || points ? [{ team: team.id, ok, points }] : []
+		})
+		this.played.push({
+			round: 'turn',
+			kind: CLUE_KINDS.find((k) => k.id === kind)?.name ?? kind,
+			text: quiz ? quiz.text : '¿Qué película es?',
+			answer: quiz && turn.quiz ? `${quiz.options[turn.quiz.answer]} · ${film}` : film,
+			results,
+			...(turn.bank?.length ? { bank: turn.bank } : {}),
+		})
+	}
+
+	/** A lightning question for the results, once judged: every team, right, wrong or without an answer */
+	private recordLightning(question: LightningQuestion, answer: number, picks: (number | null)[]) {
+		const text = question.quote ? `${question.text} «${question.quote.line}»` : question.text
+		const results = picks.map((pick, team) => ({ team, ok: pick === null ? null : pick === answer, points: pick === answer ? POINTS.lightning : 0 }))
+		this.played.push({ round: 'lightning', kind: 'Ronda relámpago', text, answer: question.options[answer], results, ...(question.bank ? { bank: [question.bank] } : {}) })
+	}
+
 	/** An answer judged, for the TV's check or cross: the team, and the points it earned with it */
 	private verdict(teamId: number, right: boolean, points: number) {
 		this.pendingFx.push({ id: ++this.fxId, kind: 'verdict', team: teamId, ok: right, text: right ? signed(points) : '0' })
@@ -2053,6 +2100,9 @@ export class Game {
 
 	/** Los efectos se acumulan y viajan juntos en la siguiente instantánea */
 	private fx(kind: Fx['kind'], team?: number, text?: string) {
+		// A turn's verdicts for the results; a right answer after a wrong try counts as right
+		const answers = this.current?.answers
+		if (answers && team != null && (kind === 'correct' || kind === 'wrong')) answers[team] = answers[team] === true || kind === 'correct'
 		this.pendingFx.push({ id: ++this.fxId, kind, team, text })
 	}
 

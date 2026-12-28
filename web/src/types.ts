@@ -187,8 +187,29 @@ export interface Snapshot {
 	 * the anonymous totals of the phones' votes, to vote on them at leisure. Only in the `end` phase.
 	 */
 	bankReview?: { id: string; text: string; answer: string; film?: { title: string; poster?: string }; votes: Record<BankVote, number> }[]
+	/**
+	 * The results screen's list of every question of the game in play order: each turn and each lightning
+	 * question, with its answer and how each team did. Only in the `end` phase: it names every title.
+	 */
+	played?: PlayedQuestion[]
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
+}
+
+/** One question of the game, as the results screen lists it */
+export interface PlayedQuestion {
+	round: 'turn' | 'lightning'
+	/** The turn's clue kind («Fotograma», «Quiz»…) or «Ronda relámpago» */
+	kind: string
+	text: string
+	answer: string
+	/**
+	 * The teams that answered, or that scored in the turn: `ok` null for no answer (a lightning team that
+	 * didn't pick, a team that only placed the card); `points`, what the question or turn earned it.
+	 */
+	results: { team: number; ok: boolean | null; points: number }[]
+	/** The ids of the bank content it showed, to vote on in `bankReview` */
+	bank?: string[]
 }
 
 /** One-off effect: confetti, the announcer card, points that jump… */
