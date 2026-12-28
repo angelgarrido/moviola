@@ -12,6 +12,8 @@ import { emojiEntity } from './emoji.js'
 import { anthropicProvider } from './llm/anthropic.js'
 import { promptLoader } from './prompts.js'
 import type { RouterDeps } from './router.js'
+import { weeklySeed as buildAndQueueSeed } from './seed.js'
+import { seedTmdb } from './seedTmdb.js'
 import { FILM_SITES } from './sites.js'
 import { filmFromTmdb, personFromTmdb } from './tmdb.js'
 import { writeEntity } from './write.js'
@@ -117,4 +119,17 @@ export async function nightly() {
 		await send(Resource.QuizCollectQueue.url, job)
 	}
 	return { queued: runs.length }
+}
+
+/** Every week: the seed lists again, queueing only what the bank has never run (seed.ts) */
+export async function weeklySeed() {
+	const summary = await buildAndQueueSeed({
+		store,
+		tmdb: seedTmdb(Resource.SecretTmdbToken.value),
+		queueCollect: (job) => send(Resource.QuizCollectQueue.url, job),
+		now: () => new Date(),
+	})
+	// The run's record: what was listed, already known, queued and left for a later week
+	console.log(JSON.stringify({ job: 'weeklySeed', ...summary }))
+	return summary
 }

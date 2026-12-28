@@ -12,6 +12,7 @@ flowchart TD
     N["Nightly job, 04:00<br/>films that waited for the daily cap"] --> Q
     M["By hand<br/>npm run quiz:enqueue"] --> Q
     SD["Seed, by the owner<br/>npm run quiz:seed -- --queue"] --> Q
+    W["Weekly seed, Mon 03:00 UTC<br/>the seed lists again,<br/>only entities never run, up to the cap"] --> Q
     Q[("Collect queue")] --> C
 
     subgraph C["1–2 · Collect worker (one film per run)"]
@@ -49,7 +50,7 @@ flowchart TD
 
 ### Who starts the work
 
-A film or a person enters the **collect queue** in four ways: from the seed lists, when the owner runs `npm run quiz:seed -- <file> --queue` (without `--queue` it only builds the file), when a game starts with films that need questions (coming with the game's route), from the **nightly job** for films that waited because the day's cap was used up, or **by hand** (`npm run quiz:enqueue -- <tmdb ids>`, with `--again` to ignore the exhausted mark).
+A film or a person enters the **collect queue** in five ways: from the seed lists, when the owner runs `npm run quiz:seed -- <file> --queue` (without `--queue` it only builds the file), from the **weekly seed**, which builds the lists again every Monday and queues only the entities the bank has never run (at most the daily cap; nothing with the kill switch off), when a game starts with films that need questions (coming with the game's route), from the **nightly job** for films that waited because the day's cap was used up, or **by hand** (`npm run quiz:enqueue -- <tmdb ids>`, with `--again` to ignore the exhausted mark).
 
 **People** go through the same steps, with these differences: TMDB gives the name, birth year and five best known films; the queries are the person templates, without the year; the extract prompt keeps only facts about the person's public life and work (never health, sexuality or family not made public by them); no quote pages are read; and every question is `about-person`, names the person, and is linked to their films (see [People](question-bank.md#people)). The target is 20 questions. Each film is one message; the worker takes one film at a time, two at most in parallel. A message that fails three times lands in a dead-letter queue, which fires an alarm.
 

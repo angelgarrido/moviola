@@ -52,6 +52,7 @@ Resources for each stage:
 - **`Data`** (`sst.aws.Dynamo`, `infra/data.ts`): the question bank's one table (`pk`/`sk`, on demand, TTL on `expiresAt`). Key layout in `functions/src/quiz/dynamoStore.ts`.
 - **`QuizCollectQueue`** and **`QuizWriteQueue`** (`sst.aws.Queue`, `infra/quiz.ts`), each with a dead-letter queue (`QuizCollectDLQ`, `QuizWriteDLQ`, three tries) and a worker (`functions/src/quiz/workers.ts`: `collect`, 14 min, and `write`, 10 min; one message at a time, at most two at once).
 - **`QuizNightly`** (`sst.aws.CronV2`): 04:00 Madrid, puts films that waited for the daily cap back in the collect queue.
+- **`QuizWeeklySeed`** (`sst.aws.CronV2`): Mondays 03:00 UTC, builds the seed lists again from TMDB and queues only the entities the bank has never run, at most the daily cap. Linked to `Data`, `QuizCollectQueue` and `SecretTmdbToken`.
 - **`QuizCollectDLQAlarm`**, **`QuizWriteDLQAlarm`** (CloudWatch): fire on the first dead-lettered message. No notification yet; they show in the console.
 
 Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS records in Route 53, which is global. `npm run remove -- --stage <stage>` deletes those as well.
