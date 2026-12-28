@@ -6,7 +6,7 @@
 
 import type { WriteJob } from './collect.js'
 import { AnswerType, CreatedBy, Domain, EntityKind, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
-import { type FactPlan, WORTH_WRITING } from './outputs.js'
+import { type CheckVerdict, type FactPlan, WORTH_WRITING } from './outputs.js'
 import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
 import type { BankStore, EntityItem, FactItem } from './store.js'
@@ -35,8 +35,13 @@ export type WriteSummary =
 			planned: number
 			skipped: number
 			written: number
+			/** Stored as written */
 			passed: number
+			/** Stored with the form the check corrected (marked `fixedByCheck`) */
+			fixed: number
 			rejected: number
+			/** Fixes code turned down: a changed answer, a broken rule or a malformed question */
+			fixFailed: number
 			dropped: number
 			reasons: string[]
 			/** Check rejections per question kind, to see whether some kinds fail more */
@@ -119,6 +124,39 @@ function numberAllowed(plan: Pick<FactPlan, 'answerType' | 'kinds'>): boolean {
 	return plan.answerType === AnswerType.Year || plan.kinds.includes(QuestionKind.Number)
 }
 
+/** The rules code holds on every written question, and again on one the check fixed */
+function allowedByCode(body: QuestionBody, plan: Pick<FactPlan, 'purpose' | 'answerType' | 'kinds'>, entity: EntityItem): boolean {
+	const purpose = purposeFor(entity, plan.purpose)
+	if (body.kind === QuestionKind.Emoji) return false // written only by the emoji step
+	if (body.kind === QuestionKind.Number && !numberAllowed(plan)) return false
+	if (purpose === QuestionPurpose.GuessFilm) return !namesFilm(body, entity)
+	if (purpose === QuestionPurpose.AboutPerson) return namesPerson(body, entity)
+	return true
+}
+
+/**
+ * What a question's content comes down to: the right answer, the number, or the lie. A fix may change
+ * the kind (a year as a number or as a choice), so a number and the same text compare alike.
+ */
+function answerKey(body: QuestionBody): string {
+	switch (body.kind) {
+		case QuestionKind.Number:
+			return normalise(String(body.answer))
+		case QuestionKind.TrueFalse:
+			// The statement is what is judged: only the same kind and verdict can keep it
+			return `true-false:${body.answer}`
+		case QuestionKind.Truths:
+			return normalise(body.lie)
+		default:
+			return normalise(body.answer)
+	}
+}
+
+/** The check may fix the form of a question, never its content: a fix keeps the answer or it is dropped */
+export function keepsAnswer(original: QuestionBody, fixed: QuestionBody): boolean {
+	return answerKey(original) === answerKey(fixed)
+}
+
 export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<WriteSummary> {
 	const entity = await deps.store.entity(job.entity)
 	if (!entity) return { outcome: 'nothing' }
@@ -154,6 +192,8 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	const done = (counts: {
 		written: number
 		passed: number
+		fixed?: number
+		fixFailed?: number
 		dropped: number
 		reasons: string[]
 		rejectedByKind?: Partial<Record<QuestionKind, number>>
@@ -162,10 +202,12 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		outcome: 'done' as const,
 		planned,
 		skipped,
+		fixed: 0,
+		fixFailed: 0,
 		rejectedByKind: {},
 		offPlan: { written: 0, rejected: 0 },
 		...counts,
-		rejected: counts.written - counts.passed,
+		rejected: counts.written - counts.passed - (counts.fixed ?? 0) - (counts.fixFailed ?? 0),
 		usage,
 		costUsd: estimateCostUsd(usage),
 	})
@@ -183,14 +225,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	usage = addUsage(usage, written)
 	// Code holds what the plan can't leave to the writer: only years as `number`, never the film's name
 	// when the film is the answer, and always the person's name when the question is about a person
-	const questions = written.output.questions.filter((q) => {
-		const plan = facts[q.fact].plan!
-		const purpose = purposeFor(entity, plan.purpose)
-		if (q.body.kind === QuestionKind.Number && !numberAllowed(plan)) return false
-		if (purpose === QuestionPurpose.GuessFilm) return !namesFilm(q.body, entity)
-		if (purpose === QuestionPurpose.AboutPerson) return namesPerson(q.body, entity)
-		return true
-	})
+	const questions = written.output.questions.filter((q) => allowedByCode(q.body, facts[q.fact].plan!, entity))
 	const dropped = written.output.dropped + written.output.questions.length - questions.length
 	for (const fact of facts) await deps.store.putFact({ ...fact, used: true })
 	if (!questions.length) return done({ written: 0, passed: 0, dropped, reasons: [] })
@@ -199,13 +234,36 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	const review = questions.map((q, i) => `${i}. ${describeBody(q.body)}\nHecho: ${facts[q.fact].statement}`).join('\n\n')
 	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, questions.length)
 	if (checked.ok) usage = addUsage(usage, checked)
-	const verdicts = checked.ok ? checked.output : questions.map(() => ({ ok: false, reason: 'check failed' }))
+	const verdicts: CheckVerdict[] = checked.ok ? checked.output : questions.map(() => ({ verdict: 'reject', reason: 'check failed' }))
 
-	// 4. Store what passed
+	// 4. Store what passed, and what the check fixed if code still allows it: the same fact (a fix carries
+	// none), the same answer, and every rule a written question is held to. No second call: a bad fix is lost.
 	let passed = 0
+	let fixed = 0
+	let fixFailed = 0
+	const reasons: string[] = []
+	const rejectedByKind: Partial<Record<QuestionKind, number>> = {}
+	const offPlan = { written: 0, rejected: 0 }
 	for (const [i, q] of questions.entries()) {
-		if (!verdicts[i].ok) continue
 		const fact = facts[q.fact]
+		const verdict = verdicts[i]
+		const suggested = fact.plan!.kinds.includes(q.body.kind)
+		if (!suggested) offPlan.written++
+		if (verdict.verdict === 'reject') {
+			rejectedByKind[q.body.kind] = (rejectedByKind[q.body.kind] ?? 0) + 1
+			if (!suggested) offPlan.rejected++
+			reasons.push(verdict.reason)
+			continue
+		}
+		let final = { body: q.body, difficulty: q.difficulty }
+		if (verdict.verdict === 'fix') {
+			if (!verdict.fixed || !keepsAnswer(q.body, verdict.fixed.body) || !allowedByCode(verdict.fixed.body, fact.plan!, entity)) {
+				fixFailed++
+				reasons.push(`fix dropped: ${verdict.reason}`)
+				continue
+			}
+			final = verdict.fixed
+		}
 		const question: Question = {
 			id: deps.newId(),
 			domain: Domain.Film,
@@ -215,8 +273,8 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 			category: QuestionCategory.Cinema,
 			type: QuestionType.Trivia,
 			topic: fact.topic,
-			difficulty: q.difficulty,
-			body: q.body,
+			difficulty: final.difficulty,
+			body: final.body,
 			sources: fact.sources,
 			...(fact.refersTo ? { refersTo: fact.refersTo } : {}),
 			timeSensitive: fact.timeSensitive,
@@ -226,6 +284,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 			prompt: written.prompt,
 			facts: [fact.id],
 			purpose: purposeFor(entity, fact.plan!.purpose),
+			...(verdict.verdict === 'fix' && checked.ok ? { fixedByCheck: { reason: verdict.reason, prompt: checked.prompt } } : {}),
 			createdAt: deps.now().toISOString(),
 			shown: 0,
 			asked: 0,
@@ -235,20 +294,8 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 			wrong: 0,
 		}
 		await deps.store.putQuestion(question)
-		passed++
+		if (verdict.verdict === 'fix') fixed++
+		else passed++
 	}
-	const rejectedByKind: Partial<Record<QuestionKind, number>> = {}
-	const offPlan = { written: 0, rejected: 0 }
-	for (const [i, q] of questions.entries()) {
-		const suggested = facts[q.fact].plan!.kinds.includes(q.body.kind)
-		if (!suggested) offPlan.written++
-		if (verdicts[i].ok) continue
-		rejectedByKind[q.body.kind] = (rejectedByKind[q.body.kind] ?? 0) + 1
-		if (!suggested) offPlan.rejected++
-	}
-	const reasons = verdicts
-		.filter((verdict) => !verdict.ok)
-		.map((verdict) => verdict.reason)
-		.slice(0, REASONS_LOGGED)
-	return done({ written: questions.length, passed, dropped, reasons, rejectedByKind, offPlan })
+	return done({ written: questions.length, passed, fixed, fixFailed, dropped, reasons: reasons.slice(0, REASONS_LOGGED), rejectedByKind, offPlan })
 }

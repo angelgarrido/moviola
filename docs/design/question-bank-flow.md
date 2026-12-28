@@ -36,12 +36,14 @@ flowchart TD
         P["Plan · Haiku<br/>worth 1–5, purpose, kinds,<br/>answer type, per fact"] --> S["Select<br/>worth 3+, up to 20,<br/>spread across topics"]
         S --> WR["Write · Opus<br/>questions following each plan"]
         WR --> CC["Code checks<br/>format, limits, options,<br/>only years as number,<br/>never the film's name when<br/>the film is the answer"]
-        CC --> CK["Check · Opus<br/>one verdict per question,<br/>kind fit and options too"]
+        CC --> CK["Check · Opus<br/>pass, fix the form<br/>or reject the content"]
+        CK -->|fix| RC["Code checks again<br/>same rules, same fact,<br/>same answer"]
         CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film, then the check"]
     end
 
     F --> P
-    CK -->|passed| QS
+    CK -->|pass| QS
+    RC -->|holds| QS
     QS --> R["6 · The game reads them<br/>(coming), votes and admin"]
     R -.->|"likes, «Incorrecta»,<br/>share of right answers"| QS
 ```
@@ -95,9 +97,19 @@ The facts worth 3 or more are ranked by worth and spread across topics; the best
 
 ### 5. Check and store
 
-Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, a `number` only for a year (or when the plan itself asked for one, which it never does for a figure), only kinds the game can play, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away, and (`check.v3.md`) that its kind fits the fact: a figure as a choice with believable wrong options of the same magnitude, a true or false that can't be guessed from its wording, two truths and a lie with a plausible lie, a quote that never names the film; wrong options plausible and clearly wrong, Spanish natural, nothing the players see leaking the answer. The write summary counts the check's rejections per kind (`rejectedByKind`) and the questions written in a kind their plan didn't suggest (`offPlan`, written and rejected), to see whether the plan's kind choice holds up. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
+Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, a `number` only for a year (or when the plan itself asked for one, which it never does for a figure), only kinds the game can play, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away, and (`check.v4.md`) that its kind fits the fact: a figure as a choice with believable wrong options of the same magnitude, a true or false that can't be guessed from its wording, two truths and a lie with a plausible lie, a quote that never names the film; wrong options plausible and clearly wrong, Spanish natural, nothing the players see leaking the answer.
 
-Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v3.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails), and stored as a guess-the-film question for the «Emojis» turn clue.
+Each question gets one of three verdicts, with a reason naming the rule:
+
+| Verdict | When | Then |
+| --- | --- | --- |
+| `pass` | Every rule holds | Stored as written |
+| `reject` | A content problem: the answer isn't supported by the fact, there is more than one right answer, the fact is doubtful | Lost, its reason logged |
+| `fix` | Only a form problem: awkward Spanish, a weak or implausible wrong option, options of the wrong magnitude or unit, a word that leaks the answer, a better kind for the same fact | The check returns the whole corrected question, in the writer's shape |
+
+The check may fix the form, never the content, and code holds it to that: a fixed question goes through every code check again (the format and limits, only years as `number`, the film's and the person's naming rules) and must keep the same fact (a fix can't name another) and the same answer, compared with `normalise` (the right answer of a choice or open question, the number, the lie of two truths and a lie, the verdict of a true or false; a year may move between `number` and `choice`). If it doesn't, it is dropped and counted as `fixFailed`; there is no second call. A fixed question is stored with `fixedByCheck` (the reason and the check's prompt version), so the review page can tell it apart. The write summary counts `passed`, `fixed`, `rejected` and `fixFailed`, the check's rejections per kind (`rejectedByKind`) and the questions written in a kind their plan didn't suggest (`offPlan`, written and rejected), to see whether the plan's kind choice holds up. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
+
+Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v4.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails; it may fix the emojis, which are kept only if they still pass the emoji rules and answer the same film), and stored as a guess-the-film question for the «Emojis» turn clue.
 
 The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes -- --stage prod` (dev by default) (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
 

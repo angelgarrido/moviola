@@ -5,6 +5,7 @@
 import { CreatedBy, Difficulty, Domain, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, type Source, Topic } from './model.js'
 import { runTask } from './router.js'
 import { QuizTask } from './tasks.js'
+import { sameText } from './text.js'
 import type { WriteDeps } from './write.js'
 
 /** Story facts sent with the film, the most interesting first: enough to remind the model of the plot */
@@ -14,7 +15,9 @@ export type EmojiSummary =
 	| { outcome: 'nothing' | 'exists' | 'invalid' | 'failed' | 'disabled' }
 	/** The check said no; the film's next write run tries again */
 	| { outcome: 'rejected'; reason: string }
-	| { outcome: 'done'; emojis: string }
+	/** The check fixed the emojis into something that is not this film's plot; tried again like a rejection */
+	| { outcome: 'fixFailed'; reason: string }
+	| { outcome: 'done' | 'fixed'; emojis: string }
 
 export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Promise<EmojiSummary> {
 	const film = await deps.store.entity(job.entity)
@@ -35,7 +38,15 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 	const review = `0. Argumento en emojis: ${result.output.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`
 	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, 1)
 	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason }
-	if (!checked.output[0].ok) return { outcome: 'rejected', reason: checked.output[0].reason }
+	const verdict = checked.output[0]
+	if (verdict.verdict === 'reject') return { outcome: 'rejected', reason: verdict.reason }
+	let emojis = result.output.emojis
+	if (verdict.verdict === 'fix') {
+		// Only the pictures may change: still emojis, still this film
+		const fixed = verdict.fixed?.body
+		if (fixed?.kind !== QuestionKind.Emoji || !sameText(fixed.answer, film.name)) return { outcome: 'fixFailed', reason: verdict.reason }
+		emojis = fixed.emojis
+	}
 
 	// TMDB for the film's identity, and the pages of the facts it was told
 	const sources: Source[] = [{ url: `https://www.themoviedb.org/movie/${film.tmdbId}`, site: 'themoviedb.org' }]
@@ -50,7 +61,7 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 		type: QuestionType.EmojiPlot,
 		topic: Topic.Story,
 		difficulty: Difficulty.Medium,
-		body: { kind: QuestionKind.Emoji, emojis: result.output.emojis, answer: film.name, options: [] },
+		body: { kind: QuestionKind.Emoji, emojis, answer: film.name, options: [] },
 		sources,
 		timeSensitive: false,
 		status: QuestionStatus.Active,
@@ -59,6 +70,7 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 		prompt: result.prompt,
 		...(story.length ? { facts: story.map((fact) => fact.id) } : {}),
 		purpose: QuestionPurpose.GuessFilm,
+		...(verdict.verdict === 'fix' ? { fixedByCheck: { reason: verdict.reason, prompt: checked.prompt } } : {}),
 		createdAt: deps.now().toISOString(),
 		shown: 0,
 		asked: 0,
@@ -68,5 +80,5 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 		wrong: 0,
 	}
 	await deps.store.putQuestion(question)
-	return { outcome: 'done', emojis: result.output.emojis }
+	return { outcome: verdict.verdict === 'fix' ? 'fixed' : 'done', emojis }
 }
