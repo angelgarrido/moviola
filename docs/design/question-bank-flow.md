@@ -36,7 +36,7 @@ flowchart TD
         S --> WR["Write · Opus<br/>questions following each plan"]
         WR --> CC["Code checks<br/>format, limits, options,<br/>kinds the plan asked for,<br/>never the film's name when<br/>the film is the answer"]
         CC --> CK["Check · Opus<br/>one verdict per question"]
-        CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film"]
+        CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film, then the check"]
     end
 
     F --> P
@@ -96,9 +96,9 @@ The facts worth 3 or more are ranked by worth and spread across topics; the best
 
 Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, only the kinds the plan asked for, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
 
-Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags) and stored as a guess-the-film question.
+Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v2.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails), and stored as a guess-the-film question for the «Emojis» turn clue.
 
-The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes` (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
+The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes -- --stage prod` (dev by default) (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
 
 ### 6. In the game (coming)
 

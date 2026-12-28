@@ -80,7 +80,9 @@ export const fetchBankQuestions = (session: Session, films: number[]): Promise<B
 export const fetchEmojiPlot = (session: Session, film: number): Promise<string | null> =>
 	DEMO
 		? Promise.resolve('🕵️🌂🚂💎')
-		: post<{ emojis?: { film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) => (Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null))
+		: post<{ emojis?: { film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) =>
+				Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null,
+			)
 
 /** A lightning round's vote counts, anonymous; demo mode only shows them in the console */
 export const sendBankVotes = (session: Session, votes: BankVoteCounts[]): Promise<void> =>

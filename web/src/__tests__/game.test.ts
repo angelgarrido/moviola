@@ -1342,14 +1342,18 @@ describe('emoji turns («Emojis»)', () => {
 		expect(s.teams.map((t) => t.score)).toEqual([POINTS.hinted + POINTS.placed, 0])
 	})
 
-	it('never publishes the title or the year before the reveal', async () => {
+	it('never publishes the title, the year or the decade before the reveal, at any level', async () => {
 		const { game, snapshots } = await emojiGame(async () => PLOT)
 		const { title, year } = secret(game)
 		await game.command(0, { a: 'open' })
 		await game.command(0, { a: 'hint' })
+		const decade = String(year).slice(2, 3)
 		for (const snapshot of snapshots) {
 			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
-			expect(JSON.stringify(snapshot.clue ?? {})).not.toContain(String(year))
+			const clue = JSON.stringify(snapshot.clue ?? {})
+			// No date hint at all, not even the decade: the timeline asks for the year
+			expect(clue).not.toContain(String(year))
+			expect(clue).not.toMatch(new RegExp(`\\b(19|20)?${decade}0s?\\b|años ${decade}0|\\bd[ée]cada\\b`, 'i'))
 		}
 	})
 

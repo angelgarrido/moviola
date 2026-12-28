@@ -1,7 +1,7 @@
-// Seeds dev's question bank with the hundred AFI famous quotes (functions/src/quiz/famousQuotes.ts): reads
+// Seeds a stage's question bank with the hundred AFI famous quotes (functions/src/quiz/famousQuotes.ts): reads
 // Wikipedia's table, finds each film on TMDB and its Spanish line on Wikiquote, and stores a quote
-// question per line. Runs inside `sst shell`, which gives it dev's table and secrets:
-// `npm run quiz:seed-quotes`. It spends money: one model call per quote whose film has a Spanish Wikiquote
+// question per line. Runs inside `sst shell`, which gives it the stage's table and secrets:
+// `npm run quiz:seed-quotes -- --stage prod` (dev by default). It spends money: one model call per quote whose film has a Spanish Wikiquote
 // page (about a hundred at most). A second run skips what is stored and calls the model only for the rest.
 
 import { randomUUID } from 'node:crypto'
