@@ -94,7 +94,8 @@ describe('finding a film soundtrack on recorded iTunes answers', () => {
 
 	it('drops the "(from …)" note that names the film from the title it keeps', async () => {
 		const tracks = await itunesWith(recordedGet([])).soundtracks({ title: 'Proyecto Salvación', original: 'Project Hail Mary', year: 2026 })
-		expect(tracks.map((track) => track.title)).toEqual(['Time Go Fishing', 'A Moment', 'You Were Loved (Burial)'])
+		// «Amaze Amaze Amaze» comes in two variations, so it counts as the better-known piece
+		expect(tracks.map((track) => track.title)).toEqual(['Amaze Amaze Amaze (Life on Erid)', 'Time Go Fishing', 'A Moment'])
 	})
 
 	it.each([

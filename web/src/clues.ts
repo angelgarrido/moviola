@@ -2,7 +2,7 @@
 // TMDB details and has three levels, from hardest to easiest, worth 3, 2 and 1 points like the
 // frame, its wider shot and the moviola. Pure: no DOM, no network, no randomness.
 import type { BankQuestion } from './lightning'
-import type { Clue, ClueKind, SoundtrackClip } from './types'
+import type { Clue, ClueKind, PosterEffect, SoundtrackClip } from './types'
 
 export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'frame', name: 'Fotograma' },
@@ -48,6 +48,19 @@ export function pickWeighted<T>(items: T[], weight: (item: T) => number, r: numb
 	}
 	return items[items.length - 1]
 }
+
+/**
+ * How a timed poster hides itself, one drawn per turn. Each runs as one 15-second reveal that the three
+ * levels (3, 2 and 1 points) cut into thirds, so it needs a clearly hard start, a middle and an easy end:
+ * - blur: a heavy blur that sharpens;
+ * - tiles: a grid of shutters that fall one by one;
+ * - spotlight: a small light wandering over a black poster, which grows;
+ * - zoom: a close-up of one detail that pulls back to the whole poster;
+ * - duotone: a black-and-white silhouette (only shapes) that gains its greys and then its colour.
+ * No mosaic: players found its blocks the least fun to guess from. The poster is always one without a
+ * language (`buildClue`), so no effect can show a printed title, early or late.
+ */
+export const POSTER_EFFECTS: PosterEffect[] = ['blur', 'tiles', 'spotlight', 'zoom', 'duotone']
 
 const MASK = '███'
 const CAST_SIZE = 6
