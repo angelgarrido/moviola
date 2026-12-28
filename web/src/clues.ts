@@ -13,6 +13,25 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'emoji', name: 'Emojis' },
 ]
 
+/**
+ * The kinds that existed before saved settings recorded which ones they knew (`cluesKnown`). «Personajes»
+ * counts as known: it only renamed the tagline, which the game maps on its own.
+ */
+const KINDS_BEFORE_RECORD: ClueKind[] = ['frame', 'poster', 'cast', 'characters', 'synopsis']
+
+/**
+ * The clue kinds to start the lobby with from the settings a screen saved: what was chosen, plus every
+ * kind added since they were saved, which the host never had the chance to turn on. Without it, a TV
+ * that saved its settings before «Banda sonora» and «Emojis» would never draw them. Undefined when
+ * nothing was saved, so the game's defaults stand.
+ */
+export function savedClues(saved: { clues?: ClueKind[]; cluesKnown?: ClueKind[] }): ClueKind[] | undefined {
+	if (!Array.isArray(saved.clues)) return undefined
+	const known = Array.isArray(saved.cluesKnown) ? saved.cluesKnown : KINDS_BEFORE_RECORD
+	const added = CLUE_KINDS.map((kind) => kind.id).filter((kind) => !known.includes(kind) && !saved.clues!.includes(kind))
+	return [...saved.clues, ...added]
+}
+
 /** How often each kind comes up when chosen: the pictures are the heart of the game */
 export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1 }
 

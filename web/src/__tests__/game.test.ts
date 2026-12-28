@@ -2353,6 +2353,33 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		for (const id of shown) expect(bank.recent.has(id)).toBe(true)
 	})
 
+	it.each([1, 2, 3, 4, 5, 6])('two stored copies of one bank question (other ids, the same text but for case and spaces) are never both in a round (seed %i)', async (seed) => {
+		// Only one film has questions in the bank, and they are the two copies
+		let only: number | undefined
+		const bank = fakeBank((film) =>
+			(only ??= film) !== film
+				? []
+				: [
+						{ id: `a${film}`, film, text: `¿Quién compuso la música de ${film}?`, weight: 1, answer: { kind: 'choice', right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] } },
+						{ id: `b${film}`, film, text: ` ¿quién compuso la  música de ${film}?`, weight: 1, answer: { kind: 'choice', right: 'Sí', wrong: ['No', 'Quizá', 'Nunca'] } },
+					],
+		)
+		const time = steppedTime()
+		const { game, s } = await newGame({ steal: false, rebound: false, lineRebound: false, lightning: 1, rounds: 3 }, 2, { ...time, random: seeded(seed), bank: bank.deps })
+		const finishTurn = async () => {
+			await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'skip' })
+			await game.command(s.owner, { a: 'next' })
+		}
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		expect(s.phase).toBe('lightning')
+		const banked = ((game as any).blitz.questions as { question: { bank?: string; text: string } }[]).filter((q) => q.question.bank)
+		expect(banked).toHaveLength(1)
+		expect((game as any).blitz.questions).toHaveLength(5) // a generated question takes the copy's place
+	})
+
 	it('phones vote once each on a revealed bank question, can change it until the next one, and the screen sends anonymous counts at the end', async () => {
 		const bank = fakeBank()
 		const { game, s, time, toRound, answerBoth, revealMs } = await bankGame(bank.deps)

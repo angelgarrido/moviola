@@ -106,7 +106,20 @@ function usableCharacter(character: string, film: LightningFilm): string | null 
 	return clean
 }
 
-export type Built = { question: LightningQuestion; answer: number }
+/** A question as asked, with its answer and `keys`: what makes it the same as another (see `keysOf`) */
+export type Built = { question: LightningQuestion; answer: number; keys: string[] }
+type Unkeyed = Omit<Built, 'keys'>
+
+/**
+ * What makes two questions the same, so a game never asks one twice: their text, but for accents, case
+ * and spaces, under the same film (or quote); and, with `asks`, what they ask about that film, so a bank
+ * year question and a generated one count as one, as do two «who plays…» about one film.
+ */
+function keysOf(question: LightningQuestion, asks?: string): string[] {
+	const about = plain(question.film?.title ?? question.quote?.line ?? '')
+	return [`text:${about}:${plain(question.text)}`, ...(asks && question.film ? [`${asks}:${about}`] : [])]
+}
+const keyed = (built: Unkeyed, asks?: string): Built => ({ ...built, keys: keysOf(built.question, asks) })
 
 const header = (film: LightningFilm) => ({ title: film.title, ...(film.poster ? { poster: film.poster } : {}) })
 const YEAR_OFFSETS = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]
@@ -132,7 +145,7 @@ function most(films: LightningFilm[], value: (film: LightningFilm) => number | u
 	return { options, answer: options.indexOf(best[1].title) }
 }
 
-function build(kind: LightningKind, films: LightningFilm[], random: () => number, directorFilms: Map<number, string[]>): Built | null {
+function build(kind: LightningKind, films: LightningFilm[], random: () => number, directorFilms: Map<number, string[]>): Unkeyed | null {
 	switch (kind) {
 		case 'year': {
 			const withYear = films.filter((film) => film.year > 0)
@@ -268,18 +281,27 @@ function build(kind: LightningKind, films: LightningFilm[], random: () => number
 	}
 }
 
-/** Up to `count` questions, mixing the kinds, none asked twice; fewer (or none) when the films can't support them */
-export function buildLightning(films: LightningFilm[], random: () => number, options: { kinds?: LightningKind[]; count?: number; directorFilms?: Map<number, string[]> } = {}): Built[] {
+/**
+ * Up to `count` questions, mixing the kinds, none asked twice; fewer (or none) when the films can't support
+ * them. `asked` holds the keys of what the game has asked already (earlier rounds, this round's bank
+ * questions), and gets the keys of these.
+ */
+export function buildLightning(
+	films: LightningFilm[],
+	random: () => number,
+	options: { kinds?: LightningKind[]; count?: number; directorFilms?: Map<number, string[]>; asked?: Set<string> } = {},
+): Built[] {
 	const kinds = shuffle(options.kinds ?? KINDS, random)
 	const count = options.count ?? LIGHTNING_QUESTIONS
 	const out: Built[] = []
-	const asked = new Set<string>()
+	const asked = options.asked ?? new Set<string>()
 	// A few tries per slot: a random pick can repeat a question or land on a film that can't support it
 	for (let attempt = 0; out.length < count && attempt < count * 8; attempt++) {
 		const kind = kinds[attempt % kinds.length] // each try moves to the next kind, so the round mixes them
-		const built = build(kind, films, random, options.directorFilms ?? new Map())
-		if (!built || asked.has(built.question.text)) continue
-		asked.add(built.question.text)
+		const unkeyed = build(kind, films, random, options.directorFilms ?? new Map())
+		const built = unkeyed && keyed(unkeyed, kind)
+		if (!built || built.keys.some((key) => asked.has(key))) continue
+		for (const key of built.keys) asked.add(key)
 		out.push(built)
 	}
 	return out
@@ -344,12 +366,18 @@ export function figureOptions(value: number, text: string, random: () => number)
  * game (`films`), which the players have seen, or else the ones the question brought.
  */
 export function fromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[] = []): Built | null {
+	const built = unkeyedFromBank(q, film, random, films)
+	// A year from the bank asks what the generated year question asks; the others only match by text
+	return built && keyed(built, q.answer?.kind === 'year' ? 'year' : undefined)
+}
+
+function unkeyedFromBank(q: BankQuestion, film: LightningFilm, random: () => number, films: LightningFilm[]): Unkeyed | null {
 	if (q.answer?.kind === 'film') {
 		const others = [...new Set(films.map((other) => other.title).filter((title) => plain(title) !== plain(film.title)))]
 		const built = choice(film.title, others.length >= 3 ? others : q.answer.wrong, random)
 		return built && { question: { kind: 'bank', bank: q.id, text: q.text, ...(q.quote ? { quote: q.quote } : {}), options: built.options }, answer: built.answer }
 	}
-	const ask = (options: string[], answer: number): Built => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
+	const ask = (options: string[], answer: number): Unkeyed => ({ question: { kind: 'bank', bank: q.id, text: q.text, film: header(film), options }, answer })
 	switch (q.answer?.kind) {
 		case 'choice': {
 			const built = choice(q.answer.right, q.answer.wrong, random)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, firstSentence, maskTitle, pickWeighted, soundtrackClue } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, emojiClue, firstSentence, maskTitle, pickWeighted, savedClues, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -265,5 +265,30 @@ describe('how often each kind comes up', () => {
 	it('shares the weight among the kinds left, such as when a film has no poster', () => {
 		const left = ['frame', 'cast'] as const
 		expect([0.79, 0.81].map((r) => pickWeighted([...left], (k) => CLUE_WEIGHTS[k], r))).toEqual(['frame', 'cast'])
+	})
+})
+
+describe('clue kinds in the lobby settings a screen saved', () => {
+	const all = CLUE_KINDS.map((kind) => kind.id)
+
+	it('settings saved before «Banda sonora» and «Emojis» existed get both turned on, keeping what was chosen', () => {
+		// What a TV saved before this fix: no record of which kinds it knew
+		expect(savedClues({ clues: ['frame', 'poster', 'cast'] })).toEqual(['frame', 'poster', 'cast', 'soundtrack', 'emoji'])
+	})
+
+	it('a kind the saved settings knew about and left off stays off', () => {
+		expect(savedClues({ clues: ['frame', 'emoji'], cluesKnown: all })).toEqual(['frame', 'emoji'])
+	})
+
+	it('a kind newer than the saved settings is turned on', () => {
+		const known = all.filter((kind) => kind !== 'emoji')
+		expect(savedClues({ clues: ['frame'], cluesKnown: known })).toEqual(['frame', 'emoji'])
+	})
+
+	it.each([
+		['no saved settings', {}],
+		['saved settings without clues', { cluesKnown: all }],
+	])('%s leave the clues to the game defaults', (_, saved) => {
+		expect(savedClues(saved)).toBeUndefined()
 	})
 })
