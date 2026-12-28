@@ -75,3 +75,11 @@ export function startupPlan(room: string | undefined, saved: SavedHost | null, f
 export function closedSnapshot(last: Snapshot): Snapshot {
 	return { v: last.v + 1, room: last.room, phase: 'end', opts: last.opts, teams: last.teams, turn: last.turn, owner: last.owner, actor: last.actor, kind: last.kind, closed: true }
 }
+
+/**
+ * What the screen sends a phone that says hello. While the room is closing (the short flush before the
+ * screen stops), a phone joining then must learn the room is closed, not get the live turn.
+ */
+export function helloReply(live: Snapshot, closing: boolean): Snapshot {
+	return closing ? closedSnapshot(live) : live
+}

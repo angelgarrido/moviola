@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closedSnapshot, readSavedHost, readSavedPad, startupPlan } from '../session'
+import { closedSnapshot, helloReply, readSavedHost, readSavedPad, startupPlan } from '../session'
 import type { Snapshot } from '../types'
 
 const NOW = 1_800_000_000_000
@@ -81,5 +81,20 @@ describe('the last snapshot of a closed room', () => {
 		expect(last).toMatchObject({ v: 42, room: 'BCDFG', phase: 'end', closed: true })
 		expect(last.clue).toBeUndefined()
 		expect(last.guess).toBeUndefined()
+	})
+})
+
+describe('the reply to a phone that says hello', () => {
+	const live = { v: 7, room: 'BCDFG', phase: 'guess', clue: { kind: 'synopsis' }, guess: { msg: '' } } as unknown as Snapshot
+
+	it('is the live game while the room is open', () => {
+		expect(helloReply(live, false)).toBe(live)
+	})
+
+	it('is the closed snapshot, never the live turn, while the room is closing', () => {
+		const reply = helloReply(live, true)
+		expect(reply).toMatchObject({ v: 8, phase: 'end', closed: true })
+		expect(reply.clue).toBeUndefined()
+		expect(reply.guess).toBeUndefined()
 	})
 })

@@ -27,7 +27,7 @@ import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
-import { closedSnapshot, readSavedHost, readSavedPad, startupPlan } from './session'
+import { closedSnapshot, helloReply, readSavedHost, readSavedPad, startupPlan } from './session'
 import { playClip, stopClip, unlockSound } from './sound'
 import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
@@ -301,7 +301,7 @@ async function host(session: Session, saved?: unknown) {
 			}
 			pads.set(message.pad, { team: message.team, seen: Date.now(), device: message.device })
 			countPads()
-			channel?.publish(clone(game.snap)) // quien acaba de llegar necesita el estado ya
+			channel?.publish(clone(helloReply(game.snap, closing))) // quien acaba de llegar necesita el estado ya
 		} else if (message.t === 'vote') {
 			game.vote(message.pad, message.q, message.v) // the engine checks the question is open to votes
 		} else if (message.t === 'addTeam') {
