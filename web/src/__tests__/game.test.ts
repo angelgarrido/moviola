@@ -636,9 +636,9 @@ describe('timed hidden poster', () => {
 		expect(s.guess?.worth).toBe(1)
 	})
 
-	it('picks one of the four hiding effects for the turn', async () => {
+	it('picks one of the hiding effects for the turn', async () => {
 		const { s } = await timed()
-		expect(['blur', 'pixels', 'tiles', 'spotlight']).toContain((s.clue as { effect?: string }).effect)
+		expect(['blur', 'tiles', 'spotlight', 'zoom', 'duotone']).toContain((s.clue as { effect?: string }).effect)
 	})
 
 	it('when time runs out it counts as «No lo sé»: no points, and the rebound sees the whole poster', async () => {

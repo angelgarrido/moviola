@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, firstSentence, givesYearAway, maskTitle, maskYear, pickWeighted, savedClues, soundtrackClue } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, firstSentence, givesYearAway, maskTitle, maskYear, POSTER_EFFECTS, pickWeighted, savedClues, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -325,5 +325,26 @@ describe('curiosityClue', () => {
 		const levels = curiosityClue(texts.slice(0, 2), detail, { ...movie, year: 1999 })
 		expect(levels[1]).toMatchObject({ extra: [] })
 		expect((levels[2] as { extra: string[] }).extra).toEqual([expect.any(String), expect.stringMatching(/^Con /)])
+	})
+})
+
+describe('the hidden poster effects', () => {
+	it('no longer draws the mosaic, the effect players liked least, and adds the zoom-out and the duotone', () => {
+		expect(POSTER_EFFECTS).toEqual(['blur', 'tiles', 'spotlight', 'zoom', 'duotone'])
+		expect(POSTER_EFFECTS).not.toContain('pixels')
+	})
+
+	it('only uses a poster without a language, which carries no title in print', () => {
+		const detail = {
+			images: {
+				posters: [
+					{ file_path: '/es.jpg', iso_639_1: 'es' },
+					{ file_path: '/en.jpg', iso_639_1: 'en' },
+					{ file_path: '/clean.jpg', iso_639_1: null },
+				],
+			},
+		}
+		expect(buildClue('poster', detail, movie)?.map((level) => level.kind === 'poster' && level.path)).toEqual(['/clean.jpg', '/clean.jpg', '/clean.jpg'])
+		expect(buildClue('poster', { images: { posters: [{ file_path: '/es.jpg', iso_639_1: 'es' }] } }, movie)).toBeNull()
 	})
 })

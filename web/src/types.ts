@@ -9,7 +9,7 @@ export type ActorKind = 'turn' | 'rebound' | 'steal' | 'stealLine' | 'lineReboun
 export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
-export type PosterEffect = 'blur' | 'pixels' | 'tiles' | 'spotlight'
+export type PosterEffect = 'blur' | 'tiles' | 'spotlight' | 'zoom' | 'duotone'
 export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities'
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
