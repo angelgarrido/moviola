@@ -210,6 +210,45 @@ describe('a round spreads its questions over the films seen', () => {
 		expect(perFilm(round).get(rich.title) ?? 0).toBeLessThanOrEqual(1)
 	})
 
+	describe('with a wide pool, every question of a round is about films no other question is about', () => {
+		const wide = Array.from({ length: 40 }, (_, i) =>
+			film(i + 1, {
+				cast: ['A', 'B', 'C', 'D', 'E'].map((letter) => ({ name: `Actor ${letter}${i + 1}`, character: `Personaje ${letter}${i + 1}`, profile: `face-${letter}${i + 1}` })),
+				frames: [`frame-${i + 1}`],
+				revenue: (i + 1) * 1_000_000,
+				rating: 5 + (i % 40) / 10,
+				votes: 5000,
+				director: { id: 1 + (i % 3), name: `Director ${1 + (i % 3)}` },
+			}),
+		)
+		const titles = new Set(wide.map((f) => f.title))
+		/** The films a question is about: the one above it, the one it asks to name, or the ones it compares */
+		const subjects = ({ question, answer }: ReturnType<typeof buildLightning>[number]) =>
+			question.film ? [question.film.title] : question.kind === 'frame' || question.kind === 'spanish' ? [question.options[answer]] : question.options.filter((o) => titles.has(o))
+
+		it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])('seed %i', (seed) => {
+			const directorFilms = new Map([1, 2, 3].map((id) => [id, [`Otra ${id}a`, `Otra ${id}b`]]))
+			const round = buildLightning(wide, seeded(seed), { directorFilms })
+			expect(round).toHaveLength(5)
+			const all = round.flatMap(subjects)
+			expect(new Set(all).size).toBe(all.length)
+		})
+
+		it.each([1, 2, 3, 4, 5])('nor about films or people earlier rounds of the game asked about (seed %i)', (seed) => {
+			const before = new Set<string>()
+			const first = buildLightning(wide, seeded(seed), { before })
+			const firstFilms = new Set(first.flatMap(subjects))
+			const firstPeople = new Set(first.flatMap((q) => (q.person ? [q.person] : [])))
+			expect(before.size).toBeGreaterThanOrEqual(firstFilms.size)
+			const second = buildLightning(wide, seeded(seed + 100), { before })
+			expect(second).toHaveLength(5)
+			for (const q of second) {
+				for (const title of subjects(q)) expect(firstFilms.has(title)).toBe(false)
+				if (q.person) expect(firstPeople.has(q.person)).toBe(false)
+			}
+		})
+	})
+
 	it('with a single film it may ask about it every time: there is no other', () => {
 		const round = buildLightning([films[0]], seeded(2), { kinds: ['year', 'actor', 'character', 'face'] })
 		expect(round.length).toBeGreaterThan(1)

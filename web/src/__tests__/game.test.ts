@@ -1633,6 +1633,29 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 		).toBe(true)
 	})
 
+	describe('every bank answer with options is picked on the controls, aloud too', () => {
+		it.each([
+			['choice', { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] }, 4],
+			['true-false', { kind: 'true-false', value: false }, 2],
+			['year', { kind: 'year', year: 1925 }, 4],
+			['figure', { kind: 'figure', value: 7 }, 4],
+			['lie', { kind: 'lie', lie: 'Se rodó en Marte', truths: ['Se rodó en Almería', 'Duró tres horas'] }, 3],
+		] as [string, BankQuestion['answer'], number][])('%s: no «¡Lo sé!», and the right pick is worth 3', async (_, answerOf, count) => {
+			// The same seed deals the same options, so a first game shows which one is right
+			const make = (film: number) => [cat(film, { answer: answerOf })]
+			const peek = await quizGame(make, { aloud: true })
+			expect(peek.quiz().options).toHaveLength(count)
+			await peek.game.command(0, { a: 'giveup' })
+			const right = peek.quiz().answer!
+			const { game, s, quiz } = await quizGame(make, { aloud: true })
+			await game.command(0, { a: 'know' })
+			expect([s.phase, s.guess!.claimed, quiz().answer]).toEqual(['guess', undefined, undefined])
+			await game.command(0, { a: 'pick', i: right })
+			await game.command(0, { a: 'skip' })
+			expect([quiz().answer, s.teams.map((t) => t.score)]).toEqual([right, [POINTS.clean, 0]])
+		})
+	})
+
 	it('a «Quiz» turn takes a film the bank lists for it from the pool', async () => {
 		let listed = -1
 		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: film.id === listed ? [cat(film.id)] : [], curiosities: [] })
@@ -2517,7 +2540,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 			expect(about.size).toBeGreaterThanOrEqual(4)
 		})
 
-		it('takes the extra films from a page of the chosen categories, never a film still in the deck, and keeps them out of later turns', async () => {
+		it('takes the extra films from pages of the chosen categories, never a film still in the deck, and keeps them out of later turns', async () => {
 			const calls: string[] = []
 			const { game, s, finishTurn } = await soloRound(wideTmdb(calls), { cats: [8] })
 			const deckBefore = new Set([...((game as any).pool as { id: number }[])].map((m) => m.id))
@@ -2526,7 +2549,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 			expect(s.phase).toBe('lightning')
 			const extras = (game as any).extraFilms as LightningFilm[]
 			expect(extras.length).toBeGreaterThanOrEqual(3)
-			expect(extras.length).toBeLessThanOrEqual(6)
+			expect(extras.length).toBeLessThanOrEqual(12)
 			for (const extra of extras) {
 				expect(deckBefore.has(extra.id!)).toBe(false)
 				expect(extra.id).not.toBe(turnFilm)
@@ -2539,6 +2562,51 @@ describe('the lightning round («ronda relámpago»)', () => {
 			const extraIds = new Set(extras.map((f) => f.id))
 			const pool = [...((game as any).pool as { id: number }[]), ...((game as any).replays as { id: number }[])]
 			expect(pool.some((m) => extraIds.has(m.id))).toBe(false)
+		})
+
+		it('draws the extra films from several unread pages of the chosen categories, not one', async () => {
+			const { game, s, finishTurn } = await soloRound(wideTmdb())
+			await finishTurn()
+			expect(s.phase).toBe('lightning')
+			const extras = (game as any).extraFilms as LightningFilm[]
+			expect(extras.length).toBeGreaterThan(6)
+			// Their ids say which page they come from (20 a page): more than one
+			expect(new Set(extras.map((f) => Math.ceil(f.id! / 20))).size).toBeGreaterThanOrEqual(2)
+		})
+
+		it('a later round asks about films no earlier round was about', async () => {
+			const time = steppedTime()
+			const game = new Game({ tmdb: wideTmdb(), ...time, random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1')
+			game.playSolo()
+			game.setOptions({ rounds: 4, aloud: true, clues: ['frame'], answerTime: 0, lightning: 1 })
+			await game.start()
+			const s = game.snap
+			const titles = () => new Set([...(game as any).films, ...(game as any).extraFilms].map((f: LightningFilm) => f.title))
+			const about = () => {
+				const known = titles()
+				return ((game as any).blitz.questions as { film?: string; answer: number; question: { kind: string; options: string[] } }[]).flatMap((q) =>
+					q.film ? [q.film] : q.question.options.filter((o) => known.has(o)),
+				)
+			}
+			const playRound = async () => {
+				for (let i = 0; i < 5; i++) {
+					await game.command(0, { a: 'pick', i: 0 })
+					await time.advance(LIGHTNING_SHOW_MS)
+				}
+				await time.advance(LIGHTNING_END_MS)
+			}
+			const finishTurn = async () => {
+				await game.command(s.actor, { a: 'giveup' })
+				await game.command(s.actor, { a: 'skip' })
+				await game.command(s.owner, { a: 'next' })
+			}
+			await finishTurn()
+			expect(s.phase).toBe('lightning')
+			const first = new Set(about())
+			await playRound()
+			if (s.phase !== 'lightning') await finishTurn()
+			expect(s.phase).toBe('lightning')
+			for (const title of about()) expect(first.has(title)).toBe(false)
 		})
 
 		it('falls back to the films seen when the extra films fail to load', async () => {
