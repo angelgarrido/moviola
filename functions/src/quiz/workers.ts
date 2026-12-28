@@ -8,15 +8,15 @@ import type { SQSBatchResponse, SQSEvent } from 'aws-lambda'
 import { Resource } from 'sst'
 import { type CollectJob, collectEntity, type WriteJob } from './collect.js'
 import { dynamoStore } from './dynamoStore.js'
-import { emojiEntity } from './emoji.js'
 import { anthropicProvider } from './llm/anthropic.js'
 import { promptLoader } from './prompts.js'
 import type { RouterDeps } from './router.js'
 import { weeklySeed as buildAndQueueSeed } from './seed.js'
 import { seedTmdb } from './seedTmdb.js'
 import { FILM_SITES } from './sites.js'
+import { queueWaiting, stopGate } from './spend.js'
 import { filmFromTmdb, personFromTmdb } from './tmdb.js'
-import { writeEntity } from './write.js'
+import { writeWithEmoji } from './write.js'
 import { collectYears } from './yearEvents.js'
 
 /** Who we are when we read a page; sites can find us and block us in their robots.txt */
@@ -34,6 +34,9 @@ function routerDeps(): RouterDeps {
 		// The prompt files are copied next to the code (copyFiles in infra/quiz.ts)
 		loadPrompt: promptLoader(join(process.env.LAMBDA_TASK_ROOT ?? process.cwd(), 'prompts')),
 		aiEnabled: async () => (await store.settings()).aiEnabled,
+		// The monthly budget and the provider-limit pause; a stopped job returns `budget` or `limit`, not an error,
+		// so SQS does not redeliver it: its film waits for the nightly job
+		stopped: stopGate(store, () => new Date()),
 	}
 }
 
@@ -101,26 +104,16 @@ export const collect = (event: SQSEvent) =>
 export const write = (event: SQSEvent) =>
 	eachRecord(event, async (job) => {
 		const deps = { store, router: routerDeps(), now: () => new Date(), newId: randomUUID }
-		const summary = await writeEntity(job as WriteJob, deps)
+		// The emoji step runs inside, once per film; its failure is only logged: retrying the message would
+		// run the write step again for nothing, and the next write for the film tries again
+		const summary = await writeWithEmoji(job as WriteJob, deps)
 		// Retried, so new facts are never dropped because one call failed
 		if (summary.outcome === 'failed') throw new Error('Writing questions failed; see the llm log lines above')
-		// Once per film, after its story facts are in. Only logged when it fails: retrying the message would
-		// run the write step again for nothing, and the next write for the film tries again.
-		const emoji = await emojiEntity(job as WriteJob, deps)
-		return { ...summary, emoji: emoji.outcome }
+		return summary
 	})
 
-/** Every night: films that waited for the day's cap go back in the queue, as many as today's cap allows */
-export async function nightly() {
-	const settings = await store.settings()
-	if (!settings.aiEnabled) return { queued: 0 }
-	const runs = await store.waitingRuns(settings.dailyCap)
-	for (const run of runs) {
-		const job: CollectJob = { entity: run.entity, trigger: 'nightly' }
-		await send(Resource.QuizCollectQueue.url, job)
-	}
-	return { queued: runs.length }
-}
+/** Every night: films that waited (for the day's cap, the budget or a pause) go back in the queue, unless calls are stopped */
+export const nightly = () => queueWaiting({ store, now: () => new Date(), queue: (job: CollectJob) => send(Resource.QuizCollectQueue.url, job) })
 
 /** Every week: the seed lists again, queueing only what the bank has never run (seed.ts) */
 export async function weeklySeed() {

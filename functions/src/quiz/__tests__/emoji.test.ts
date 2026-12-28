@@ -130,7 +130,11 @@ describe('the emoji step for a film', () => {
 
 	it('goes through the check, which sees the emojis and both titles, and stores nothing it rejects', async () => {
 		const { store, provider, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, verdict: 'reject', reason: 'pictures the title' }] })
-		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'rejected', reason: 'pictures the title' })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({
+			outcome: 'rejected',
+			reason: 'pictures the title',
+			usage: { models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } }, searches: 0 },
+		})
 		expect(provider.requests[1].user).toContain('🦈🦈🦈')
 		expect(provider.requests[1].user).toContain('Tiburón (Jaws, 1975)')
 		expect(provider.requests[1].user).toContain('Argumento en emojis')
@@ -140,7 +144,11 @@ describe('the emoji step for a film', () => {
 	it('stores the emojis the check fixed, marked as fixed, when they still answer the film', async () => {
 		const fixed = { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '🦈🩸🏖️👥', difficulty: 'medium' }
 		const { store, deps } = await setup({ emojis: '🦈🦈🦈' }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed }] })
-		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'fixed', emojis: '🦈🩸🏖️👥' })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({
+			outcome: 'fixed',
+			emojis: '🦈🩸🏖️👥',
+			usage: { models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } }, searches: 0 },
+		})
 		expect(store.data.questions).toHaveLength(1)
 		expect(store.data.questions[0]).toMatchObject({
 			body: { kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] },
@@ -161,7 +169,8 @@ describe('the emoji step for a film', () => {
 
 	it('a check that could not be reached stores nothing and reports a failure, so a later run tries again', async () => {
 		const { store, deps } = await setup({ emojis: '🦈🩸🏖️👥' }, 'unreachable')
-		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'failed' })
+		// The emojis were paid for: their tokens still count
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'failed', usage: { models: { 'claude-opus-5-5': { inputTokens: 100, outputTokens: 50 } }, searches: 0 } })
 		expect(store.data.questions).toEqual([])
 	})
 

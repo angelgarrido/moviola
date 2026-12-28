@@ -4,15 +4,17 @@
 // playable kind that fits the fact better, and the check judges whether the kind fits. Facts written from are marked used; planned facts keep
 // their plan, so nothing is planned or written twice.
 
-import type { WriteJob } from './collect.js'
+import { bookSpend, type WriteJob } from './collect.js'
+import { type EmojiSummary, emojiEntity } from './emoji.js'
 import { AnswerType, CreatedBy, Domain, EntityKind, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
 import { type CheckVerdict, type FactPlan, WORTH_WRITING } from './outputs.js'
 import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
+import { handlePause, leaveWaiting, type StopReason } from './spend.js'
 import type { BankStore, EntityItem, FactItem } from './store.js'
 import { QuizTask } from './tasks.js'
 import { normalise } from './text.js'
-import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
+import { addUsage, emptyUsage, estimateCostUsd, mergeUsage, type Usage } from './usage.js'
 
 /** Facts one plan call rates, the most interesting first; the rest wait for the next run */
 export const PLAN_FACTS = 40
@@ -30,6 +32,8 @@ export interface WriteDeps {
 
 export type WriteSummary =
 	| { outcome: 'nothing' | 'failed' }
+	/** Calls are stopped (the month's budget, or a provider limit): the film waits for the nightly job */
+	| { outcome: StopReason }
 	| {
 			outcome: 'done'
 			planned: number
@@ -157,13 +161,12 @@ export function keepsAnswer(original: QuestionBody, fixed: QuestionBody): boolea
 	return answerKey(original) === answerKey(fixed)
 }
 
-export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<WriteSummary> {
+export async function writeEntity(job: WriteJob, deps: WriteDeps, spent = { usage: emptyUsage() }): Promise<WriteSummary> {
 	const entity = await deps.store.entity(job.entity)
 	if (!entity) return { outcome: 'nothing' }
 	// Every unused fact, not only the job's: good facts left over by earlier runs are written too
 	const unused = (await deps.store.facts(job.entity)).filter((fact) => !fact.used && (!fact.plan || fact.plan.worth >= WORTH_WRITING))
 	if (!unused.length) return { outcome: 'nothing' }
-	let usage = emptyUsage()
 
 	// 1. Plan the facts that have no plan yet
 	const toPlan = selectFacts(
@@ -176,7 +179,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		const result = await runTask(QuizTask.Plan, { entity: titleOf(entity), facts: list }, deps.router, toPlan.length)
 		if (!result.ok && result.reason !== 'invalid') return { outcome: 'failed' }
 		if (result.ok) {
-			usage = addUsage(usage, result)
+			spent.usage = addUsage(spent.usage, result)
 			for (const [i, plan] of result.output.entries()) {
 				if (!plan) continue // no valid plan: tried again next time
 				const { fact: _index, ...rest } = plan
@@ -208,8 +211,8 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		offPlan: { written: 0, rejected: 0 },
 		...counts,
 		rejected: counts.written - counts.passed - (counts.fixed ?? 0) - (counts.fixFailed ?? 0),
-		usage,
-		costUsd: estimateCostUsd(usage),
+		usage: spent.usage,
+		costUsd: estimateCostUsd(spent.usage),
 	})
 	if (!facts.length) return done({ written: 0, passed: 0, dropped: 0, reasons: [] })
 
@@ -222,7 +225,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		.join('\n')
 	const written = await runTask(QuizTask.Write, { lang: 'español', entity: titleOf(entity), facts: factList }, deps.router, facts.length)
 	if (!written.ok) return { outcome: 'failed' }
-	usage = addUsage(usage, written)
+	spent.usage = addUsage(spent.usage, written)
 	// Code holds what the plan can't leave to the writer: only years as `number`, never the film's name
 	// when the film is the answer, and always the person's name when the question is about a person
 	const questions = written.output.questions.filter((q) => allowedByCode(q.body, facts[q.fact].plan!, entity))
@@ -233,7 +236,7 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 	// 3. Check each question against its fact
 	const review = questions.map((q, i) => `${i}. ${describeBody(q.body)}\nHecho: ${facts[q.fact].statement}`).join('\n\n')
 	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, questions.length)
-	if (checked.ok) usage = addUsage(usage, checked)
+	if (checked.ok) spent.usage = addUsage(spent.usage, checked)
 	const verdicts: CheckVerdict[] = checked.ok ? checked.output : questions.map(() => ({ verdict: 'reject', reason: 'check failed' }))
 
 	// 4. Store what passed, and what the check fixed if code still allows it: the same fact (a fix carries
@@ -298,4 +301,28 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps): Promise<Write
 		else passed++
 	}
 	return done({ written: questions.length, passed, fixed, fixFailed, dropped, reasons: reasons.slice(0, REASONS_LOGGED), rejectedByKind, offPlan })
+}
+
+/**
+ * What the write worker runs: the write step, then the emoji step (once per film, after its story facts
+ * are in), with both steps' spend in one summary and booked on the film and the day. A stop (budget or
+ * provider limit) ends it early, books what was spent and leaves the film waiting.
+ */
+export async function writeWithEmoji(job: WriteJob, deps: WriteDeps): Promise<WriteSummary & { emoji?: EmojiSummary['outcome'] }> {
+	const spent = { usage: emptyUsage() }
+	try {
+		const summary = await writeEntity(job, deps, spent)
+		if (summary.outcome !== 'done') return summary
+		const emoji = await emojiEntity(job, deps)
+		const usage = mergeUsage(summary.usage, emoji.usage ?? emptyUsage())
+		const emojiStored = emoji.outcome === 'done' || emoji.outcome === 'fixed' ? 1 : 0
+		const costUsd = await bookSpend(deps, job.entity, usage, summary.passed + summary.fixed + emojiStored)
+		return { ...summary, usage, costUsd, emoji: emoji.outcome }
+	} catch (error) {
+		const stopped = await handlePause(error, deps.store, deps.now())
+		if (!stopped) throw error
+		await leaveWaiting(deps.store, job.entity)
+		await bookSpend(deps, job.entity, spent.usage, 0)
+		return { outcome: stopped }
+	}
 }

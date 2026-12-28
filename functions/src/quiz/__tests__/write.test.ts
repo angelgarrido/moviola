@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { LlmLimitError } from '../llm/limits'
 import type { LlmRequest } from '../llm/provider'
 import { AnswerType, EntityKind, QuestionKind, QuestionPurpose, Topic } from '../model'
-import type { FactItem } from '../store'
+import { type FactItem, RunStatus } from '../store'
 import { QuizTask, TASKS } from '../tasks'
-import { describeBody, type WriteDeps, writeEntity } from '../write'
+import { describeBody, type WriteDeps, writeEntity, writeWithEmoji } from '../write'
 import { clock, counter, memoryStore, scriptedProvider } from './fakes'
 
 const choice = {
@@ -408,5 +409,76 @@ describe('the write and check prompts', () => {
 		for (const verdict of ['`pass`', '`fix`', '`reject`']) expect(prompt).toContain(verdict)
 		expect(prompt).toMatch(/more than one right answer/)
 		expect(prompt).toMatch(/Keep the same fact and the same answer/)
+	})
+})
+
+describe('what a write run spent, the emoji step included', () => {
+	async function setupWithEmoji() {
+		const { store, provider, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { questions: [choice] })
+		await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] })
+		const templates: Record<string, string> = {
+			plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}',
+			write: 'x\n<!-- user -->\nEntity: {{entity}}\n{{facts}} {{lang}}',
+			check: 'x\n<!-- user -->\n{{questions}}',
+			emoji: 'x\n<!-- user -->\nFilm: {{film}}\n{{facts}}',
+		}
+		const withEmoji = {
+			...provider,
+			complete: (request: LlmRequest) =>
+				request.user.startsWith('Film:') ? Promise.resolve({ json: { emojis: '🦈🏊🚤' }, stopReason: 'end_turn', inputTokens: 100, outputTokens: 50 }) : provider.complete(request),
+		}
+		return { store, deps: { ...deps, router: { ...deps.router, providers: { anthropic: withEmoji }, loadPrompt: (file: string) => templates[file.split('.')[0]] } } }
+	}
+
+	it('adds the emoji calls to the summary and the cost, and books the cost on the film and the day', async () => {
+		const { store, deps } = await setupWithEmoji()
+		const summary = await writeWithEmoji({ entity: 'film:578', facts: ['f1'] }, deps)
+		// Plan on Haiku; write, check, emoji and the emoji's check on Opus, 100 in and 50 out each
+		const usage = { models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 400, outputTokens: 200 } }, searches: 0 }
+		const cost = (400 * 4 + 200 * 20 + 100 * 0.1 + 50 * 0.5) / 1_000_000
+		expect(summary).toMatchObject({ outcome: 'done', passed: 1, emoji: 'done', usage })
+		expect(summary.outcome === 'done' && summary.costUsd).toBeCloseTo(cost)
+		expect(store.data.runs.get('film:578')?.lastCostUsd).toBeCloseTo(cost)
+		expect(store.data.runs.get('film:578')?.costUsd).toBeCloseTo(cost)
+		// Two questions stored: the written one and the emoji plot
+		const [day] = await store.days('2026-12-27', '2026-12-27')
+		expect(day).toMatchObject({ day: '2026-12-27', used: 0, questions: 2 })
+		expect(day.costUsd).toBeCloseTo(cost)
+	})
+
+	it('nothing to write books nothing', async () => {
+		const { store, deps } = await setupWithEmoji()
+		expect(await writeWithEmoji({ entity: 'film:999', facts: [] }, deps)).toMatchObject({ outcome: 'nothing' })
+		expect(await store.days('2026-12-01', '2026-12-31')).toEqual([])
+	})
+
+	it('a spent budget stops the write before any call: nothing used, nothing booked, the film left waiting', async () => {
+		const { store, deps } = await setupWithEmoji()
+		await store.putRun({ entity: 'film:578', status: RunStatus.Done, misses: 1, pagesRead: 0, factsFound: 0 })
+		const stopped = { ...deps, router: { ...deps.router, stopped: async () => 'budget' as const } }
+		expect(await writeWithEmoji({ entity: 'film:578', facts: ['f1'] }, stopped)).toEqual({ outcome: 'budget' })
+		expect((await store.facts('film:578')).every((f) => !f.used && !f.plan)).toBe(true)
+		expect(store.data.runs.get('film:578')).toMatchObject({ status: RunStatus.Waiting, misses: 1 })
+	})
+
+	it('a credit limit from the provider pauses the bank and leaves the film waiting', async () => {
+		const { store, deps } = await setupWithEmoji()
+		const broke = {
+			...deps,
+			router: {
+				...deps.router,
+				providers: {
+					anthropic: {
+						complete: async () => {
+							throw new LlmLimitError('credit', 'credit balance is too low')
+						},
+						search: async () => [],
+					},
+				},
+			},
+		}
+		expect(await writeWithEmoji({ entity: 'film:578', facts: ['f1'] }, broke)).toEqual({ outcome: 'limit' })
+		expect((await store.settings()).pausedUntil).toBe('2027-01-01T00:00:00.000Z')
+		expect(store.data.runs.get('film:578')?.status).toBe(RunStatus.Waiting)
 	})
 })

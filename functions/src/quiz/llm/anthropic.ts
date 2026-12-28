@@ -2,11 +2,18 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { refusedDomains } from '../sites.js'
+import { LlmLimitError, limitKind } from './limits.js'
 import type { LlmProvider, LlmRequest, LlmResponse, SearchHit, SearchRequest } from './provider.js'
 
 /** One line per failed call, so a failure shows in the logs instead of looking like an empty answer. Never the key. */
 function logFailure(call: string, error: InstanceType<typeof Anthropic.APIError>) {
 	console.error(JSON.stringify({ llm: call, status: error.status, type: error.name, message: error.message.slice(0, 300), requestId: error.requestID }))
+}
+
+/** Out of credit, over a spend limit or a daily rate limit: thrown, so the pipeline pauses instead of retrying (limits.ts) */
+function throwIfLimit(error: InstanceType<typeof Anthropic.APIError>) {
+	const kind = limitKind(error.status, error.message)
+	if (kind) throw new LlmLimitError(kind, error.message)
 }
 
 /** On a refusal, Anthropic picks the fallback model by the refusal's category */
@@ -49,6 +56,7 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 				return { json, stopReason: message.stop_reason ?? '', inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens }
 			} catch (error) {
 				if (error instanceof Anthropic.APIError) {
+					throwIfLimit(error)
 					logFailure('complete', error)
 					return null
 				}
@@ -83,6 +91,7 @@ export function anthropicProvider(apiKey: string): LlmProvider {
 			return hits
 		} catch (error) {
 			if (error instanceof Anthropic.APIError) {
+				throwIfLimit(error)
 				// One refused site fails the whole search: try once more without the ones it names
 				const refused = refusedDomains(error.message)
 				const rest = request.allowedDomains.filter((domain) => !refused.includes(domain))

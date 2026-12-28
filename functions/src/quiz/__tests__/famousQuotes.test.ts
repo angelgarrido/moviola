@@ -180,6 +180,11 @@ describe('seeding the famous quotes', () => {
 		const { store, deps, provider } = seedSetup()
 		const summary = await seedFamousQuotes(deps)
 		expect(summary).toMatchObject({ outcome: 'done', quotes: 2, stored: 2, dubbed: 1, skipped: 0, unmatched: 0 })
+		// What the dub calls spent, for the script to print
+		const calls = provider.requests.length
+		expect(calls).toBeGreaterThan(0)
+		expect(summary).toMatchObject({ usage: { models: { 'claude-opus-5-5': { inputTokens: 100 * calls, outputTokens: 50 * calls } }, searches: 0 } })
+		expect(summary.outcome === 'done' && summary.costUsd).toBeCloseTo((calls * (100 * 4 + 50 * 20)) / 1_000_000)
 		const casablanca = store.data.questions.find((q) => q.about === 'film:289')!
 		expect(casablanca).toMatchObject({
 			lang: 'es',
