@@ -94,6 +94,8 @@ export interface Snapshot {
 	v: number
 	room: string
 	phase: Phase
+	/** The screen has closed the room («Terminar partida», «Salir al inicio»): the last snapshot it sends */
+	closed?: true
 	opts: Options
 	teams: Team[]
 	turn: number

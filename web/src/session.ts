@@ -2,6 +2,7 @@
 // and the saved game. A phone keeps its room session too, because the invite it joined with
 // lasts minutes and a reload must not need a new one. Pure: the caller reads and writes the storage.
 import type { Session } from './api'
+import type { Snapshot } from './types'
 
 /** Too close to expiring to be worth going back in: the room would close mid-turn */
 const MARGIN_MS = 60_000
@@ -52,4 +53,25 @@ function expiresAt(token: string): number {
 	} catch {
 		return 0
 	}
+}
+
+export type StartupPlan = { kind: 'join'; room: string } | { kind: 'newRoom' } | { kind: 'resume'; saved: SavedHost } | { kind: 'home' }
+
+/**
+ * What the page opens as. A room in the link is a phone joining. `freshRoom`: the TV has just closed
+ * its room with «Terminar partida» and asked for a new one, so the finished game must not come back.
+ */
+export function startupPlan(room: string | undefined, saved: SavedHost | null, freshRoom: boolean): StartupPlan {
+	if (room) return { kind: 'join', room }
+	if (freshRoom) return { kind: 'newRoom' }
+	if (saved) return { kind: 'resume', saved }
+	return { kind: 'home' }
+}
+
+/**
+ * The last snapshot a closing screen publishes: newer than any before, so every phone takes it, and
+ * with nothing of the turn in course, only the room and the teams.
+ */
+export function closedSnapshot(last: Snapshot): Snapshot {
+	return { v: last.v + 1, room: last.room, phase: 'end', opts: last.opts, teams: last.teams, turn: last.turn, owner: last.owner, actor: last.actor, kind: last.kind, closed: true }
 }

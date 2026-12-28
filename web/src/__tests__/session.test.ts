@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readSavedHost, readSavedPad } from '../session'
+import { closedSnapshot, readSavedHost, readSavedPad, startupPlan } from '../session'
+import type { Snapshot } from '../types'
 
 const NOW = 1_800_000_000_000
 const token = (exp: unknown) => `${Buffer.from(JSON.stringify({ room: 'ABCDE', role: 'host', exp })).toString('base64url')}.signature`
@@ -59,5 +60,26 @@ describe('saved phone session after a reload', () => {
 		['no token', JSON.stringify({ room: 'ABCDE', role: 'pad' })],
 	])('ignores %s', (_, raw) => {
 		expect(readSavedPad(raw, 'ABCDE', NOW)).toBeNull()
+	})
+})
+
+describe('what the page does when it opens', () => {
+	const saved = { session: { room: 'BCDFG', role: 'host' as const, token: 'demo' }, game: { turn: 3 } }
+	it.each([
+		['a room in the link joins it, whatever the TV had', 'BCDFG', saved, true, { kind: 'join', room: 'BCDFG' }],
+		['a game closed for a new one opens a new room, never the finished game', undefined, saved, true, { kind: 'newRoom' }],
+		['a saved game is resumed', undefined, saved, false, { kind: 'resume', saved }],
+		['nothing saved shows the home screen', undefined, null, false, { kind: 'home' }],
+	] as const)('%s', (_, room, savedHost, freshRoom, plan) => {
+		expect(startupPlan(room, savedHost, freshRoom)).toEqual(plan)
+	})
+})
+
+describe('the last snapshot of a closed room', () => {
+	it('is newer than the last one and says the room is closed, without the turn in course', () => {
+		const last = closedSnapshot({ v: 41, room: 'BCDFG', phase: 'guess', clue: { kind: 'synopsis' }, guess: { msg: '' } } as unknown as Snapshot)
+		expect(last).toMatchObject({ v: 42, room: 'BCDFG', phase: 'end', closed: true })
+		expect(last.clue).toBeUndefined()
+		expect(last.guess).toBeUndefined()
 	})
 })
