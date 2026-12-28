@@ -10,7 +10,7 @@ import { type ExportWhat, exportLines } from '../functions/src/quiz/transfer'
 const WHAT: ExportWhat[] = ['questions', 'facts', 'all']
 const args = process.argv.slice(2)
 const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
-const stage = option('--stage')
+const stage = process.env.QUIZ_STAGE ?? 'dev'
 const what = (option('--what') ?? 'all') as ExportWhat
 const file = args.find((arg, i) => !arg.startsWith('--') && !args[i - 1]?.startsWith('--'))
 if (!file || !WHAT.includes(what)) {

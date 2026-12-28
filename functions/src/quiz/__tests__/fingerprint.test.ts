@@ -42,6 +42,12 @@ describe('the content fingerprint of a question', () => {
 		expect(questionHash({ about: 'film:578', body: a as QuestionBody })).not.toBe(questionHash({ about: 'film:578', body: b as QuestionBody }))
 	})
 
+	it('tells apart two emoji plots, which normalising text would erase', () => {
+		const a: QuestionBody = { kind: QuestionKind.Emoji, emojis: '🦈🏖️🚤', answer: 'Tiburón', options: [] }
+		const b: QuestionBody = { kind: QuestionKind.Emoji, emojis: '🚢🧊💔', answer: 'Tiburón', options: [] }
+		expect(questionHash({ about: 'film:578', body: a })).not.toBe(questionHash({ about: 'film:578', body: b }))
+	})
+
 	it('reads two truths in any order as the same question', () => {
 		const a: QuestionBody = { kind: QuestionKind.Truths, text: 'Dos verdades', truths: ['a', 'b'], lie: 'c' }
 		const b: QuestionBody = { kind: QuestionKind.Truths, text: 'Dos verdades', truths: ['b', 'a'], lie: 'c' }

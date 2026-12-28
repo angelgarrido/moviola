@@ -10,10 +10,10 @@ import { dynamoStore } from '../functions/src/quiz/dynamoStore'
 import { importLines } from '../functions/src/quiz/transfer'
 
 const args = process.argv.slice(2)
-const stage = args.includes('--stage') ? args[args.indexOf('--stage') + 1] : undefined
-const file = args.find((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--stage')
+const stage = process.env.QUIZ_STAGE ?? 'dev'
+const file = args.find((arg) => !arg.startsWith('--'))
 const dryRun = args.includes('--dry-run')
-if (!file || !stage) {
+if (!file) {
 	console.error('Usage: npm run quiz:import -- --stage <dev|prod> <file.jsonl> [--dry-run] [--keep-counts] [--yes]')
 	process.exit(1)
 }

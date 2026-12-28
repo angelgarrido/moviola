@@ -20,6 +20,9 @@ function content(body: QuestionBody): string[] {
 			return [normalise(body.text), normalise(body.lie), ...body.truths.map(normalise).sort()]
 		case QuestionKind.Quote:
 			return [normalise(body.quote), normalise(body.answer)]
+		case QuestionKind.Emoji:
+			// Emojis are not letters: `normalise` would leave nothing, so they are compared as written
+			return [body.emojis.replace(/\s+/g, ''), normalise(body.answer)]
 		case QuestionKind.Audio:
 			return [`${body.track.provider}:${body.track.id}`, normalise(body.answer)]
 		default:
