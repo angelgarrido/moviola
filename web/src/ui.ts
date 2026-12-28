@@ -14,7 +14,7 @@ import { openGuide } from './guideView'
 import { attentionKey, padStep, tvLine } from './narrate'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
-import { beat, mosaicCells, REVEAL_DONE, revealShare } from './tempo'
+import { beat, clockTicks, mosaicCells, REVEAL_DONE, revealShare } from './tempo'
 import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb } from './types'
 
 export interface UiContext {
@@ -349,7 +349,21 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	/** On a phone (and on the screen for teams without one): A–D to tap, then how it went */
 	function lightningControlsHtml(s: Snapshot) {
-		return lightningAnswersHtml(s) + lightningVotesHtml(s)
+		return lightningAnswersHtml(s) + lightningVotesHtml(s) + lightningNextHtml(s)
+	}
+
+	/**
+	 * After an answer and on the summary: «Siguiente» for whoever has read it, with the bar of the wait
+	 * that would press it anyway. From any team playing here, in solo and in a group alike.
+	 */
+	function lightningNextHtml(s: Snapshot) {
+		const l = s.lightning!
+		if (!l.reveal && !l.done) return ''
+		const team = ctx.role === 'pad' ? (ctx.team ?? null) : (s.teams.find(mine)?.id ?? (ctx.role === 'host' ? 0 : null))
+		if (team == null) return ''
+		const auto = autoPress(s)
+		const label = l.done ? 'Seguir jugando' : l.index + 1 < l.total ? 'Siguiente' : 'Ver resumen'
+		return actButton(team, 'next', label, `primary wide${auto.cls}`, auto.button)
 	}
 
 	function lightningAnswersHtml(s: Snapshot) {
@@ -506,7 +520,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (left <= 0) return
 		const { gap, alarm } = beat(left, timer.total)
 		// The beat count alternates the clock's «tic» and «tac»
-		if (ring) playSound(alarm ? 'alarm' : 'clock', ++clockBeats)
+		if (ring && snap && clockTicks(snap)) playSound(alarm ? 'alarm' : 'clock', ++clockBeats)
 		tickTimer = window.setTimeout(() => scheduleTick(snap?.timer), gap)
 	}
 
@@ -835,16 +849,21 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 					[false, 'Ráfaga de fotogramas'],
 					[true, 'Trozo del tráiler'],
 				])}
-				${choice('lightning', 'Ronda relámpago', [
-					[2, 'Cada 2 rondas'],
-					[3, 'Cada 3 rondas'],
-					[0, 'No'],
-				])}
+				${lightningOption(o)}
 				${steals}
 				<div class="opt" role="group" aria-label="Reglas"><span class="opt-label">Reglas</span><div class="seg">
 					${toggle('rebound', 'Rebote de película')}${toggle('lineRebound', 'Rebote de línea')}${toggle('noShorts', 'Sin cortos')}</div></div>
 			</div>
 		</div>`
+	}
+
+	/** «Ronda relámpago: Sí / No», and how often only when it is on, so switching it off is plain to see */
+	function lightningOption(o: Options) {
+		const every = o.lightning ?? 0
+		const button = (value: number, text: string, on: boolean) => `<button class="pick" data-ui="opt" data-opt="lightning" data-value="${value}" aria-pressed="${on}">${text}</button>`
+		const onOff = `<div class="opt" role="group" aria-label="Ronda relámpago"><span class="opt-label">Ronda relámpago</span><div class="seg">${button(every || 2, 'Sí', every > 0)}${button(0, 'No', every === 0)}</div></div>`
+		if (!every) return onOff
+		return `${onOff}<div class="opt" role="group" aria-label="Cada cuántas rondas"><span class="opt-label">Cada cuántas rondas</span><div class="seg">${button(2, 'Cada 2', every === 2)}${button(3, 'Cada 3', every === 3)}</div></div>`
 	}
 
 	function qrSvg(url: string) {
