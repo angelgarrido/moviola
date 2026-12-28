@@ -158,7 +158,7 @@ export interface Snapshot {
 		index: number
 		total: number
 		/**
-		 * `bank`: the id of a question from the question bank, which the phones may vote on once it is revealed.
+		 * `bank`: the id of a question from the question bank, which the phones vote on in the results.
 		 * `image`: an actor's photo or a frame to answer about, as a TMDB path only (it gives nothing away).
 		 * `quote`: what a quote question shows instead of naming its film.
 		 */
@@ -176,13 +176,14 @@ export interface Snapshot {
 		answered: number[]
 		/** `picks`: each team's option by team id, null if it didn't answer; missing in older saves */
 		reveal?: { answer: number; right: number[]; picks?: (number | null)[] }
-		/** `bank`: the round's bank questions again, to vote on while the summary is up. `perfect`: solo only, every answer right */
-		done?: { right: number[]; bonus: number | null; fastest: number | null; perfect?: boolean; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
+		/** `perfect`: solo only, every answer right */
+		done?: { right: number[]; bonus: number | null; fastest: number | null; perfect?: boolean }
 	}
 	/** A solo game's end: the best score on this screen (this one included) and whether this game set it */
 	solo?: { best: number; record: boolean }
 	/**
-	 * The results screen's list of the bank questions played in this game, with their right answer and
+	 * The results screen's list of everything from the bank played in this game (lightning and «Quiz»
+	 * questions, curiosities, emoji plots), with their right answer (the film, for a clue) and
 	 * the anonymous totals of the phones' votes, to vote on them at leisure. Only in the `end` phase.
 	 */
 	bankReview?: { id: string; text: string; answer: string; film?: { title: string; poster?: string }; votes: Record<BankVote, number> }[]
@@ -193,10 +194,14 @@ export interface Snapshot {
 /** One-off effect: confetti, the announcer card, points that jump… */
 export interface Fx {
 	id: number
-	/** `correct` and `wrong` are about the movie; `placed` and `misplaced` about the timeline */
-	kind: 'correct' | 'wrong' | 'placed' | 'misplaced' | 'know' | 'uncover' | 'steal' | 'rebound' | 'score' | 'end'
+	/**
+	 * `correct` and `wrong` are about the movie; `placed` and `misplaced` about the timeline. `verdict`: a
+	 * lightning or «Quiz» answer once judged, right or not (`ok`), with the points it earned in `text`.
+	 */
+	kind: 'correct' | 'wrong' | 'placed' | 'misplaced' | 'know' | 'uncover' | 'steal' | 'rebound' | 'score' | 'end' | 'verdict'
 	team?: number
 	text?: string
+	ok?: boolean
 }
 
 export type Command =
@@ -236,7 +241,7 @@ export type PadMessage =
 	/** From the team picker, before the phone belongs to any team, so it cannot be a team's `Command` */
 	| { t: 'addTeam'; pad: string }
 	/**
-	 * A phone's opinion of a bank question in the lightning round. Per phone, not per team, so it is not a
+	 * A phone's opinion of a bank question, on the results screen. Per phone, not per team, so it is not a
 	 * `Command`; the screen only counts them, and sends the counts without saying which phone voted what.
 	 */
 	| { t: 'vote'; pad: string; q: string; v: BankVote }

@@ -3,7 +3,7 @@
 // a single message instead of several competing ones.
 import type { Fx, Snapshot, Team, Tone } from './types'
 
-export type AnnouncedKind = Exclude<Fx['kind'], 'score'>
+export type AnnouncedKind = Exclude<Fx['kind'], 'score' | 'verdict'>
 
 export interface Announcement {
 	/** The effect that drives the card; also the seed for its variants */
@@ -37,6 +37,8 @@ const TONE: Record<AnnouncedKind, Tone> = { correct: 'good', placed: 'good', end
 const BIG = new Set<AnnouncedKind>(['correct', 'steal', 'end'])
 
 export function announce(s: Snapshot, effects: Fx[]): Announcement | null {
+	// A judged lightning or «Quiz» answer has its own check or cross on the TV; a card on top would repeat it
+	if (effects.some((fx) => fx.kind === 'verdict')) return null
 	const lead = PRIORITY.map((kind) => effects.find((fx) => fx.kind === kind)).find((fx) => fx != null)
 	if (!lead) return null
 	const kind = lead.kind as AnnouncedKind

@@ -96,12 +96,13 @@ export const fetchYearHints = (session: Session, years: number[]): Promise<Recor
  * A film's plot in emojis for an «Emojis» turn, from the same bank route as the lightning round (its
  * `emojis` field); null when the bank has none. Demo mode: the same made-up emojis for every film.
  */
-export const fetchEmojiPlot = (session: Session, film: number): Promise<string | null> =>
+export const fetchEmojiPlot = (session: Session, film: number): Promise<{ id: string; emojis: string } | null> =>
 	DEMO
-		? Promise.resolve('🕵️🌂🚂💎')
-		: post<{ emojis?: { film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) =>
-				Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null,
-			)
+		? Promise.resolve({ id: `demo-${film}-emojis`, emojis: '🕵️🌂🚂💎' })
+		: post<{ emojis?: { id: string; film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) => {
+				const plot = Array.isArray(data.emojis) ? data.emojis.find((plot) => plot?.film === film) : undefined
+				return plot && typeof plot.id === 'string' && typeof plot.emojis === 'string' ? { id: plot.id, emojis: plot.emojis } : null
+			})
 
 const filmIds = (list: unknown): number[] => (Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
 

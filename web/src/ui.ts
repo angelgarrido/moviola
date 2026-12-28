@@ -30,13 +30,16 @@ export interface UiContext {
 	joinCode?: string
 	/** Controllers and viewers: play for `team` instead, or go back to the team picker when none is given */
 	changeTeam?: (team?: number) => void
-	/** Phones only: this phone's vote on a bank question of the lightning round */
+	/** Phones only: this phone's vote on a bank question, on the results screen */
 	vote?: (question: string, vote: BankVote) => void
 	/** Only on the screen: close the room for everyone, then open a new lobby or go to the home screen */
 	closeRoom?: (next: 'lobby' | 'home') => void
 	/** Only on the screen, on every stage but prod: «Recargar la última versión» */
 	reload?: () => void
 }
+
+/** How long a lightning or «Quiz» verdict stays on the TV: shorter than the reveal, so the pace holds */
+const VERDICT_MS = 1600
 
 const VOTE_BUTTONS: [BankVote, string][] = [
 	['like', '👍 Bien'],
@@ -350,24 +353,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
 	const myVotes = new Map<string, BankVote>()
 
-	function voteRowHtml(question: string) {
-		const buttons = VOTE_BUTTONS.map(
-			([vote, label]) => `<button class="ghost small" data-ui="vote" data-q="${esc(question)}" data-v="${vote}" aria-pressed="${myVotes.get(question) === vote}">${label}</button>`,
-		).join('')
-		return `<div class="blitz-vote"><p>¿Qué tal la pregunta?</p><div class="row">${buttons}</div></div>`
-	}
-
-	/** Only a phone votes, on a bank question once revealed, and on all the round's in the summary */
-	function lightningVotesHtml(s: Snapshot) {
-		const l = s.lightning!
-		if (!ctx.vote) return ''
-		if (l.done) return (l.done.bank ?? []).map((q) => `<p class="blitz-vote-q">${q.film ? `<b>${esc(q.film.title)}</b> · ` : ''}${esc(q.text)}</p>${voteRowHtml(q.id)}`).join('')
-		return l.reveal && l.question.bank ? voteRowHtml(l.question.bank) : ''
-	}
-
 	/** On a phone (and on the screen for teams without one): A–D to tap, then how it went */
 	function lightningControlsHtml(s: Snapshot) {
-		return lightningAnswersHtml(s) + lightningVotesHtml(s) + lightningNextHtml(s)
+		return lightningAnswersHtml(s) + lightningNextHtml(s)
 	}
 
 	/**
@@ -986,8 +974,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	}
 
 	/**
-	 * The bank questions played, with their right answer: a phone votes on each (its own vote stays
-	 * pressed), the TV shows the anonymous totals. Generated questions never get here.
+	 * Everything from the bank played (lightning and «Quiz» questions, curiosities, emoji plots), with its
+	 * right answer: a phone votes on each (its own vote stays pressed), the TV shows the anonymous totals.
+	 * The only place to vote, so play never stops for it. Generated questions never get here.
 	 */
 	function bankReviewHtml(s: Snapshot) {
 		if (!s.bankReview) return ''
@@ -1030,6 +1019,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	// ── Efectos ─────────────────────────────────────────────────────────────────
 
 	function playFx(s: Snapshot, effects: Fx[]) {
+		showVerdicts(
+			s,
+			effects.filter((fx) => fx.kind === 'verdict'),
+		)
 		for (const fx of effects) {
 			const team = fx.team != null ? s.teams[fx.team] : undefined
 			const seat = fx.team != null ? root.querySelector<HTMLElement>(`[data-seat="${fx.team}"]`) : null
@@ -1059,6 +1052,28 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				setTimeout(() => float.remove(), 1300)
 			}
 		}
+	}
+
+	/**
+	 * A judged lightning or «Quiz» answer: a check or a cross per team, with its name and points, on the
+	 * TV (and viewers) for a moment, and one short sound for the lot. Phones show the answer already.
+	 */
+	function showVerdicts(s: Snapshot, verdicts: Fx[]) {
+		if (!verdicts.length || ctx.role === 'pad') return
+		const box = document.createElement('div')
+		box.className = 'verdicts'
+		box.setAttribute('role', 'status')
+		box.innerHTML = verdicts
+			.map((fx) => {
+				const team = fx.team != null ? s.teams[fx.team] : undefined
+				const label = fx.ok ? 'Acierto' : 'Fallo'
+				return `<div class="verdict ${fx.ok ? 'ok' : 'ko'}" style="--c:${team?.color ?? 'var(--amber)'}"><span class="mark" aria-label="${label}">${fx.ok ? '✓' : '✗'}</span><b>${esc(team?.name ?? '')}</b><span class="pts">${esc(fx.text ?? '')}</span></div>`
+			})
+			.join('')
+		$('floats').append(box)
+		// A timer rather than animationend: with reduced motion there is no animation to end
+		setTimeout(() => box.remove(), VERDICT_MS)
+		if (ctx.role === 'host') playSound(verdicts.some((fx) => fx.ok) ? 'right' : 'miss')
 	}
 
 	// ── Phone nudge ─────────────────────────────────────────────────────────────

@@ -24,6 +24,13 @@ describe('announcer card', () => {
 		expect(HEADLINES[kind]).toContain(card!.headline)
 	})
 
+	it.each([
+		['alone', [{ ...fx('verdict', 0, '+1'), ok: true }]],
+		['with the answer it judges', [fx('correct', 0), { ...fx('verdict', 0, '+3'), ok: true }]],
+	])('a verdict makes no card: the TV shows it as its own check or cross (%s)', (_, effects) => {
+		expect(announce(snapshot(), effects)).toBeNull()
+	})
+
 	it('picks the same headline for the same effect, so every device shows the same one', () => {
 		const effect = fx('wrong', 0)
 		expect(announce(snapshot(), [effect])!.headline).toBe(announce(snapshot(), [effect])!.headline)
