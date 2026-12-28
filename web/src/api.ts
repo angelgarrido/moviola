@@ -1,9 +1,9 @@
 // Llamadas al backend: crear sala, unirse y TMDB a través del proxy (la clave vive en el servidor).
 // Sin backend configurado, o con ?demo en la dirección, todo funciona en local con datos inventados.
 import { demoImage, demoTmdb } from './demo'
-import type { BankVoteCounts } from './game'
+import type { BankVoteCounts, ContentFilms } from './game'
 import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
-import type { BankQuestion } from './lightning'
+import type { BankCuriosity, BankQuestion } from './lightning'
 import { DEMO_CLIP } from './sound'
 import type { Role, SoundtrackClip, Tmdb } from './types'
 
@@ -84,14 +84,43 @@ export const fetchEmojiPlot = (session: Session, film: number): Promise<string |
 				Array.isArray(data.emojis) ? (data.emojis.find((plot) => plot?.film === film)?.emojis ?? null) : null,
 			)
 
+const filmIds = (list: unknown): number[] => (Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
+
 /**
- * The TMDB ids of the films the bank has emojis for, so an «Emojis» turn can draw one of them. Demo
- * mode: none, since every demo film gets the same made-up emojis anyway.
+ * The TMDB ids of the films the bank has content for, per looked-up kind, so an «Emojis», «Quiz» or
+ * «Curiosidades» turn can draw one of them. Demo mode: none, since every demo film gets made-up content anyway.
  */
-export const fetchEmojiFilms = (session: Session): Promise<number[]> =>
+export const fetchContentFilms = (session: Session): Promise<ContentFilms> =>
 	DEMO
-		? Promise.resolve([])
-		: post<{ films?: unknown }>('quiz/emoji-films', {}, session.token).then((data) => (Array.isArray(data.films) ? data.films.filter((id): id is number => Number.isInteger(id)) : []))
+		? Promise.resolve({ emoji: [], quiz: [], curiosities: [] })
+		: post<{ films?: Partial<Record<keyof ContentFilms, unknown>> }>('quiz/content-films', {}, session.token).then(({ films }) => ({
+				emoji: filmIds(films?.emoji),
+				quiz: filmIds(films?.quiz),
+				curiosities: filmIds(films?.curiosities),
+			}))
+
+/** Demo mode: made-up curiosities for every film, with no title or year to hide */
+const demoCuriosities = (film: number): BankCuriosity[] =>
+	['¿Qué película se rodó entera en un cine de verano?', '¿En qué película el proyeccionista se esconde en la cabina?', '¿Qué película estrenó un rollo que nadie había etiquetado?'].map(
+		(text, n) => ({
+			id: `demo-${film}-curiosity-${n}`,
+			film,
+			text,
+			weight: 1,
+		}),
+	)
+
+/**
+ * A film's bank questions for a «Quiz» turn and its curiosities for a «Curiosidades» turn, from the same
+ * route as the lightning round, answers included: only the screen's token gets them.
+ */
+export const fetchTurnQuestions = (session: Session, film: number): Promise<{ quiz: BankQuestion[]; curiosities: BankCuriosity[] }> =>
+	DEMO
+		? Promise.resolve({ quiz: demoBank([film]), curiosities: demoCuriosities(film) })
+		: post<{ questions?: BankQuestion[]; curiosities?: BankCuriosity[] }>('quiz/questions', { films: [film] }, session.token).then((data) => ({
+				quiz: Array.isArray(data.questions) ? data.questions : [],
+				curiosities: Array.isArray(data.curiosities) ? data.curiosities : [],
+			}))
 
 /** A lightning round's vote counts, anonymous; demo mode only shows them in the console */
 export const sendBankVotes = (session: Session, votes: BankVoteCounts[]): Promise<void> =>

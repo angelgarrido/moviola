@@ -10,7 +10,7 @@ export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
 export type PosterEffect = 'blur' | 'pixels' | 'tiles' | 'spotlight'
-export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji'
+export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities'
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
 export interface SoundtrackClip {
@@ -20,7 +20,10 @@ export interface SoundtrackClip {
 	composer?: string
 }
 
-/** A quiz clue as everyone sees it. It never carries the title or the year. */
+/**
+ * A quiz clue as everyone sees it. It never carries the year, and the title only on a «Quiz» turn, whose
+ * film is known: the question there is about the film, nobody guesses it.
+ */
 export type Clue =
 	| { kind: 'poster'; path: string /** 2 is the blurriest, 0 almost clear */; blur: number /** How the timed poster hides itself this turn */; effect?: PosterEffect }
 	| { kind: 'cast'; people: { name: string; photo?: string /** Only a voice in the film: animated, or credited as «(voice)» */; voice?: boolean }[] }
@@ -30,6 +33,13 @@ export type Clue =
 	| { kind: 'soundtrack'; audio: { url: string; by: string }; extra: string[] }
 	/** The plot in emojis, from the question bank */
 	| { kind: 'emoji'; emojis: string; extra: string[] }
+	/**
+	 * «Quiz»: a bank question about the film, answered with one of the options (A–D, or fewer). `answer`,
+	 * the right option's index, only once the team has answered (or, aloud, once a rival uncovers it).
+	 */
+	| { kind: 'quiz'; film: { title: string; poster?: string }; text: string; options: string[]; answer?: number }
+	/** «Curiosidades»: bank curiosities to guess the film from, one more per level; title and year masked */
+	| { kind: 'curiosities'; texts: string[]; extra: string[] }
 
 export interface Card {
 	year: number

@@ -16,9 +16,9 @@ vi.mock('../quiz/dynamoStore', async () => {
 const bankMock = vi.hoisted(() => ({
 	questionsForFilms: vi.fn(async () => ({ questions: [{ id: 'q1' }], emojis: [] as unknown[], queued: 1 })),
 	votes: vi.fn(async () => {}),
-	emojiFilms: vi.fn(async () => [578, 680]),
+	contentFilms: vi.fn(async () => ({ emoji: [578], quiz: [680], curiosities: [603] })),
 }))
-vi.mock('../quiz/bankRoute', () => ({ bankQuestions: bankMock.questionsForFilms, bankVotes: bankMock.votes, emojiFilms: bankMock.emojiFilms }))
+vi.mock('../quiz/bankRoute', () => ({ bankQuestions: bankMock.questionsForFilms, bankVotes: bankMock.votes, contentFilms: bankMock.contentFilms }))
 
 import { handler } from '../api'
 import { inviteFor, signToken, verifyToken } from '../token'
@@ -241,13 +241,13 @@ describe('the question bank', () => {
 	})
 })
 
-describe('the films with an emoji plot', () => {
-	afterEach(() => bankMock.emojiFilms.mockClear())
+describe('the films the bank has turn content for', () => {
+	afterEach(() => bankMock.contentFilms.mockClear())
 
-	it('gives the screen the TMDB ids of the films it can play an «Emojis» turn for, and only the ids', async () => {
-		const { status, data } = await call('POST', '/quiz/emoji-films', { token: await hostToken() })
+	it('gives the screen, per turn kind, the TMDB ids of the films it can play that turn for, and only the ids', async () => {
+		const { status, data } = await call('POST', '/quiz/content-films', { token: await hostToken() })
 		expect(status).toBe(200)
-		expect(data).toEqual({ films: [578, 680] })
+		expect(data).toEqual({ films: { emoji: [578], quiz: [680], curiosities: [603] } })
 	})
 
 	it.each([
@@ -256,8 +256,8 @@ describe('the films with an emoji plot', () => {
 		['a viewer', 'viewer', 403],
 	])('refuses %s', async (_, who, status) => {
 		const token = who === 'pad' ? await padToken() : who === 'viewer' ? await viewerToken() : undefined
-		expect((await call('POST', '/quiz/emoji-films', { token })).status).toBe(status)
-		expect(bankMock.emojiFilms).not.toHaveBeenCalled()
+		expect((await call('POST', '/quiz/content-films', { token })).status).toBe(status)
+		expect(bankMock.contentFilms).not.toHaveBeenCalled()
 	})
 })
 

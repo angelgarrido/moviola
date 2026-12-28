@@ -1,6 +1,7 @@
 // Quiz clues: other ways to guess the film besides a frame. Each one is built from the film's
 // TMDB details and has three levels, from hardest to easiest, worth 3, 2 and 1 points like the
 // frame, its wider shot and the moviola. Pure: no DOM, no network, no randomness.
+import type { BankQuestion } from './lightning'
 import type { Clue, ClueKind, SoundtrackClip } from './types'
 
 export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
@@ -11,6 +12,8 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'synopsis', name: 'Sinopsis' },
 	{ id: 'soundtrack', name: 'Banda sonora' },
 	{ id: 'emoji', name: 'Emojis' },
+	{ id: 'quiz', name: 'Quiz' },
+	{ id: 'curiosities', name: 'Curiosidades' },
 ]
 
 /**
@@ -33,7 +36,7 @@ export function savedClues(saved: { clues?: ClueKind[]; cluesKnown?: ClueKind[] 
 }
 
 /** How often each kind comes up when chosen: the pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1 }
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 3, cast: 1, characters: 1, synopsis: 2, soundtrack: 1, emoji: 1, quiz: 1, curiosities: 1 }
 
 /** One of `items` by weight, for a draw `r` in [0, 1) */
 export function pickWeighted<T>(items: T[], weight: (item: T) => number, r: number): T {
@@ -198,4 +201,45 @@ export function soundtrackClue(clip: SoundtrackClip, detail: any, movie: Titles)
  */
 export function emojiClue(emojis: string, detail: any): Clue[] {
 	return extras(detail ?? {}).map((extra) => ({ kind: 'emoji' as const, emojis, extra }))
+}
+
+/** Hides the film's year in a text, as a whole number only: the timeline asks for it */
+export function maskYear(text: string, year: number): string {
+	return text.replace(new RegExp(`(?<!\\d)${year}(?!\\d)`, 'g'), MASK)
+}
+
+/**
+ * How near a year asked about may be to the film's: a year question's options are the right one and
+ * nearby years, so «¿En qué año se rodó la secuela?» close to the release narrows the timeline down.
+ */
+const YEAR_SPREAD = 10
+const FIRST_YEAR = 1880
+const LAST_YEAR = 2100
+
+/**
+ * Whether asking this question on a «Quiz» turn would give away the film's year before the reveal: its
+ * options or answer name the year, or a year or year-like figure near it. The text is masked instead.
+ */
+export function givesYearAway(q: BankQuestion, year: number): boolean {
+	const answer = q.answer
+	if (answer?.kind === 'year') return Math.abs(answer.year - year) <= YEAR_SPREAD
+	if (answer?.kind === 'figure') return Number.isInteger(answer.value) && answer.value >= FIRST_YEAR && answer.value <= LAST_YEAR && Math.abs(answer.value - year) <= YEAR_SPREAD
+	const options = answer?.kind === 'choice' ? [answer.right, ...answer.wrong] : answer?.kind === 'lie' ? [answer.lie, ...answer.truths] : []
+	return options.some((option) => maskYear(option, year) !== option)
+}
+
+/**
+ * The levels of a «Curiosidades» turn: one curiosity, then a second, then a third. With only two, the
+ * last level adds the genres and the lead instead, as the synopsis does. Titles and the year masked:
+ * many curiosities read «¿Qué película de 2006…?».
+ */
+export function curiosityClue(texts: string[], detail: any, movie: Titles & { year: number }): Clue[] {
+	const masked = texts.map((text) => maskYear(maskTitle(text, [movie.title, movie.original]), movie.year))
+	if (masked.length >= 3) return [1, 2, 3].map((shown) => ({ kind: 'curiosities' as const, texts: masked.slice(0, shown), extra: [] }))
+	const [, , easiest] = extras(detail ?? {})
+	return [
+		{ kind: 'curiosities', texts: masked.slice(0, 1), extra: [] },
+		{ kind: 'curiosities', texts: masked.slice(0, 2), extra: [] },
+		{ kind: 'curiosities', texts: masked.slice(0, 2), extra: easiest },
+	]
 }

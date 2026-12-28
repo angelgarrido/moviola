@@ -3,7 +3,7 @@
 // that film above the question, except when the film is the answer (a quote). The
 // screen builds the options; the answer travels with them but only ever to the screen.
 
-import { AnswerType, type Question, QuestionKind, QuestionStatus } from './model.js'
+import { AnswerType, type Question, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
 import { voteFactor } from './ranking.js'
 import type { BankStore } from './store.js'
 
@@ -37,6 +37,18 @@ export interface GameEmojiPlot {
 	/** The TMDB id of the film it tells */
 	film: number
 	emojis: string
+}
+
+/**
+ * A question whose answer is the film, for a «Curiosidades» turn: the screen shows its text (title and
+ * year masked) to guess the film from. No answer travels: it is the film the screen drew.
+ */
+export interface GameCuriosity {
+	id: string
+	/** The TMDB id of the film it is about, and that answers it */
+	film: number
+	text: string
+	weight: number
 }
 
 /** Years cinema can have; a number outside them is never a year */
@@ -83,12 +95,29 @@ function playable(q: Question, answerType?: AnswerType): Playable | null {
 	}
 }
 
+/**
+ * A trivia question written to guess the film from (`QuestionPurpose.GuessFilm`): its answer is the
+ * film. The lightning round names a question's film above it, so it would give its own answer away;
+ * these are played as a «Curiosidades» turn instead. A famous quote is guessed too, but it is no trivia.
+ */
+const asksForFilm = (q: Pick<Question, 'type' | 'purpose'>) => q.type === QuestionType.Trivia && q.purpose === QuestionPurpose.GuessFilm
+
 /** `answerType`: the plan's answer type of the fact the question was written from, when known */
 export function forGame(q: Question, answerType?: AnswerType): GameQuestion | null {
 	const film = /^film:(\d+)$/.exec(q.about)
-	const game = playable(q, answerType)
+	const game = asksForFilm(q) ? null : playable(q, answerType)
 	if (!film || !game) return null
 	return { id: q.id, film: Number(film[1]), weight: voteFactor(q), ...game }
+}
+
+/** The questions to guess the film from, for a «Curiosidades» turn: only active ones about a film, with a text to show */
+export function curiosities(questions: Question[]): GameCuriosity[] {
+	return questions.flatMap((q) => {
+		const film = /^film:(\d+)$/.exec(q.about)
+		const shown = q.body.kind === QuestionKind.Open || q.body.kind === QuestionKind.Choice
+		if (!film || !shown || !asksForFilm(q) || q.status !== QuestionStatus.Active) return []
+		return [{ id: q.id, film: Number(film[1]), text: (q.body as { text: string }).text, weight: voteFactor(q) }]
+	})
 }
 
 /**
@@ -118,15 +147,39 @@ export function emojiPlots(questions: Question[]): GameEmojiPlot[] {
 	return plots
 }
 
+/** The films the bank can play each looked-up turn kind for, by TMDB id */
+export interface ContentFilms {
+	emoji: number[]
+	/** A question about the film, played with options on a «Quiz» turn */
+	quiz: number[]
+	/** At least two questions to guess the film from, for a «Curiosidades» turn's levels */
+	curiosities: number[]
+}
+
+/** A «Curiosidades» turn needs a second curiosity for its second level */
+const MIN_CURIOSITIES = 2
+
 /**
- * The films with an active emoji plot, once each, so the screen can draw one of them for an «Emojis»
- * turn: few films have one, and a film drawn at random almost never does.
+ * The films the screen can draw for an «Emojis», «Quiz» or «Curiosidades» turn: few films have that
+ * content, and a film drawn at random almost never does. Only active questions count. A quiz question
+ * has to be one the screen can ask with options and that doesn't ask for the film.
  */
-export function emojiFilmIds(plots: Pick<Question, 'about' | 'status'>[]): number[] {
-	const films = new Set<number>()
-	for (const plot of plots) {
-		const film = /^film:(\d+)$/.exec(plot.about)
-		if (film && plot.status === QuestionStatus.Active) films.add(Number(film[1]))
+export function contentFilmIds(questions: Pick<Question, 'about' | 'status' | 'type' | 'purpose' | 'body'>[]): ContentFilms {
+	const emoji = new Set<number>()
+	const quiz = new Set<number>()
+	const guesses = new Map<number, number>()
+	for (const q of questions) {
+		const film = /^film:(\d+)$/.exec(q.about)
+		if (!film || q.status !== QuestionStatus.Active) continue
+		const id = Number(film[1])
+		if (q.type === QuestionType.EmojiPlot) emoji.add(id)
+		else if (asksForFilm(q)) {
+			if (q.body.kind === QuestionKind.Open || q.body.kind === QuestionKind.Choice) guesses.set(id, (guesses.get(id) ?? 0) + 1)
+		} else if (q.type === QuestionType.Trivia) {
+			const asked = playable(q as Question)
+			if (asked && asked.answer.kind !== 'film') quiz.add(id)
+		}
 	}
-	return [...films]
+	const curiosities = [...guesses].flatMap(([id, count]) => (count >= MIN_CURIOSITIES ? [id] : []))
+	return { emoji: [...emoji], quiz: [...quiz], curiosities }
 }

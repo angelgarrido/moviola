@@ -2,7 +2,21 @@
 // el motor) o mando/espectador (se une a una sala y solo pinta lo que publica la pantalla).
 import './legacy' // first: mqtt.js needs what it fills in on older TVs
 import './style.css'
-import { ApiError, createRoom, DEMO, fetchBankQuestions, fetchEmojiFilms, fetchEmojiPlot, fetchInvite, joinRoom, makeSoundtrack, makeTmdb, type Session, sendBankVotes } from './api'
+import {
+	ApiError,
+	createRoom,
+	DEMO,
+	fetchBankQuestions,
+	fetchContentFilms,
+	fetchEmojiPlot,
+	fetchInvite,
+	fetchTurnQuestions,
+	joinRoom,
+	makeSoundtrack,
+	makeTmdb,
+	type Session,
+	sendBankVotes,
+} from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
 import { CLUE_KINDS, savedClues } from './clues'
@@ -240,7 +254,8 @@ async function host(session: Session, saved?: unknown) {
 			onChange: publish,
 			soundtrack: makeSoundtrack(session.token),
 			emojis: (film) => fetchEmojiPlot(session, film.id),
-			emojiFilms: () => fetchEmojiFilms(session),
+			contentFilms: () => fetchContentFilms(session),
+			turnQuestions: (film) => fetchTurnQuestions(session, film.id),
 			bank: questionBank(session),
 			soloBest: soloBest(),
 		},

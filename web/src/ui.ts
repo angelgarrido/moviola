@@ -393,10 +393,17 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				`<li>${p.photo ? `<img alt="" src="${esc(imageUrl(p.photo, 'w185'))}">` : '<span class="no-photo"></span>'}${p.voice ? '<small class="voice">Voz</small>' : ''}<b>${esc(p.name)}</b></li>`
 			return `${kicker}<ul class="clue-cast" data-count="${clue.people.length}">${clue.people.map(person).join('')}</ul>`
 		}
+		if (clue.kind === 'quiz') {
+			// Like a lightning question: the film above, A–D below, the right one lit once it is answered
+			const poster = clue.film.poster ? `<img alt="" src="${esc(imageUrl(clue.film.poster, 'w185'))}">` : ''
+			const options = clue.options.map((option, i) => `<li class="blitz-opt${clue.answer == null ? '' : i === clue.answer ? ' right' : ' dim'}"><span>${LETTERS[i]}</span>${esc(option)}</li>`).join('')
+			return `${kicker}<div class="blitz blitz-quiz"><p class="blitz-film">${poster}${esc(clue.film.title)}</p><p class="clue-text">${esc(clue.text)}</p><ol class="blitz-options${clue.answer == null ? '' : ' revealing'}">${options}</ol></div>`
+		}
 		const extra = clue.extra.length ? `<p class="clue-extra">${clue.extra.map((line) => `<span>${esc(line)}</span>`).join('')}</p>` : ''
 		if (clue.kind === 'characters') {
 			return `${kicker}<ul class="clue-characters">${clue.names.map((name) => `<li>${esc(name)}</li>`).join('')}</ul>${extra}`
 		}
+		if (clue.kind === 'curiosities') return `${kicker}<ul class="clue-curiosities">${clue.texts.map((text) => `<li>${esc(text)}</li>`).join('')}</ul>${extra}`
 		if (clue.kind === 'emoji') return `${kicker}<p class="clue-emojis" aria-label="Emojis">${esc(clue.emojis)}</p>${extra}`
 		if (clue.kind === 'soundtrack') {
 			// Apple's terms for iTunes previews: say who provides it
@@ -674,7 +681,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				: s.unveil?.running
 					? actButton(t, 'know', '¡Para!', 'primary wide stop', busy)
 					: ''
-		const typing = `<label>¿Qué película es?<input id="guess" type="text" autocomplete="off" placeholder="Escribe el título y elige de la lista" data-team="${t}" ${busy}></label><ul class="sugg" id="sugg"></ul>`
+		// A «Quiz» turn is answered with an option, not a title
+		const quiz = s.clue?.kind === 'quiz' ? s.clue : undefined
+		const options =
+			quiz && `<div class="blitz-picks">${quiz.options.map((option, i) => actButton(t, 'pick', `<b>${LETTERS[i]}</b> ${esc(option)}`, 'blitz-pick', `data-i="${i}" ${busy}`)).join('')}</div>`
+		const typing =
+			options ||
+			`<label>¿Qué película es?<input id="guess" type="text" autocomplete="off" placeholder="Escribe el título y elige de la lista" data-team="${t}" ${busy}></label><ul class="sugg" id="sugg"></ul>`
 		const body = s.opts.aloud ? `<p>Si lo sabéis, pulsad y decidlo en voz alta.</p>${stop || actButton(t, 'know', '¡Lo sé!', 'primary wide', busy)}` : `${stop}${typing}`
 		const helps = `${g.canOpen ? actButton(t, 'open', s.clue ? 'Más pista' : 'Abrir plano') : ''}${g.canHint ? actButton(t, 'hint', s.clue ? 'Última pista' : '¡A la moviola!') : ''}${actButton(t, 'giveup', s.kind === 'turn' ? 'No lo sé' : 'Paso', 'ghost', busy)}`
 		return `${body}<p class="msg" id="msg"></p><div class="row">${helps}</div>${steals ? `<div class="steals">${steals}</div>` : ''}`

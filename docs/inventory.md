@@ -47,7 +47,7 @@ Last reviewed: 2026-12-26.
 Resources for each stage:
 
 - **`Web`** (`sst.aws.StaticSite`): S3 and CloudFront, serving `web/dist`.
-- **`Api`** (`sst.aws.Function`): a Lambda with a Function URL. CORS allows the stage domain and `http://localhost:5173`. Linked to `Data` and `QuizCollectQueue` for the question bank's routes (`POST /quiz/questions`, `POST /quiz/votes`).
+- **`Api`** (`sst.aws.Function`): a Lambda with a Function URL. CORS allows the stage domain and `http://localhost:5173`. Linked to `Data` and `QuizCollectQueue` for the question bank's routes (`POST /quiz/questions`, `POST /quiz/content-films`, `POST /quiz/votes`).
 - **`Realtime`** (`sst.aws.Realtime`): IoT Core with a custom authorizer (`functions/src/authorizer.ts`). Topics live under `moviola/<stage>`.
 - **`Data`** (`sst.aws.Dynamo`, `infra/data.ts`): the question bank's one table (`pk`/`sk`, on demand, TTL on `expiresAt`). Key layout in `functions/src/quiz/dynamoStore.ts`.
 - **`QuizCollectQueue`** and **`QuizWriteQueue`** (`sst.aws.Queue`, `infra/quiz.ts`), each with a dead-letter queue (`QuizCollectDLQ`, `QuizWriteDLQ`, three tries) and a worker (`functions/src/quiz/workers.ts`: `collect`, 14 min, and `write`, 10 min; one message at a time, at most two at once).

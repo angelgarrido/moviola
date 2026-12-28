@@ -176,29 +176,31 @@ export async function scanBank(table: string, client = defaultClient()): Promise
 }
 
 /**
- * Where every emoji plot is filed and whether it is active, for `emojiFilmIds` (forGame.ts), by a
- * filtered scan: the table has no index by type. The API keeps the answer for a while (bankRoute.ts),
- * so it runs seldom. Not part of BankStore, like scanBank.
+ * What `contentFilmIds` (forGame.ts) needs of every active emoji plot and trivia question, by a filtered
+ * scan: the table has no index by type. The API keeps the answer for a while (bankRoute.ts), so it runs
+ * seldom. Not part of BankStore, like scanBank.
  */
-export async function scanEmojiPlots(table: string, client = defaultClient()): Promise<Pick<Question, 'about' | 'status'>[]> {
-	const plots: Pick<Question, 'about' | 'status'>[] = []
+export async function scanTurnContent(table: string, client = defaultClient()): Promise<TurnContent[]> {
+	const items: TurnContent[] = []
 	let start: Record<string, unknown> | undefined
 	do {
 		const page = await client.send(
 			new ScanCommand({
 				TableName: table,
-				FilterExpression: 'begins_with(pk, :entity) AND begins_with(sk, :q) AND #type = :emoji',
-				ProjectionExpression: 'about, #status',
+				FilterExpression: 'begins_with(pk, :entity) AND begins_with(sk, :q) AND #status = :active AND #type IN (:emoji, :trivia)',
+				ProjectionExpression: 'about, #status, #type, purpose, body',
 				ExpressionAttributeNames: { '#type': 'type', '#status': 'status' },
-				ExpressionAttributeValues: { ':entity': 'entity#', ':q': 'q#', ':emoji': 'emoji-plot' },
+				ExpressionAttributeValues: { ':entity': 'entity#', ':q': 'q#', ':active': 'active', ':emoji': 'emoji-plot', ':trivia': 'trivia' },
 				ExclusiveStartKey: start,
 			}),
 		)
-		plots.push(...((page.Items ?? []) as Pick<Question, 'about' | 'status'>[]))
+		items.push(...((page.Items ?? []) as TurnContent[]))
 		start = page.LastEvaluatedKey
 	} while (start)
-	return plots
+	return items
 }
+
+type TurnContent = Pick<Question, 'about' | 'status' | 'type' | 'purpose' | 'body'>
 
 /**
  * Writes the `hash#` owner item of every fact and question stored before fingerprints existed
