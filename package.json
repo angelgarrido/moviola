@@ -27,6 +27,7 @@
 		"quiz:seed": "esbuild scripts/quiz-seed.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-seed.mjs && node scripts/quiz-shell.mjs .sst/quiz-seed.mjs",
 		"quiz:compare-plan": "esbuild scripts/quiz-compare-plan.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-compare-plan.mjs && SST_TELEMETRY_DISABLED=1 npx sst shell --stage dev -- node .sst/quiz-compare-plan.mjs",
 		"quiz:seed-quotes": "esbuild scripts/quiz-seed-quotes.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-seed-quotes.mjs && node scripts/quiz-shell.mjs .sst/quiz-seed-quotes.mjs",
+		"quiz:soundtracks": "esbuild scripts/quiz-soundtracks.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks.mjs",
 		"remove": "SST_TELEMETRY_DISABLED=1 npx sst remove",
 		"format": "biome format --write .",
 		"lint": "biome lint .",

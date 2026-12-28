@@ -22,5 +22,6 @@ export interface SoundtrackTrack {
 }
 
 export interface AudioProvider {
-	soundtrack(film: SoundtrackFilm): Promise<SoundtrackTrack | null>
+	/** A few distinct tracks of the film, best first (the main theme when there is one); none is `[]` */
+	soundtracks(film: SoundtrackFilm): Promise<SoundtrackTrack[]>
 }

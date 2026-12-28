@@ -43,28 +43,53 @@ export function soundtrackQuestion(film: BankFilm, track: SoundtrackTrack, deps:
 	}
 }
 
-/** The first active soundtrack question that can still be played, as a track */
-export function storedTrack(questions: Question[]): SoundtrackTrack | null {
+/** A kept track, with the question it is stored as and how often it has been played */
+export interface StoredTrack {
+	id: string
+	shown: number
+	track: SoundtrackTrack
+}
+
+/** Every active soundtrack question that can still be played, as tracks, in the order they were read */
+export function storedTracks(questions: Question[]): StoredTrack[] {
+	const tracks: StoredTrack[] = []
 	for (const question of questions) {
 		if (question.status !== QuestionStatus.Active || question.type !== QuestionType.Soundtrack || question.body.kind !== QuestionKind.Audio) continue
 		const { track } = question.body
 		if (track.provider !== Provider.ITunes || !track.preview) continue
-		return { provider: 'itunes', id: track.id, title: track.title, artist: track.artist, album: track.album ?? '', previewUrl: track.preview, link: track.link ?? '' }
+		tracks.push({
+			id: question.id,
+			shown: question.shown,
+			track: { provider: 'itunes', id: track.id, title: track.title, artist: track.artist, album: track.album ?? '', previewUrl: track.preview, link: track.link ?? '' },
+		})
 	}
-	return null
+	return tracks
+}
+
+/** The track played least, so a film's pieces take turns; the first one on a tie */
+export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
+	return tracks.reduce<StoredTrack | null>((best, stored) => (!best || stored.shown < best.shown ? stored : best), null)
 }
 
 /**
- * The film's track: from the bank when it has one, else from the provider, keeping what it finds.
+ * A track for the film's turn: from the bank when it has some, else from the provider, keeping all it
+ * finds. A track played from the bank counts as shown, which is what makes the next turn pick another.
  * The bank only saves calls: a bank that can't be read or written still lets the turn play.
  */
 export async function findSoundtrack(
 	film: BankFilm,
-	deps: { store: Pick<BankStore, 'questions' | 'putQuestion'>; audio: AudioProvider; newId: () => string; now: () => Date },
+	deps: { store: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'>; audio: AudioProvider; newId: () => string; now: () => Date },
 ): Promise<SoundtrackTrack | null> {
-	const kept = await deps.store.questions(`film:${film.id}`).then(storedTrack, () => null)
-	if (kept) return kept
-	const track = await deps.audio.soundtrack(film).catch(() => null)
-	if (track) await deps.store.putQuestion(soundtrackQuestion(film, track, deps)).catch(() => {})
-	return track
+	const about = `film:${film.id}`
+	const kept = await deps.store.questions(about).then(
+		(questions) => pickStoredTrack(storedTracks(questions)),
+		() => null,
+	)
+	if (kept) {
+		await deps.store.addVotes(about, { id: kept.id, film: film.id, shown: 1, likes: 0, dislikes: 0, wrong: 0 }).catch(() => null)
+		return kept.track
+	}
+	const tracks = await deps.audio.soundtracks(film).catch((): SoundtrackTrack[] => [])
+	for (const track of tracks) await deps.store.putQuestion(soundtrackQuestion(film, track, deps)).catch(() => false)
+	return tracks[0] ?? null
 }

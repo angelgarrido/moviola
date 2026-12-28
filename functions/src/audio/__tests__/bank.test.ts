@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { memoryStore } from '../../quiz/__tests__/fakes'
 import { QuestionKind, QuestionStatus } from '../../quiz/model'
-import { findSoundtrack, soundtrackQuestion, storedTrack } from '../bank'
+import { findSoundtrack, pickStoredTrack, soundtrackQuestion, storedTracks } from '../bank'
 import type { AudioProvider, SoundtrackTrack } from '../port'
 
 const TRACK: SoundtrackTrack = {
@@ -16,14 +16,35 @@ const TRACK: SoundtrackTrack = {
 const JAWS = { id: 578, title: 'Tiburón', original: 'Jaws', year: 1975 }
 const deps = { newId: () => 'q1', now: () => new Date('2026-12-27T20:00:00Z') }
 
-/** A provider that records the films it is asked for and answers `track` */
-function provider(track: SoundtrackTrack | null | Error) {
+const THEME: SoundtrackTrack = {
+	...TRACK,
+	id: '6',
+	title: 'Main Title and First Victim',
+	previewUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/b.m4a',
+	link: 'https://music.apple.com/es/album/x/1?i=6',
+}
+const FUGUE: SoundtrackTrack = {
+	...TRACK,
+	id: '11',
+	title: 'The Shark Cage Fugue',
+	previewUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/c.m4a',
+	link: 'https://music.apple.com/es/album/x/1?i=11',
+}
+
+/** Counted ids, so each stored track is its own question */
+const counted = () => {
+	let n = 0
+	return { newId: () => `q${++n}`, now: deps.now }
+}
+
+/** A provider that records the films it is asked for and answers `tracks` */
+function provider(tracks: SoundtrackTrack[] | Error) {
 	const calls: unknown[] = []
 	const audio: AudioProvider = {
-		async soundtrack(film) {
+		async soundtracks(film) {
 			calls.push(film)
-			if (track instanceof Error) throw track
-			return track
+			if (tracks instanceof Error) throw tracks
+			return tracks
 		},
 	}
 	return { audio, calls }
@@ -63,7 +84,7 @@ describe('a soundtrack track kept in the question bank', () => {
 	})
 
 	it('reads back as the same track', () => {
-		expect(storedTrack([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual(TRACK)
+		expect(storedTracks([soundtrackQuestion(JAWS, TRACK, deps)])).toEqual([{ id: 'q1', shown: 0, track: TRACK }])
 	})
 
 	it.each([
@@ -71,30 +92,54 @@ describe('a soundtrack track kept in the question bank', () => {
 		['one of another type', { type: 'trivia' }],
 		['one without a preview to play', { body: { kind: QuestionKind.Audio, track: { provider: 'itunes', id: '5', title: 'Out to Sea', artist: 'John Williams' }, answer: 'Tiburón', options: [] } }],
 	])('is not reused from %s', (_, change) => {
-		expect(storedTrack([{ ...soundtrackQuestion(JAWS, TRACK, deps), ...change } as never])).toBeNull()
+		expect(storedTracks([{ ...soundtrackQuestion(JAWS, TRACK, deps), ...change } as never])).toEqual([])
 	})
 })
 
 describe("finding a film's soundtrack", () => {
-	it('asks the provider when the bank has none, and keeps what it finds', async () => {
+	it('asks the provider when the bank has none, keeps every track it finds as its own question, and plays the first', async () => {
 		const store = memoryStore()
-		const { audio, calls } = provider(TRACK)
-		expect(await findSoundtrack(JAWS, { store, audio, ...deps })).toEqual(TRACK)
+		const { audio, calls } = provider([THEME, TRACK, FUGUE])
+		const ids = counted()
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(THEME)
 		expect(calls).toEqual([JAWS])
-		expect(store.data.questions).toEqual([soundtrackQuestion(JAWS, TRACK, deps)])
+		const again = counted()
+		expect(store.data.questions).toEqual([soundtrackQuestion(JAWS, THEME, again), soundtrackQuestion(JAWS, TRACK, again), soundtrackQuestion(JAWS, FUGUE, again)])
+	})
+
+	it('plays the kept track shown least, and counts that it was shown', async () => {
+		const store = memoryStore()
+		const ids = counted()
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, THEME, ids), shown: 4 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, TRACK, ids), shown: 1 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, FUGUE, ids), shown: 2 })
+		const { audio, calls } = provider([])
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(TRACK)
+		expect(store.data.questions.map((q) => q.shown)).toEqual([4, 2, 2])
+		// Now two are tied at 2: the first kept wins the tie
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(TRACK)
+		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual(FUGUE)
+		expect(store.data.questions.map((q) => q.shown)).toEqual([4, 3, 3])
+		expect(calls).toEqual([])
+	})
+
+	it('picks the least shown among stored tracks, the first on a tie, and nothing from none', () => {
+		const t = (id: string, shown: number) => ({ id, shown, track: TRACK })
+		expect(pickStoredTrack([t('a', 3), t('b', 1), t('c', 1)])?.id).toBe('b')
+		expect(pickStoredTrack([])).toBeNull()
 	})
 
 	it('reuses a kept track without asking the provider again', async () => {
 		const store = memoryStore()
 		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
-		const { audio, calls } = provider(null)
+		const { audio, calls } = provider([])
 		expect(await findSoundtrack(JAWS, { store, audio, ...deps })).toEqual(TRACK)
 		expect(calls).toEqual([])
 		expect(store.data.questions).toHaveLength(1)
 	})
 
 	it.each([
-		['finds nothing', null],
+		['finds nothing', []],
 		['fails', new Error('offline')],
 	])('keeps nothing when the provider %s', async (_, answer) => {
 		const store = memoryStore()
@@ -111,6 +156,13 @@ describe("finding a film's soundtrack", () => {
 				throw new Error('no table')
 			},
 		}
-		expect(await findSoundtrack(JAWS, { store: broken, audio: provider(TRACK).audio, ...deps })).toEqual(TRACK)
+		expect(await findSoundtrack(JAWS, { store: { ...broken, addVotes: broken.questions }, audio: provider([TRACK]).audio, ...deps })).toEqual(TRACK)
+	})
+
+	it("still plays a kept track when its shown count can't be written", async () => {
+		const store = memoryStore()
+		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
+		const failing = { ...store, addVotes: async () => Promise.reject(new Error('throttled')) }
+		expect(await findSoundtrack(JAWS, { store: failing, audio: provider([]).audio, ...deps })).toEqual(TRACK)
 	})
 })

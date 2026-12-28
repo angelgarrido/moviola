@@ -38,6 +38,8 @@ export default defineConfig({
 				'functions/src/access.ts',
 				'functions/src/audio/itunesSelect.ts',
 				'functions/src/audio/bank.ts',
+				'functions/src/audio/pace.ts',
+				'functions/src/audio/prefetch.ts',
 				'functions/src/token.ts',
 				'functions/src/topics.ts',
 				'functions/src/quiz/model.ts',
