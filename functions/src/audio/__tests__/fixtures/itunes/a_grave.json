@@ -1,0 +1,36 @@
+{
+	"results": [
+		{
+			"wrapperType": "collection",
+			"collectionType": "Album",
+			"collectionId": 1821974847,
+			"collectionName": "Setsuko and Seita - Single",
+			"artistName": "JaianMusic",
+			"releaseDate": "2025-08-21T07:00:00Z"
+		},
+		{
+			"wrapperType": "collection",
+			"collectionType": "Album",
+			"collectionId": 6850502911,
+			"collectionName": "火垂るの墓 - Single",
+			"artistName": "mucci",
+			"releaseDate": "2026-12-22T08:00:00Z"
+		},
+		{
+			"wrapperType": "collection",
+			"collectionType": "Album",
+			"collectionId": 1822733628,
+			"collectionName": "埴生の宿 (ピアノ)『火垂るの墓』より - Single",
+			"artistName": "Graham Lullington",
+			"releaseDate": "2025-07-18T07:00:00Z"
+		},
+		{
+			"wrapperType": "collection",
+			"collectionType": "Album",
+			"collectionId": 1880538913,
+			"collectionName": "Grave of the Fireflies Main Theme - Single",
+			"artistName": "JaianMusic",
+			"releaseDate": "2026-06-19T07:00:00Z"
+		}
+	]
+}

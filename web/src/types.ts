@@ -160,10 +160,18 @@ export interface Snapshot {
 			bank?: string
 		}
 		answered: number[]
-		reveal?: { answer: number; right: number[] }
-		/** `bank`: the round's bank questions again, to vote on while the summary is up */
-		done?: { right: number[]; bonus: number | null; fastest: number | null; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
+		/** `picks`: each team's option by team id, null if it didn't answer; missing in older saves */
+		reveal?: { answer: number; right: number[]; picks?: (number | null)[] }
+		/** `bank`: the round's bank questions again, to vote on while the summary is up. `perfect`: solo only, every answer right */
+		done?: { right: number[]; bonus: number | null; fastest: number | null; perfect?: boolean; bank?: { id: string; text: string; film?: { title: string; poster?: string } }[] }
 	}
+	/** A solo game's end: the best score on this screen (this one included) and whether this game set it */
+	solo?: { best: number; record: boolean }
+	/**
+	 * The results screen's list of the bank questions played in this game, with their right answer and
+	 * the anonymous totals of the phones' votes, to vote on them at leisure. Only in the `end` phase.
+	 */
+	bankReview?: { id: string; text: string; answer: string; film?: { title: string; poster?: string }; votes: Record<BankVote, number> }[]
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
 }

@@ -2080,7 +2080,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 			expect(s.lightning).toMatchObject({ index: i, answered: [0] })
 			expect(s.lightning!.reveal).toBeUndefined() // still waiting for team 1
 			await game.command(1, { a: 'pick', i: (right + 1) % 4 })
-			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0] }) // everyone answered: shown at once
+			expect(s.lightning!.reveal).toEqual({ answer: right, right: [0], picks: [right, (right + 1) % 4] }) // everyone answered: shown at once
 			await time.advance(LIGHTNING_SHOW_MS)
 		}
 		expect(s.lightning!.done).toEqual({ right: [5, 0], bonus: 0, fastest: 0 })
@@ -2152,7 +2152,22 @@ describe('the lightning round («ronda relámpago»)', () => {
 		await game.command(0, { a: 'pick', i: (right + 1) % 4 })
 		await game.command(0, { a: 'pick', i: right })
 		await game.command(1, { a: 'pick', i: right })
-		expect(s.lightning!.reveal).toEqual({ answer: right, right: [1] })
+		expect(s.lightning!.reveal).toEqual({ answer: right, right: [1], picks: [(right + 1) % 4, right] })
+	})
+
+	it("keeps every team's pick out of the snapshot until the reveal, then shows who chose what", async () => {
+		const { game, s, time, finishTurn, answerOf } = await lightningGame()
+		await finishTurn()
+		await game.command(1, { a: 'ready' })
+		await finishTurn()
+		const wrong = (answerOf() + 2) % 4
+		await game.command(0, { a: 'pick', i: wrong })
+		expect(s.lightning!.answered).toEqual([0])
+		expect(JSON.stringify(s.lightning)).not.toContain('"picks"')
+		expect(JSON.stringify(s)).not.toContain(`"i":${wrong}`)
+		await time.advance(LIGHTNING_ASK_MS)
+		// Team 1 never answered: null, not a made-up option
+		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [], picks: [wrong, null] })
 	})
 
 	it("when time runs out the answer is shown, and a team that didn't answer scores nothing", async () => {
@@ -2329,7 +2344,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(JSON.stringify(s.lightning)).not.toMatch(/"answer"|"right"|"weight"/)
 		await game.command(0, { a: 'pick', i: answerOf() })
 		await game.command(1, { a: 'pick', i: (answerOf() + 1) % 4 })
-		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0] })
+		expect(s.lightning!.reveal).toEqual({ answer: answerOf(), right: [0], picks: [answerOf(), (answerOf() + 1) % 4] })
 		while (!s.lightning!.done) {
 			await game.command(0, { a: 'pick', i: 0 })
 			await game.command(1, { a: 'pick', i: 0 })
@@ -2353,7 +2368,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(s.lightning!.answered).toEqual([])
 		await game.command(0, { a: 'pick', i: 1 })
 		await game.command(1, { a: 'pick', i: 0 })
-		expect(s.lightning!.reveal).toEqual({ answer: 1, right: [0] })
+		expect(s.lightning!.reveal).toEqual({ answer: 1, right: [0], picks: [1, 0] })
 	})
 
 	it('when the bank fails the generated questions fill the round', async () => {
@@ -2418,7 +2433,7 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect((game as any).blitz.questions).toHaveLength(5) // a generated question takes the copy's place
 	})
 
-	it('phones vote once each on a revealed bank question, can change it until the next one, and the screen sends anonymous counts at the end', async () => {
+	it('phones vote once each on a revealed bank question, can change it until the next one, and the screen keeps the anonymous counts for the end of the game', async () => {
 		const bank = fakeBank()
 		const { game, s, time, toRound, answerBoth, revealMs } = await bankGame(bank.deps)
 		await toRound()
@@ -2445,6 +2460,8 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		game.vote('pad-4', 'c-not-in-round', 'like')
 		expect(bank.sent).toEqual([])
 		await time.advance(LIGHTNING_VOTE_END_MS)
+		expect(bank.sent).toEqual([]) // the results screen takes votes too: counts leave once the game is over
+		await game.backToLobby()
 		const film = (id: string) => Number(id.slice(1))
 		expect(bank.sent).toEqual([
 			[
@@ -2453,6 +2470,135 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 			],
 		])
 		expect(JSON.stringify(s)).not.toContain('pad-1')
+	})
+
+	describe('the results screen lists the bank questions played, to vote on them', () => {
+		/** Plays the whole game (two rounds of five, two bank questions each), noting the bank questions asked */
+		async function playToEnd(bank = fakeBank(), options: Partial<Options> = {}) {
+			const g = await bankGame(bank.deps, options)
+			const { game, s, time, finishTurn, answerBoth, revealMs } = g
+			const played: { id: string; text: string; answer: string }[] = []
+			for (let step = 0; s.phase !== 'end' && step < 200; step++) {
+				if (s.phase === 'lightning' && s.lightning!.done) await time.advance(LIGHTNING_VOTE_END_MS)
+				else if (s.phase === 'lightning') {
+					const q = s.lightning!.question
+					if (q.bank) played.push({ id: q.bank, text: q.text, answer: q.options[g.answerOf()] })
+					await answerBoth()
+					await time.advance(revealMs())
+				} else if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+				else await finishTurn()
+			}
+			expect(s.phase).toBe('end')
+			return { ...g, bank, played }
+		}
+
+		it('lists every bank question of the game, with its right answer and film, and no generated one', async () => {
+			const { s, played, films } = await playToEnd()
+			expect(played).toHaveLength(4)
+			expect(s.bankReview).toEqual(
+				played.map((q) => ({
+					id: q.id,
+					text: q.text,
+					answer: q.answer,
+					film: expect.objectContaining({ title: films().find((f) => `c${f.id}` === q.id)!.title }),
+					votes: { like: 0, wrong: 0, dislike: 0 },
+				})),
+			)
+			expect(played.every((q) => q.answer === 'Sí')).toBe(true)
+		})
+
+		it('a quote names its film as the answer', async () => {
+			const line = { line: 'Francamente, querida, me importa un bledo.' }
+			const bank = fakeBank((film) => [{ id: `f${film}`, film, text: '¿De qué película es esta frase?', weight: 1, quote: line, answer: { kind: 'film', wrong: [] } }])
+			const { s, played, films } = await playToEnd(bank)
+			expect(played.length).toBeGreaterThan(0)
+			for (const q of s.bankReview!) expect(q.answer).toBe(films().find((f) => `f${f.id}` === q.id)!.title)
+		})
+
+		it('takes one vote per phone and question, a later one replaces it, and the totals are live and anonymous', async () => {
+			const { game, s, played } = await playToEnd()
+			const [a, b] = played.map((q) => q.id)
+			const v = s.v
+			game.vote('pad-1', a, 'like')
+			game.vote('pad-2', a, 'like')
+			game.vote('pad-1', a, 'wrong') // changes its mind
+			game.vote('pad-1', b, 'dislike')
+			game.vote('pad-1', 'c-unknown', 'like')
+			game.vote('pad-1', b, 'meh' as never)
+			expect(s.v).toBeGreaterThan(v) // the TV redraws the totals
+			expect(s.bankReview!.find((q) => q.id === a)!.votes).toEqual({ like: 1, wrong: 1, dislike: 0 })
+			expect(s.bankReview!.find((q) => q.id === b)!.votes).toEqual({ like: 0, wrong: 0, dislike: 1 })
+			expect(s.bankReview!.map((q) => q.id)).not.toContain('c-unknown')
+			expect(JSON.stringify(s)).not.toMatch(/pad-/)
+		})
+
+		it("a phone's vote in the round counts once, and its vote on the results screen replaces it", async () => {
+			const bank = fakeBank()
+			const g = await bankGame(bank.deps)
+			const { game, s, time, toRound, answerBoth, revealMs } = g
+			await toRound()
+			while (!s.lightning!.question.bank) {
+				await answerBoth()
+				await time.advance(revealMs())
+			}
+			const id = s.lightning!.question.bank!
+			await answerBoth()
+			game.vote('pad-1', id, 'like')
+			game.vote('pad-2', id, 'dislike')
+			for (let step = 0; s.phase !== 'end' && step < 200; step++) {
+				if (s.phase === 'lightning' && s.lightning!.done) await time.advance(LIGHTNING_VOTE_END_MS)
+				else if (s.phase === 'lightning') {
+					await answerBoth()
+					await time.advance(revealMs())
+				} else if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+				else await g.finishTurn()
+			}
+			expect(s.bankReview!.find((q) => q.id === id)!.votes).toEqual({ like: 1, wrong: 0, dislike: 1 })
+			game.vote('pad-1', id, 'wrong')
+			expect(s.bankReview!.find((q) => q.id === id)!.votes).toEqual({ like: 0, wrong: 1, dislike: 1 })
+			await game.command(0, { a: 'again' })
+			expect(bank.sent).toHaveLength(1)
+			expect((bank.sent[0] as { id: string }[]).find((c) => c.id === id)).toMatchObject({ shown: 1, likes: 0, wrong: 1, dislikes: 1 })
+		})
+
+		it.each([
+			['«Jugar otra»', (game: Game) => game.command(0, { a: 'again' })],
+			['«Cambiar equipos o ajustes»', (game: Game) => game.command(1, { a: 'setup' })],
+		])('sends the counts once, when the results screen closes with %s, and starts the next game afresh', async (_, close) => {
+			const { game, s, bank, played } = await playToEnd()
+			game.vote('pad-1', played[0].id, 'like')
+			expect(bank.sent).toEqual([]) // not at the end of a round, nor on the results screen
+			await close(game)
+			expect(bank.sent).toHaveLength(1)
+			expect(bank.sent[0]).toEqual(played.map((q) => ({ id: q.id, film: Number(q.id.slice(1)), shown: 1, likes: q.id === played[0].id ? 1 : 0, dislikes: 0, wrong: 0 })))
+			expect(s.bankReview).toBeUndefined()
+			game.vote('pad-1', played[0].id, 'dislike') // too late
+			await game.backToLobby()
+			expect(bank.sent).toHaveLength(1)
+		})
+
+		it('a game ended early still sends what was shown, once', async () => {
+			const bank = fakeBank()
+			const { game, s, time, toRound, answerBoth, revealMs } = await bankGame(bank.deps)
+			await toRound()
+			while (!s.lightning!.question.bank) {
+				await answerBoth()
+				await time.advance(revealMs())
+			}
+			await game.backToLobby()
+			await game.backToLobby()
+			expect(bank.sent).toEqual([[{ id: s.lightning?.question.bank ?? expect.any(String), film: expect.any(Number), shown: 1, likes: 0, dislikes: 0, wrong: 0 }]])
+		})
+
+		it('without bank questions the results list nothing and nothing is sent', async () => {
+			const sent: unknown[] = []
+			const g = await playToEnd({ asked: [], sent, recent: new Set(), deps: { questions: async () => [], votes: (c: unknown) => void sent.push(c), recent: new Set() } })
+			expect(g.played).toEqual([])
+			expect(g.s.bankReview).toBeUndefined()
+			g.game.vote('pad-1', 'anything', 'like')
+			await g.game.command(0, { a: 'again' })
+			expect(sent).toEqual([])
+		})
 	})
 
 	it("a bank question's reveal stays up long enough to vote, and so does the summary", async () => {
@@ -2470,5 +2616,142 @@ describe("bank questions in the lightning round, and the phones' votes on them",
 		expect(s.phase).toBe('lightning')
 		await time.advance(1)
 		expect(s.phase).toBe('pass')
+	})
+})
+
+describe('solo mode («Modo solitario»)', () => {
+	/** A one-player game: «Modo solitario» in the lobby leaves a single team */
+	async function soloGame(options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
+		const snapshots: Snapshot[] = []
+		const time = steppedTime()
+		const game = new Game({ tmdb: demoTmdb, ...time, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), ...deps }, 'TEST1')
+		game.addTeam()
+		game.addTeam()
+		game.playSolo()
+		game.setOptions({ rounds: 2, aloud: true, clues: ['frame'], answerTime: 0, lightning: 0, ...options })
+		await game.start()
+		/** «No lo sé», no placing, then «Siguiente turno» */
+		const finishTurn = async () => {
+			await game.command(0, { a: 'giveup' })
+			await game.command(0, { a: 'skip' })
+			await game.command(0, { a: 'next' })
+		}
+		return { game, s: game.snap, snapshots, time, finishTurn }
+	}
+
+	/** A personal best kept in memory, as the TV keeps it in its storage */
+	function memoryBest(start: number | null) {
+		const kept = { best: start }
+		return { kept, soloBest: { get: () => kept.best, set: (score: number) => void (kept.best = score) } }
+	}
+
+	it('«Modo solitario» leaves exactly one team, and only in the lobby', async () => {
+		const { game, s } = await soloGame()
+		expect(s.teams).toHaveLength(1)
+		expect([s.phase, s.owner, s.actor]).toEqual(['guess', 0, 0])
+		game.addTeam() // ignored once the game is on, and so is going solo again
+		game.playSolo()
+		expect(s.teams).toHaveLength(1)
+	})
+
+	it('a player alone can never steal, and a miss has no rebound: the player still places the card', async () => {
+		const { game, s } = await soloGame({ steal: true, rebound: true, lineRebound: true })
+		expect(s.guess!.stealable).toBe(false)
+		await game.command(0, { a: 'steal' })
+		expect([s.kind, s.teams[0].steals]).toEqual(['turn', 2])
+		await game.command(0, { a: 'giveup' })
+		expect([s.phase, s.kind, s.actor, s.teams[0].score]).toEqual(['place', 'turn', 0, 0])
+		await game.command(0, { a: 'skip' })
+		expect(s.phase).toBe('reveal') // no line rebound either
+		expect(s.offer).toBeUndefined()
+	})
+
+	it('aloud, the player uncovers and judges honestly, and scores like a group turn', async () => {
+		const { game, s } = await soloGame()
+		await game.command(0, { a: 'know' })
+		await game.command(0, { a: 'uncover' })
+		await game.command(0, { a: 'judge', v: 'right' })
+		expect([s.phase, s.actor]).toEqual(['place', 0])
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+		expect(s.teams[0].timeline).toHaveLength(2)
+	})
+
+	it('a wrong answer costs the same as in a group, with nobody to take the rebound', async () => {
+		const { game, s } = await soloGame()
+		await game.command(0, { a: 'know' })
+		await game.command(0, { a: 'uncover' })
+		await game.command(0, { a: 'judge', v: 'wrong' })
+		expect([s.phase, s.kind, s.teams[0].score]).toEqual(['place', 'turn', POINTS.wrong])
+	})
+
+	it('the next turn starts at once, without a clapperboard, and the game ends after the rounds', async () => {
+		const { s, time, finishTurn } = await soloGame({ rounds: 2 })
+		await finishTurn()
+		expect([s.phase, s.turn]).toEqual(['loading', 1]) // straight to the next film, no «pass»
+		await time.advance(POSTER_LEAD_MS)
+		expect(s.phase).toBe('guess')
+		await finishTurn()
+		expect(s.phase).toBe('end')
+	})
+
+	it.each([
+		['with no best yet', null, 0, { best: 0, record: true }, 0],
+		['with a new best', 2, 3, { best: 3, record: true }, 3],
+		['below the best', 5, 3, { best: 5, record: false }, 5],
+		['equal to the best', 3, 3, { best: 3, record: false }, 3],
+	])('at the end the TV keeps the personal best, %s', async (_, start, score, solo, kept) => {
+		const best = memoryBest(start)
+		const { game, s, finishTurn } = await soloGame({ rounds: 1 }, { soloBest: best.soloBest })
+		s.teams[0].score = score // the scoring itself is tested above
+		await finishTurn()
+		expect(s.phase).toBe('end')
+		expect(s.solo).toEqual(solo)
+		expect(best.kept.best).toBe(kept)
+		await game.start() // «Jugar otra»: the record line goes with the old game
+		expect(s.solo).toBeUndefined()
+	})
+
+	it('a group game keeps no personal best', async () => {
+		const best = memoryBest(1)
+		const { game, s } = await newGame({ rounds: 1, steal: false, rebound: false, lineRebound: false }, 2, { soloBest: best.soloBest })
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'skip' })
+		await game.command(0, { a: 'next' })
+		await game.command(1, { a: 'ready' })
+		await game.command(1, { a: 'giveup' })
+		await game.command(1, { a: 'skip' })
+		await game.command(1, { a: 'next' })
+		expect(s.phase).toBe('end')
+		expect(s.solo).toBeUndefined()
+		expect(best.kept.best).toBe(1)
+	})
+
+	it.each([
+		['all five right', 5, 5 * POINTS.lightning + POINTS.lightningPerfect, true],
+		['four right', 4, 4 * POINTS.lightning, false],
+		['none right', 0, 0, false],
+	])('lightning alone: +1 a right answer and no «most right» or «fastest» bonus; %s', async (_, rightCount, points, perfect) => {
+		const { game, s, time, finishTurn } = await soloGame({ lightning: 1, rounds: 3 })
+		await finishTurn()
+		expect(s.phase).toBe('lightning')
+		for (let i = 0; i < 5; i++) {
+			const answer = (game as any).blitz.questions[s.lightning!.index].answer as number
+			await game.command(0, { a: 'pick', i: i < rightCount ? answer : (answer + 1) % 4 })
+			expect(s.lightning!.reveal).toBeDefined() // the only player answered: shown at once
+			await time.advance(LIGHTNING_SHOW_MS)
+		}
+		expect(s.lightning!.done).toMatchObject({ right: [rightCount], bonus: null, fastest: null, perfect })
+		expect(s.teams[0].score).toBe(points)
+	})
+
+	it('a solo game never puts the title or the year in the snapshot while the player can guess', async () => {
+		const { game, snapshots } = await soloGame()
+		const { title, year } = secret(game)
+		await game.command(0, { a: 'know' })
+		for (const snapshot of snapshots) {
+			expect(JSON.stringify(snapshot)).not.toContain(`"${title}"`)
+			expect(JSON.stringify(snapshot)).not.toContain(`"year":${year}`)
+		}
 	})
 })
