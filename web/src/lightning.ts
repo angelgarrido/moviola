@@ -161,9 +161,10 @@ function usableCharacter(character: string, film: LightningFilm): string | null 
 /**
  * A question as asked, with its answer and `keys`: what makes it the same as another (see `keysOf`).
  * `film`: the title of the one film it is about, and `person` the one person (actor or director) it is
- * about or answers with, when it is about one, so a round can spread them.
+ * about or answers with, when it is about one, so a round can spread them. `compared`: the films a
+ * question that compares several («which came first») is about, which count as used as well.
  */
-export type Built = { question: LightningQuestion; answer: number; keys: string[]; film?: string; person?: string }
+export type Built = { question: LightningQuestion; answer: number; keys: string[]; film?: string; person?: string; compared?: string[] }
 type Unkeyed = Omit<Built, 'keys'>
 
 /**
@@ -245,16 +246,12 @@ function build(
 		}
 		case 'first': {
 			const byYear = new Map<number, LightningFilm>()
-			for (const film of shuffle(
-				films.filter((f) => f.year > 0),
-				random,
-			))
-				if (!byYear.has(film.year)) byYear.set(film.year, film)
+			for (const film of shuffle(open(films.filter((f) => f.year > 0)), random)) if (!byYear.has(film.year)) byYear.set(film.year, film)
 			if (byYear.size < 4) return null
 			const four = shuffle([...byYear.values()], random).slice(0, 4)
 			const oldest = four.reduce((a, b) => (b.year < a.year ? b : a))
 			const options = four.map((film) => film.title)
-			return { question: { kind, text: '¿Cuál se estrenó antes?', options }, answer: options.indexOf(oldest.title) }
+			return { question: { kind, text: '¿Cuál se estrenó antes?', options }, answer: options.indexOf(oldest.title), compared: options }
 		}
 		case 'original': {
 			const candidates = films.filter(hasOriginal)
@@ -346,13 +343,13 @@ function build(
 			)
 		}
 		case 'revenue': {
-			const built = most(films, (film) => film.revenue, random)
-			return built && { question: { kind, text: '¿Cuál recaudó más?', options: built.options }, answer: built.answer }
+			const built = most(open(films), (film) => film.revenue, random)
+			return built && { question: { kind, text: '¿Cuál recaudó más?', options: built.options }, answer: built.answer, compared: built.options }
 		}
 		case 'rating': {
 			// Rounded as TMDB shows it, so two films that look tied are never both in the question
-			const built = most(films, (film) => ((film.votes ?? 0) >= MIN_VOTES && film.rating ? Math.round(film.rating * 10) / 10 : undefined), random)
-			return built && { question: { kind, text: '¿Cuál tiene mejor nota en TMDB?', options: built.options }, answer: built.answer }
+			const built = most(open(films), (film) => ((film.votes ?? 0) >= MIN_VOTES && film.rating ? Math.round(film.rating * 10) / 10 : undefined), random)
+			return built && { question: { kind, text: '¿Cuál tiene mejor nota en TMDB?', options: built.options }, answer: built.answer, compared: built.options }
 		}
 		case 'director': {
 			// Three films by one director (seen in this game or fetched for the round) and one seen film that isn't
@@ -360,12 +357,13 @@ function build(
 			for (const film of films) {
 				if (!film.director) continue
 				const entry = directors.get(film.director.id) ?? { name: film.director.name, titles: [...(directorFilms.get(film.director.id) ?? [])] }
-				entry.titles.push(film.title)
+				// A film of the game another question is about stays out of the options while the round has others
+				if (open([film]).length) entry.titles.push(film.title)
 				directors.set(film.director.id, entry)
 			}
 			const usable = [...directors.entries()].flatMap(([id, entry]) => {
 				const titles = [...new Map(entry.titles.map((title) => [plain(title), title])).values()]
-				const odd = films.filter((film) => film.director && film.director.id !== id && !titles.some((title) => plain(title) === plain(film.title)))
+				const odd = open(films.filter((film) => film.director && film.director.id !== id && !titles.some((title) => plain(title) === plain(film.title))))
 				return titles.length >= 3 && odd.length ? [{ name: entry.name, titles, odd }] : []
 			})
 			if (!usable.length) return null
@@ -373,7 +371,9 @@ function build(
 			if (!director) return null
 			const odd = pick(director.odd, random).title
 			const options = shuffle([odd, ...shuffle(director.titles, random).slice(0, 3)], random)
-			return { question: { kind, text: `¿Cuál NO es de ${director.name}?`, options }, answer: options.indexOf(odd), person: director.name }
+			// The director's films in the game count as used too: they are what the question is about
+			const compared = options.filter((title) => films.some((film) => film.title === title))
+			return { question: { kind, text: `¿Cuál NO es de ${director.name}?`, options }, answer: options.indexOf(odd), person: director.name, compared }
 		}
 		case 'character': {
 			const candidates = films.filter((film) => usableCast(film).length >= 4)
@@ -415,7 +415,8 @@ export function countFilm(perFilm: Map<string, number>, film: string | undefined
  * Up to `count` questions, mixing the kinds, none asked twice; fewer (or none) when the films can't support
  * them. `asked` holds the keys of what the game has asked already (earlier rounds, this round's bank
  * questions), and gets the keys of these. `perFilm` counts the round's questions about each film so far
- * (its bank questions), and gets these: no film goes over `perFilmCap` while another still has room.
+ * (its bank questions), and gets these: no film is in two questions while the films allow it, and none
+ * goes over `perFilmCap` while another still has room.
  */
 export function buildLightning(
 	films: LightningFilm[],
@@ -429,6 +430,8 @@ export function buildLightning(
 		perFilm?: Map<string, number>
 		yearHints?: Map<number, YearHint[]>
 		usedHints?: Set<string>
+		/** The films and people earlier rounds of the game were about; gets this round's. Kept clear of while the pool allows */
+		before?: Set<string>
 	} = {},
 ): Built[] {
 	const kinds = shuffle(options.kinds ?? KINDS, random)
@@ -441,17 +444,23 @@ export function buildLightning(
 	// The people a question can be about: the leads and the directors of the films seen
 	const people = new Set(films.flatMap((film) => [...film.cast.slice(0, LEADS).map((p) => p.name), ...(film.director ? [film.director.name] : [])]))
 	const personCap = perFilmCap(people.size)
-	// First only films with room, so a kind that only one film supports gives way to another kind; then,
-	// if the round is still short, any film, as there is nothing else to ask
-	for (const strict of [true, false]) {
-		const open = (candidates: LightningFilm[]) => {
-			const roomy = candidates.filter((film) => (perFilm.get(film.title) ?? 0) < cap)
-			return strict ? roomy : candidates
-		}
-		const openPeople = <T extends { name: string }>(candidates: T[]) => {
-			const roomy = candidates.filter((person) => (perPerson.get(person.name) ?? 0) < personCap)
-			return strict ? roomy : candidates
-		}
+	// First only films no question is about yet, so each question is about films of its own while the pool
+	// allows; then films with room under `perFilmCap`, so a kind that only one film supports gives way to
+	// another kind; then, if the round is still short, any film, as there is nothing else to ask
+	// The first counts the films a question compares too (`inRound`); the others only what a question is
+	// about (`perFilm`), as comparing four films out of a handful would otherwise use them all up
+	const before = options.before ?? new Set<string>()
+	const inRound = new Map(perFilm)
+	for (const name of before) inRound.set(name, (inRound.get(name) ?? 0) + 1)
+	const peopleInRound = new Map([...before].map((name) => [name, 1]))
+	const levels = [
+		{ used: inRound, films: 1, usedPeople: peopleInRound, people: 1 },
+		{ used: perFilm, films: cap, usedPeople: perPerson, people: personCap },
+		{ used: perFilm, films: Infinity, usedPeople: perPerson, people: Infinity },
+	]
+	for (const level of levels) {
+		const open = (candidates: LightningFilm[]) => candidates.filter((film) => (level.used.get(film.title) ?? 0) < level.films)
+		const openPeople = <T extends { name: string }>(candidates: T[]) => candidates.filter((person) => (level.usedPeople.get(person.name) ?? 0) < level.people)
 		// A few tries per slot: a random pick can repeat a question or land on a film that can't support it
 		for (let attempt = 0; out.length < count && attempt < count * 8; attempt++) {
 			const kind = kinds[attempt % kinds.length] // each try moves to the next kind, so the round mixes them
@@ -460,10 +469,13 @@ export function buildLightning(
 			if (!built || built.keys.some((key) => asked.has(key))) continue
 			for (const key of built.keys) asked.add(key)
 			countFilm(perFilm, built.film)
+			for (const film of new Set([...(built.film ? [built.film] : []), ...(built.compared ?? [])])) countFilm(inRound, film)
 			countFilm(perPerson, built.person)
+			countFilm(peopleInRound, built.person)
 			out.push(built)
 		}
 	}
+	for (const built of out) for (const name of [built.film, built.person, ...(built.compared ?? [])]) if (name) before.add(name)
 	return out
 }
 
