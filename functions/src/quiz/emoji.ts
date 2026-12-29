@@ -1,32 +1,60 @@
-// The emoji step, for one film: its plot in 3–6 emojis, checked like every written question and stored
-// once as a guess-the-film question. It runs after the write step (workers.ts), from the film's identity
-// and the story facts the bank already holds. The game plays it as a turn clue, guessed aloud.
+// The emoji step, for one film: its title and its plot, each in a few emojis, checked like every written
+// question and stored as two guess-the-film questions (one per variant, each with its own id, votes and
+// difficulty). It runs after the write step (workers.ts), from the film's identity and the story facts the
+// bank already holds, and only for the variants the film lacks. The game plays them as turn clues, aloud.
 
-import { CreatedBy, Difficulty, Domain, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, type Source, Topic } from './model.js'
+import {
+	CreatedBy,
+	Domain,
+	EmojiVariant,
+	emojiVariant,
+	type Question,
+	QuestionCategory,
+	QuestionKind,
+	QuestionPurpose,
+	QuestionStatus,
+	QuestionType,
+	type Source,
+	Topic,
+	validateBody,
+} from './model.js'
 import { runTask } from './router.js'
-import { QuizTask } from './tasks.js'
+import { QuizTask, TASKS } from './tasks.js'
 import { sameText } from './text.js'
-import { addUsage, emptyUsage, type Usage } from './usage.js'
+import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
 import type { WriteDeps } from './write.js'
 
 /** Story facts sent with the film, the most interesting first: enough to remind the model of the plot */
 const STORY_FACTS = 5
 
-/** With `usage` once a call has answered, so the write summary can add it (write.ts) */
-export type EmojiSummary = (
-	| { outcome: 'nothing' | 'exists' | 'invalid' | 'failed' | 'disabled' }
+/** How the check knows which variant it judges (check.v5.md has criteria for each) */
+const LABELS: Record<EmojiVariant, string> = { [EmojiVariant.Title]: 'Título en emojis', [EmojiVariant.Plot]: 'Argumento en emojis' }
+
+/** What happened to one variant the model answered */
+export type EmojiVariantOutcome =
+	| { outcome: 'done' | 'fixed'; emojis: string }
 	/** The check said no; the film's next write run tries again */
 	| { outcome: 'rejected'; reason: string }
-	/** The check fixed the emojis into something that is not this film's plot; tried again like a rejection */
+	/** The check fixed the emojis into something that is not this film's, or breaks the variant's rules; tried again like a rejection */
 	| { outcome: 'fixFailed'; reason: string }
-	| { outcome: 'done' | 'fixed'; emojis: string }
-) & { usage?: Usage }
+
+/** With `usage` once a call has answered, so the write summary can add it (write.ts) */
+export type EmojiSummary =
+	/** `exists`: the film has both variants already, so no call is made */
+	(
+		| { outcome: 'nothing' | 'exists' | 'invalid' | 'failed' | 'disabled' }
+		/** The check ran: what happened to each variant the film lacked and the model answered validly; `stored` of them kept */
+		| { outcome: 'checked'; stored: number; variants: Partial<Record<EmojiVariant, EmojiVariantOutcome>> }
+	) & { usage?: Usage }
 
 export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Promise<EmojiSummary> {
 	const film = await deps.store.entity(job.entity)
 	if (!film?.tmdbId) return { outcome: 'nothing' }
-	// One per film: a second set of emojis for the same plot would only repeat the first
-	if ((await deps.store.questions(film.id)).some((q) => q.type === QuestionType.EmojiPlot)) return { outcome: 'exists' }
+	// One of each per film: a second set for the same title or plot would only repeat the first. Films
+	// stored before titles existed have only a plot, so a later run adds the title alone.
+	const have = new Set((await deps.store.questions(film.id)).flatMap((q) => (q.type === QuestionType.EmojiPlot && q.body.kind === QuestionKind.Emoji ? [emojiVariant(q.body)] : [])))
+	const missing = Object.values(EmojiVariant).filter((variant) => !have.has(variant))
+	if (!missing.length) return { outcome: 'exists' }
 	const story = (await deps.store.facts(film.id))
 		.filter((fact) => fact.topic === Topic.Story)
 		.sort((a, b) => b.interest - a.interest)
@@ -36,54 +64,95 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 	const result = await runTask(QuizTask.Emoji, vars, deps.router, null)
 	if (!result.ok) return { outcome: result.reason === 'provider' ? 'failed' : result.reason }
 	let usage = addUsage(emptyUsage(), result)
+	const output = result.output
+	const wanted = missing.filter((variant) => output[variant])
+	if (!wanted.length) return { outcome: 'invalid', usage }
 
 	// The check, like every written question: code can't tell a plot from a picture of the title (🦈 for «Tiburón»)
 	const facts = story.map((fact) => fact.statement).join(' ') || '(solo la identidad de la película)'
-	const review = `0. Argumento en emojis: ${result.output.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`
-	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, 1)
+	const review = wanted.map((variant, i) => `${i}. ${LABELS[variant]}: ${output[variant]?.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`).join('\n\n')
+	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, wanted.length)
 	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason, usage }
 	usage = addUsage(usage, checked)
-	const verdict = checked.output[0]
-	if (verdict.verdict === 'reject') return { outcome: 'rejected', reason: verdict.reason, usage }
-	let emojis = result.output.emojis
-	if (verdict.verdict === 'fix') {
-		// Only the pictures may change: still emojis, still this film
-		const fixed = verdict.fixed?.body
-		if (fixed?.kind !== QuestionKind.Emoji || !sameText(fixed.answer, film.name)) return { outcome: 'fixFailed', reason: verdict.reason, usage }
-		emojis = fixed.emojis
-	}
 
 	// TMDB for the film's identity, and the pages of the facts it was told
 	const sources: Source[] = [{ url: `https://www.themoviedb.org/movie/${film.tmdbId}`, site: 'themoviedb.org' }]
 	for (const source of story.flatMap((fact) => fact.sources)) if (!sources.some((s) => s.url === source.url)) sources.push(source)
-	const question: Question = {
-		id: deps.newId(),
-		domain: Domain.Film,
-		about: film.id,
-		related: film.related,
-		lang: 'es',
-		category: QuestionCategory.Cinema,
-		type: QuestionType.EmojiPlot,
-		topic: Topic.Story,
-		difficulty: Difficulty.Medium,
-		body: { kind: QuestionKind.Emoji, emojis, answer: film.name, options: [] },
-		sources,
-		timeSensitive: false,
-		status: QuestionStatus.Active,
-		createdBy: CreatedBy.Pipeline,
-		model: result.model,
-		prompt: result.prompt,
-		...(story.length ? { facts: story.map((fact) => fact.id) } : {}),
-		purpose: QuestionPurpose.GuessFilm,
-		...(verdict.verdict === 'fix' ? { fixedByCheck: { reason: verdict.reason, prompt: checked.prompt } } : {}),
-		createdAt: deps.now().toISOString(),
-		shown: 0,
-		asked: 0,
-		correct: 0,
-		likes: 0,
-		dislikes: 0,
-		wrong: 0,
+	const variants: Partial<Record<EmojiVariant, EmojiVariantOutcome>> = {}
+	const minQuality = (await deps.store.settings()).emojiMinQuality
+	let stored = 0
+	for (const [i, variant] of wanted.entries()) {
+		const written = output[variant]
+		const verdict = checked.output[i]
+		if (!written) continue
+		if (verdict.verdict === 'reject') {
+			variants[variant] = { outcome: 'rejected', reason: verdict.reason }
+			continue
+		}
+		// A weak clue is worse than none: the turn falls back to another kind. No score is a weak clue.
+		if (verdict.quality === undefined || verdict.quality < minQuality) {
+			variants[variant] = { outcome: 'rejected', reason: verdict.quality === undefined ? 'quality missing' : `quality ${verdict.quality} < ${minQuality}` }
+			continue
+		}
+		let body = { kind: QuestionKind.Emoji as const, emojis: written.emojis, answer: film.name, options: [], variant }
+		let difficulty = written.difficulty
+		if (verdict.verdict === 'fix') {
+			// Only the pictures may change: still emojis, still this film, still within this variant's count
+			const fixed = verdict.fixed
+			const fixedBody = fixed?.body.kind === QuestionKind.Emoji ? fixed.body : null
+			const candidate = fixedBody ? { ...body, emojis: fixedBody.emojis } : null
+			if (!fixed || !fixedBody || !candidate || !sameText(fixedBody.answer, film.name) || validateBody(candidate).length) {
+				variants[variant] = { outcome: 'fixFailed', reason: verdict.reason }
+				continue
+			}
+			body = candidate
+			difficulty = fixed.difficulty
+		}
+		const question: Question = {
+			id: deps.newId(),
+			domain: Domain.Film,
+			about: film.id,
+			related: film.related,
+			lang: 'es',
+			category: QuestionCategory.Cinema,
+			type: QuestionType.EmojiPlot,
+			topic: Topic.Story,
+			difficulty,
+			body,
+			sources,
+			timeSensitive: false,
+			status: QuestionStatus.Active,
+			createdBy: CreatedBy.Pipeline,
+			model: result.model,
+			prompt: result.prompt,
+			...(story.length ? { facts: story.map((fact) => fact.id) } : {}),
+			purpose: QuestionPurpose.GuessFilm,
+			...(verdict.verdict === 'fix' ? { fixedByCheck: { reason: verdict.reason, prompt: checked.prompt } } : {}),
+			quality: verdict.quality,
+			createdAt: deps.now().toISOString(),
+			shown: 0,
+			asked: 0,
+			correct: 0,
+			likes: 0,
+			dislikes: 0,
+			wrong: 0,
+		}
+		await deps.store.putQuestion(question)
+		stored++
+		variants[variant] = { outcome: verdict.verdict === 'fix' ? 'fixed' : 'done', emojis: body.emojis }
 	}
-	await deps.store.putQuestion(question)
-	return { outcome: verdict.verdict === 'fix' ? 'fixed' : 'done', emojis, usage }
+	return { outcome: 'checked', stored, variants, usage }
+}
+
+/**
+ * A guess before a re-fill run: per film, one emoji call (about 1,000 tokens in, and up to 1,500 out with
+ * Opus's thinking) and one check call (the check prompt and the emojis, about 3,000 in and 500 out)
+ */
+export function estimateEmojiCostUsd(films: number): number {
+	const emoji = TASKS[QuizTask.Emoji].model
+	const check = TASKS[QuizTask.Check].model
+	return estimateCostUsd({
+		models: { [emoji]: { inputTokens: films * 1_000, outputTokens: films * 1_500 }, [check]: { inputTokens: films * 3_000, outputTokens: films * 500 } },
+		searches: 0,
+	})
 }

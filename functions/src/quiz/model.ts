@@ -133,8 +133,11 @@ export type QuestionBody =
 	 */
 	| { kind: QuestionKind.Quote; quote: string; original?: string; speaker?: string; answer: string; options: string[] }
 	| { kind: QuestionKind.Audio; track: AudioTrack; answer: string; options: string[] }
-	/** `emojis` without spaces; no stored options is fine, the game takes other films from its own pool */
-	| { kind: QuestionKind.Emoji; emojis: string; answer: string; options: string[] }
+	/**
+	 * `emojis` without spaces; no stored options is fine, the game takes other films from its own pool.
+	 * `variant`: what the emojis draw, the title or the plot; older items have none and are plots.
+	 */
+	| { kind: QuestionKind.Emoji; emojis: string; answer: string; options: string[]; variant?: EmojiVariant }
 
 export interface Source {
 	url: string
@@ -173,6 +176,8 @@ export interface Question {
 	pickReason?: string
 	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
 	fixedByCheck?: { reason: string; prompt: string }
+	/** For an emoji clue: the check's 1–5 score (guessable but not obvious, fits its variant, fun) */
+	quality?: number
 	createdAt: string
 	/** When its status last changed (hidden on the admin page or by votes), so a newer copy wins an import */
 	updatedAt?: string
@@ -206,8 +211,22 @@ export function readQuestion(stored: Question): Question {
 /** Longest texts, in characters, so a question fits the TV and a phone */
 export const LIMITS = { text: 200, answer: 80, option: 80, quote: 240, statement: 160 }
 
+/** What an emoji question draws: the film's title (a rebus) or its plot */
+export enum EmojiVariant {
+	Title = 'title',
+	Plot = 'plot',
+}
+
+/** The variant of an emoji body: items stored before titles existed are plots */
+export const emojiVariant = (body: { variant?: EmojiVariant }): EmojiVariant => body.variant ?? EmojiVariant.Plot
+
 /** How many emojis tell a plot: fewer is a guess, more is a rebus */
 export const EMOJI_COUNT = { min: 3, max: 6 }
+/**
+ * A title takes at least two pieces: one literal pictogram of its main word (🦇 for «Batman») is a
+ * giveaway, not a puzzle. Whether two are still too literal is the check's call; more than six is no longer a title.
+ */
+export const EMOJI_TITLE_COUNT = { min: 2, max: 6 }
 
 /** What may make up one emoji: pictographs and the joiners, selectors, skin tones and tags that build them */
 const EMOJI_PART = /^(?:\p{Extended_Pictographic}|\u200D|\uFE0E|\uFE0F|[\u{1F3FB}-\u{1F3FF}]|[\u{E0020}-\u{E007F}])+$/u
@@ -217,11 +236,11 @@ const EMOJI_PART = /^(?:\p{Extended_Pictographic}|\u200D|\uFE0E|\uFE0F|[\u{1F3FB
  */
 const LETTER_LIKE = /[\u00A9\u00AE\u2122\u2139\u24C2\u{1F100}-\u{1F1FF}]/u
 
-/** What is wrong with an emoji plot, or null: only emojis, between 3 and 6, spaces not counted */
-export function emojiProblem(emojis: string): string | null {
+/** What is wrong with emojis, or null: only emojis, as many as `count` allows (a plot's 3 to 6), spaces not counted */
+export function emojiProblem(emojis: string, count: { min: number; max: number } = EMOJI_COUNT): string | null {
 	const graphemes = [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(emojis.replace(/\s+/g, ''))].map((part) => part.segment)
 	if (graphemes.some((part) => !EMOJI_PART.test(part) || LETTER_LIKE.test(part) || !/\p{Extended_Pictographic}/u.test(part))) return 'emojis: only emoji, no letters, digits or flags'
-	if (graphemes.length < EMOJI_COUNT.min || graphemes.length > EMOJI_COUNT.max) return `emojis: ${EMOJI_COUNT.min} to ${EMOJI_COUNT.max}`
+	if (graphemes.length < count.min || graphemes.length > count.max) return `emojis: ${count.min} to ${count.max}`
 	return null
 }
 
@@ -292,7 +311,10 @@ export function validateBody(body: unknown): string[] {
 			break
 		}
 		case QuestionKind.Emoji: {
-			const problem = typeof b.emojis === 'string' ? emojiProblem(b.emojis) : 'emojis: required'
+			const variants: unknown[] = Object.values(EmojiVariant)
+			if (b.variant !== undefined && !variants.includes(b.variant)) problems.push('variant: title or plot')
+			const count = b.variant === EmojiVariant.Title ? EMOJI_TITLE_COUNT : EMOJI_COUNT
+			const problem = typeof b.emojis === 'string' ? emojiProblem(b.emojis, count) : 'emojis: required'
 			if (problem) problems.push(problem)
 			needAnswer()
 			checkOptions(b.answer, b.options, [0, 3], problems)

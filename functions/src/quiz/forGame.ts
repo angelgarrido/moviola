@@ -3,7 +3,7 @@
 // that film above the question, except when the film is the answer (a quote). The
 // screen builds the options; the answer travels with them but only ever to the screen.
 
-import { AnswerType, type Question, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
+import { AnswerType, type Difficulty, type EmojiVariant, emojiVariant, type Question, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
 import type { YearEvent } from './outputs.js'
 import { voteFactor } from './ranking.js'
 import type { BankStore } from './store.js'
@@ -34,12 +34,18 @@ export interface GameQuestion {
 	hints?: YearEvent[]
 }
 
-/** A film's plot in emojis, for the screen's «Emojis» turn clue: said aloud, never a lightning question */
+/** A film's title or plot in emojis, for the screen's «Emojis» turn clue: said aloud, never a lightning question */
 export interface GameEmojiPlot {
 	id: string
 	/** The TMDB id of the film it tells */
 	film: number
 	emojis: string
+	/** What the emojis draw; the screen says which */
+	variant: EmojiVariant
+	/** How likely it is to be picked among the film's variants: the votes so far, as for every bank question */
+	weight: number
+	/** As rated when written (or measured, later); served for a fair pick, but the draw doesn't use it yet */
+	difficulty: Difficulty
 }
 
 /**
@@ -139,13 +145,18 @@ export async function gameQuestions(questions: Question[], store: Pick<BankStore
 	return questions.flatMap((q) => forGame(q, q.facts?.map((id) => answerTypes.get(id)).find(Boolean)) ?? [])
 }
 
-/** The emoji plots among the questions, the first one per film; only films, which the screen can draw a turn for */
+/**
+ * The emoji questions among the questions, the first one per film and variant (title, plot); only films,
+ * which the screen can draw a turn for. The screen picks one of a film's variants by weight.
+ */
 export function emojiPlots(questions: Question[]): GameEmojiPlot[] {
 	const plots: GameEmojiPlot[] = []
 	for (const q of questions) {
 		const film = /^film:(\d+)$/.exec(q.about)
-		if (q.body.kind !== QuestionKind.Emoji || !film || plots.some((plot) => plot.film === Number(film[1]))) continue
-		plots.push({ id: q.id, film: Number(film[1]), emojis: q.body.emojis })
+		if (q.body.kind !== QuestionKind.Emoji || !film) continue
+		const variant = emojiVariant(q.body)
+		if (plots.some((plot) => plot.film === Number(film[1]) && plot.variant === variant)) continue
+		plots.push({ id: q.id, film: Number(film[1]), emojis: q.body.emojis, variant, weight: voteFactor(q), difficulty: q.difficulty })
 	}
 	return plots
 }

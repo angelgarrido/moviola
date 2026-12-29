@@ -34,6 +34,7 @@
 		"quiz:soundtracks-artwork": "esbuild scripts/quiz-soundtracks-artwork.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks-artwork.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks-artwork.mjs",
 		"quiz:soundtracks-rerank": "esbuild scripts/quiz-soundtracks-rerank.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks-rerank.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks-rerank.mjs",
 		"quiz:soundtracks-pick": "esbuild scripts/quiz-soundtracks-pick.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-soundtracks-pick.mjs && node scripts/quiz-shell.mjs .sst/quiz-soundtracks-pick.mjs",
+		"quiz:emojis": "esbuild scripts/quiz-emojis.ts --bundle --platform=node --format=esm --packages=external --log-level=warning --outfile=.sst/quiz-emojis.mjs && node scripts/quiz-shell.mjs .sst/quiz-emojis.mjs",
 		"remove": "SST_TELEMETRY_DISABLED=1 npx sst remove",
 		"format": "biome format --write .",
 		"lint": "biome lint .",

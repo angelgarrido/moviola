@@ -39,7 +39,7 @@ describe('the questions a game gets, and the films it queues', () => {
 			body: { kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] },
 		})
 		const { questions } = await questionsForFilms([578], { store, queueCollect: async () => {}, now: clock() })
-		expect(emojiPlots(questions)).toEqual([{ id: 'e1', film: 578, emojis: '🦈🩸🏖️👥' }])
+		expect(emojiPlots(questions)).toMatchObject([{ id: 'e1', film: 578, emojis: '🦈🩸🏖️👥', variant: 'plot' }])
 	})
 
 	it('returns the active questions about the films and their related entities, and queues films below their target', async () => {

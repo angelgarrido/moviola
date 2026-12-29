@@ -115,6 +115,8 @@ export interface BankSettings {
 	monthlyBudgetUsd: number
 	/** Set when the provider said the account is out of credit or over a limit: no calls before it */
 	pausedUntil?: string
+	/** The lowest `quality` (1–5) the check may give an emoji clue for it to be kept (emoji.ts) */
+	emojiMinQuality: number
 }
 
 export const DEFAULT_SETTINGS: BankSettings = {
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: BankSettings = {
 	perGame: 5,
 	targets: { [EntityKind.Film]: 5, [EntityKind.Saga]: 10, [EntityKind.Person]: 20 },
 	monthlyBudgetUsd: 150,
+	emojiMinQuality: 3,
 }
 
 export interface BankStore {

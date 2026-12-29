@@ -6,7 +6,7 @@ const quiz: Clue = { kind: 'quiz', film: { title: 'El aprendiz de brujo' }, text
 const curiosities: Clue = { kind: 'curiosities', texts: ['Una'], extra: [] }
 const synopsis: Clue = { kind: 'synopsis', text: 'Un brujo busca a su aprendiz.', extra: [] }
 const characters: Clue = { kind: 'characters', names: ['Balthazar'], extra: [] }
-const emoji: Clue = { kind: 'emoji', emojis: '🧙‍♂️🗽', extra: [] }
+const emoji: Clue = { kind: 'emoji', emojis: '🧙‍♂️🗽', variant: 'title', extra: [] }
 const soundtrack: Clue = { kind: 'soundtrack', audio: { url: 'x', by: 'Apple' }, extra: [] }
 const poster: Clue = { kind: 'poster', path: 'p', blur: 2 }
 

@@ -5,7 +5,7 @@ import { type Announcement, announce } from './announce'
 import { imageUrl } from './api'
 import { CATEGORIES } from './categories'
 import { characterSvg, IDLE_ACTS, type Mood, pickMood } from './characters'
-import { CLUE_KINDS, CLUE_WEIGHTS, MAX_WEIGHT } from './clues'
+import { CLUE_KINDS, CLUE_WEIGHTS, EMOJI_KICKERS, MAX_WEIGHT } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
 import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
@@ -423,7 +423,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	/** A clue as the screen shows it; on a phone's card (`phone`) a «Quiz» question leaves its options to the buttons */
 	function clueHtml(clue: Clue, phone = false) {
-		const kicker = `<p class="clue-kind">${esc(CLUE_KINDS.find((kind) => kind.id === clue.kind)?.name ?? '')}</p>`
+		// An «Emojis» clue says what its emojis draw, the title or the plot (older snapshots have no variant)
+		const name = clue.kind === 'emoji' ? (EMOJI_KICKERS[clue.variant] ?? EMOJI_KICKERS.plot) : CLUE_KINDS.find((kind) => kind.id === clue.kind)?.name
+		const kicker = `<p class="clue-kind">${esc(name ?? '')}</p>`
 		if (clue.kind === 'poster') {
 			const src = esc(imageUrl(clue.path, 'w780'))
 			if (!clue.effect) return `${kicker}<div class="clue-poster blur-${clue.blur}"><img alt="" src="${src}"></div>`

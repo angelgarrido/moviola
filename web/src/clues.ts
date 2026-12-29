@@ -2,7 +2,7 @@
 // TMDB details and has three levels, from hardest to easiest, worth 3, 2 and 1 points like the
 // frame, its wider shot and the moviola. Pure: no DOM, no network, no randomness.
 import type { BankQuestion } from './lightning'
-import type { Clue, ClueKind, PosterEffect, Snapshot, SoundtrackClip } from './types'
+import type { Clue, ClueKind, EmojiVariant, PosterEffect, Snapshot, SoundtrackClip } from './types'
 
 export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'frame', name: 'Fotograma' },
@@ -208,12 +208,16 @@ export function soundtrackClue(clip: SoundtrackClip, detail: any, movie: Titles)
 }
 
 /**
- * The levels of an «Emojis» turn: the plot in emojis alone, then the genres, then the lead too. The
- * emojis come from the question bank, whose check refuses a literal picture of the title; never the year.
+ * The levels of an «Emojis» turn: the emojis alone, then the genres, then the lead too. The emojis come
+ * from the question bank: a plot, which its check keeps from picturing the title, or the title itself as
+ * a rebus (a picture, never its text); never the year.
  */
-export function emojiClue(emojis: string, detail: any): Clue[] {
-	return extras(detail ?? {}).map((extra) => ({ kind: 'emoji' as const, emojis, extra }))
+export function emojiClue(emojis: string, variant: EmojiVariant, detail: any): Clue[] {
+	return extras(detail ?? {}).map((extra) => ({ kind: 'emoji' as const, emojis, variant, extra }))
 }
+
+/** The kicker an «Emojis» clue shows on the TV and the phones, so players know what the emojis draw */
+export const EMOJI_KICKERS: Record<EmojiVariant, string> = { title: 'Título en emojis', plot: 'Argumento en emojis' }
 
 /** Hides the film's year in a text, as a whole number only: the timeline asks for it */
 export function maskYear(text: string, year: number): string {

@@ -2,7 +2,7 @@
 // again: the schema shapes the answer, but only these checks decide what is kept. A malformed answer is
 // null; a bad item inside a good answer is dropped and counted, so a bad prompt shows in the numbers.
 
-import { AnswerType, Difficulty, emojiProblem, LIMITS, type QuestionBody, QuestionKind, QuestionPurpose, Topic, validateBody } from './model.js'
+import { AnswerType, Difficulty, EMOJI_COUNT, EMOJI_TITLE_COUNT, EmojiVariant, emojiProblem, LIMITS, type QuestionBody, QuestionKind, QuestionPurpose, Topic, validateBody } from './model.js'
 
 const str = { type: 'string' }
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -215,22 +215,39 @@ const FIXED_SCHEMA = obj({
 	difficulty: { type: 'string', enum: Object.values(Difficulty) },
 })
 
-/** `fixed` is null unless the verdict is `fix` */
+/** `fixed` is null unless the verdict is `fix`; `quality` (1–5) is for emoji clues only, null for the rest */
 export const CHECK_SCHEMA = obj({
-	verdicts: list(obj({ question: { type: 'integer' }, verdict: { type: 'string', enum: ['pass', 'fix', 'reject'] }, reason: str, fixed: { anyOf: [FIXED_SCHEMA, { type: 'null' }] } })),
+	verdicts: list(
+		obj({
+			question: { type: 'integer' },
+			verdict: { type: 'string', enum: ['pass', 'fix', 'reject'] },
+			reason: str,
+			fixed: { anyOf: [FIXED_SCHEMA, { type: 'null' }] },
+			quality: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+		}),
+	),
 })
 
 /**
  * A check's verdict on one question. A `fix` carries the corrected question, or null when the model's
  * correction is malformed or breaks a body rule; the caller still has to hold it to the content rules.
  */
-export type CheckVerdict = { verdict: 'pass' | 'reject'; reason: string } | { verdict: 'fix'; reason: string; fixed: { body: QuestionBody; difficulty: Difficulty } | null }
+export type CheckVerdict = ({ verdict: 'pass' | 'reject'; reason: string } | { verdict: 'fix'; reason: string; fixed: { body: QuestionBody; difficulty: Difficulty } | null }) & {
+	/** An emoji clue's score, when the check gave a whole number from 1 to 5 */
+	quality?: number
+}
+
+const qualityOf = (value: unknown): { quality?: number } => (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 5 ? { quality: value as number } : {})
 
 function fixedOf(q: unknown): { body: QuestionBody; difficulty: Difficulty } | null {
 	if (!isRecord(q) || !(Object.values(Difficulty) as unknown[]).includes(q.difficulty)) return null
 	const body: QuestionBody | null =
 		q.kind === QuestionKind.Emoji && typeof q.emojis === 'string' ? { kind: QuestionKind.Emoji, emojis: q.emojis.replace(/\s+/g, ''), answer: q.answer as string, options: [] } : bodyOf(q)
-	return body && validateBody(body).length === 0 ? { body, difficulty: q.difficulty as Difficulty } : null
+	if (!body) return null
+	// The check doesn't say which emoji variant it fixed: held to the looser title count here, and the emoji
+	// step holds the fix to its own variant's count (emoji.ts)
+	const checked = body.kind === QuestionKind.Emoji ? { ...body, variant: EmojiVariant.Title } : body
+	return validateBody(checked).length === 0 ? { body, difficulty: q.difficulty as Difficulty } : null
 }
 
 /** One verdict per question asked; a question without a valid verdict is rejected, so silence never passes one */
@@ -239,8 +256,8 @@ export function parseCheck(output: unknown, questionCount: number): CheckVerdict
 	return Array.from({ length: questionCount }, (_, i): CheckVerdict => {
 		const v = verdicts.find((v) => v.question === i)
 		const reason = typeof v?.reason === 'string' ? v.reason : ''
-		if (v?.verdict === 'pass' || v?.verdict === 'reject') return { verdict: v.verdict, reason }
-		if (v?.verdict === 'fix') return { verdict: 'fix', reason, fixed: fixedOf(v.fixed) }
+		if (v?.verdict === 'pass' || v?.verdict === 'reject') return { verdict: v.verdict, reason, ...qualityOf(v.quality) }
+		if (v?.verdict === 'fix') return { verdict: 'fix', reason, fixed: fixedOf(v.fixed), ...qualityOf(v.quality) }
 		return { verdict: 'reject', reason: 'no verdict' }
 	})
 }
@@ -299,14 +316,34 @@ export function parseDub(output: unknown, page: string): { quote: string | null 
 	return { quote: kept ? (output.quote as string).trim() : null }
 }
 
-// ── Emoji: the plot in a few emojis ─────────────────────────────────────────
+// ── Emoji: the title and the plot in a few emojis ───────────────────────────
 
-export const EMOJI_SCHEMA = obj({ emojis: str })
+const EMOJI_CLUE = obj({ emojis: str, difficulty: { type: 'string', enum: Object.values(Difficulty) } })
 
-/** The emojis without spaces, or null when they break the rules (letters, digits, flags, too few or many) */
-export function parseEmoji(output: unknown): { emojis: string } | null {
-	if (!isRecord(output) || typeof output.emojis !== 'string' || emojiProblem(output.emojis)) return null
-	return { emojis: output.emojis.replace(/\s+/g, '') }
+/** Both variants in one answer: one call per film, and the model sees what each must not repeat */
+export const EMOJI_SCHEMA = obj({ [EmojiVariant.Title]: EMOJI_CLUE, [EmojiVariant.Plot]: EMOJI_CLUE })
+
+export interface EmojiClue {
+	/** Without spaces */
+	emojis: string
+	difficulty: Difficulty
+}
+
+/**
+ * The valid variants, the emojis without spaces; a variant that breaks its rules (letters, digits, flags,
+ * too few or many, no difficulty) is dropped, not the other. Null when neither is left.
+ */
+export function parseEmoji(output: unknown): Partial<Record<EmojiVariant, EmojiClue>> | null {
+	if (!isRecord(output)) return null
+	const counts = { [EmojiVariant.Title]: EMOJI_TITLE_COUNT, [EmojiVariant.Plot]: EMOJI_COUNT }
+	const kept: Partial<Record<EmojiVariant, EmojiClue>> = {}
+	for (const variant of Object.values(EmojiVariant)) {
+		const clue = output[variant]
+		if (!isRecord(clue) || typeof clue.emojis !== 'string' || emojiProblem(clue.emojis, counts[variant])) continue
+		if (!(Object.values(Difficulty) as unknown[]).includes(clue.difficulty)) continue
+		kept[variant] = { emojis: clue.emojis.replace(/\s+/g, ''), difficulty: clue.difficulty as Difficulty }
+	}
+	return Object.keys(kept).length ? kept : null
 }
 
 // ── Year events: what happened in a year, for the hint under a year question ─
