@@ -30,7 +30,7 @@ The screen is the only one that can publish the game state; controllers only sen
 
 ## The admin page
 
-`/admin` lets whoever knows both the host code and the admin key (`SecretAdminKey`) see and edit the question bank: list and search questions with their votes, edit a question's text, answer, options and difficulty, retire or restore it, and read the votes on turns built from TMDB. Players never see it.
+`/admin` lets whoever knows both the host code and the admin key (`SecretAdminKey`) see and edit the question bank: list and search questions with their votes, edit a question's text, answer, options and difficulty, retire or restore it, and read the votes on turns built from TMDB. Its «Emojis» screen lists every emoji clue with its emojis, film, variant (title or plot), difficulty, the check's quality score, status, votes and whether the check fixed it, filtered by variant, status and quality; a clue is edited (the emojis, with the same 2–6 or 3–6 rule as the pipeline) and retired or restored like any question. Players never see it.
 
 - **Login.** Both values go to the server once (`POST /admin/login`) and are compared in constant time; a wrong or missing one gets the same answer, which doesn't say which. Neither is stored in the browser. After 5 failed logins in a 15-minute window, every login (even with the right values) gets 429 «Demasiados intentos. Prueba más tarde.» until the window ends; the counter is global, because the API sees no client IP it can trust, and a successful login doesn't reset it.
 - **Admin key.** It must be a random value of at least 24 characters; a shorter one lets nobody in.

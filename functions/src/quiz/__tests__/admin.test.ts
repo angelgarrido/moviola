@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ADMIN_PAGE_SIZE, AdminKind, AdminSort, adminKind, editQuestion, listQuestions, parseListQuery, questionDetail, readFeedbackRow, setQuestionStatus, sortFeedback } from '../admin'
 import { questionHash } from '../fingerprint'
-import { AudioProvider, CreatedBy, Difficulty, Domain, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../model'
+import { AudioProvider, CreatedBy, Difficulty, Domain, EmojiVariant, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../model'
 import { feedbackUpdate } from '../votes'
 import { memoryAdminStore, memoryStore } from './fakes'
 
@@ -135,6 +135,69 @@ describe('listQuestions', () => {
 		const second = listQuestions(many, names, { sort: AdminSort.Dislikes, page: 2 })
 		expect(second).toMatchObject({ total: ADMIN_PAGE_SIZE + 3, page: 2, pages: 2 })
 		expect(second.rows).toHaveLength(3)
+	})
+})
+
+describe('the emoji clues screen', () => {
+	const names = { 'film:578': 'Tiburón' }
+	const emoji = (id: string, variant: EmojiVariant | undefined, extra: Partial<Question> = {}) =>
+		question({
+			id,
+			type: QuestionType.EmojiPlot,
+			purpose: QuestionPurpose.GuessFilm,
+			body: { kind: QuestionKind.Emoji, emojis: '🦈🏊🚤', answer: 'Tiburón', options: [], ...(variant ? { variant } : {}) },
+			...extra,
+		})
+	const bank = [
+		emoji('t', EmojiVariant.Title, { quality: 5 }),
+		emoji('p', EmojiVariant.Plot, { quality: 3, fixedByCheck: { reason: 'dibujaba el título', prompt: 'check.v5.md' } }),
+		emoji('old', undefined),
+		question({ id: 'trivia' }),
+	]
+	const ids = (query: string) => {
+		const filter = parseListQuery(new URLSearchParams(query))
+		if (!filter) throw new Error(`refused: ${query}`)
+		return listQuestions(bank, names, filter).rows.map((row) => row.id)
+	}
+
+	it.each([
+		['kind=emoji-plot', ['t', 'p', 'old']],
+		['variant=title', ['t']],
+		['variant=plot', ['p', 'old']],
+		['quality=3', ['p']],
+		['quality=5', ['t', 'p']],
+		['quality=none', ['old']],
+		['variant=plot&quality=none', ['old']],
+	])('filters by %s, and only emoji clues have a variant or a quality', (query, expected) => {
+		expect(ids(query).sort()).toEqual([...expected].sort())
+	})
+
+	it.each(['variant=poster', 'quality=0', 'quality=6', 'quality=alta'])('refuses %s', (query) => {
+		expect(parseListQuery(new URLSearchParams(query))).toBeNull()
+	})
+
+	it('gives each emoji row its variant, quality and whether the check fixed it; an older plot has neither score nor fix', () => {
+		const rows = listQuestions(bank, names, { kind: AdminKind.EmojiPlot, sort: AdminSort.Dislikes, page: 1 }).rows
+		const byId = Object.fromEntries(rows.map((row) => [row.id, row]))
+		expect(byId.t).toMatchObject({ text: '🦈🏊🚤', variant: EmojiVariant.Title, quality: 5, fixed: false })
+		expect(byId.p).toMatchObject({ variant: EmojiVariant.Plot, quality: 3, fixed: true })
+		expect(byId.old).toMatchObject({ variant: EmojiVariant.Plot, fixed: false })
+		expect(byId.old).not.toHaveProperty('quality')
+		// Other kinds carry none of it
+		expect(listQuestions([question()], names, { sort: AdminSort.Dislikes, page: 1 }).rows[0]).not.toHaveProperty('fixed')
+	})
+
+	it.each([
+		['a title of one emoji', EmojiVariant.Title, '🦈', 400],
+		['a title of two', EmojiVariant.Title, '🦈🔊', 200],
+		['a plot of two', EmojiVariant.Plot, '🦈🌊', 400],
+		['a plot of three', EmojiVariant.Plot, '🦈🌊🚤', 200],
+		['a plot of seven', EmojiVariant.Plot, '🦈🌊🚤🏊🎣🔫💥', 400],
+		['letters', EmojiVariant.Title, 'JAWS', 400],
+	])('an edit to the emojis follows the variant rules: %s', async (_, variant, emojis, status) => {
+		const { store, admin } = await bankWith(emoji('q1', variant))
+		expect((await editQuestion(admin, 'film:578', 'q1', { text: emojis }, NOW)).status).toBe(status)
+		expect(store.data.questions[0].body).toMatchObject({ emojis: status === 200 ? emojis : '🦈🏊🚤', variant })
 	})
 })
 
