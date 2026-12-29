@@ -439,3 +439,30 @@ export function parseSoundtrackFame(output: unknown, trackCount: number): TrackF
 	}
 	return verdicts as TrackFame[]
 }
+
+// ── Famous songs: a film's best-known songs or themes, to look up on iTunes ─
+
+export const FAMOUS_SONGS_SCHEMA = obj({ songs: list(obj({ title: str, artist: str })) })
+/** The songs one answer may name: a film has one or two that everyone knows, rarely three */
+export const FAMOUS_SONGS_MAX = 3
+/** Characters of a song's title or artist: a store's names are short, a longer one is not a name */
+const SONG_NAME_LENGTH = 200
+
+export interface FamousSong {
+	title: string
+	artist: string
+}
+
+/**
+ * The songs the model names, in its order: none to three, each with a title and an artist. Anything else
+ * (a fourth song, a missing or empty name) makes the whole answer invalid, so nothing is looked up.
+ */
+export function parseFamousSongs(output: unknown): FamousSong[] | null {
+	if (!isRecord(output) || !Array.isArray(output.songs) || output.songs.length > FAMOUS_SONGS_MAX) return null
+	const songs: FamousSong[] = []
+	for (const item of output.songs) {
+		if (!isRecord(item) || !isText(item.title, SONG_NAME_LENGTH) || !isText(item.artist, SONG_NAME_LENGTH)) return null
+		songs.push({ title: (item.title as string).trim(), artist: (item.artist as string).trim() })
+	}
+	return songs
+}

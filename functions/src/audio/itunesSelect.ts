@@ -240,3 +240,42 @@ function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
 export function pickSoundtrackTrack(results: ItunesSong[], film: SoundtrackFilm): SoundtrackTrack | null {
 	return pickSoundtrackTracks(results, film, 1)[0] ?? null
 }
+
+// A note naming the film the song comes from, anywhere in brackets: «My Heart Will Go On (Love Theme
+// from "Titanic")», «Gonna Fly Now (Theme From "Rocky")». It would give the film away, so it is cut.
+const FILM_NOTE = /\s*(\([^)]*\bfrom\b[^)]*\)|\[[^\]]*\bfrom\b[^\]]*\])/gi
+
+/** Whether two track names are the same piece, whatever version or note each carries */
+export const samePiece = (a: string, b: string) => piece(a) === piece(b)
+
+/**
+ * The film's own recording of a song the model named, from a song search for it, or null. The same rules
+ * as `pickSoundtrackTracks`: on an album of the film, with a preview from Apple's host, its name not
+ * giving the title away, not a cover, karaoke or tribute, and not a lesser take (a remix, a live or a
+ * dialogue version). Stricter on the album's year: out with the film or the year after, since a sequel's
+ * album starts with the same title (Rocky's «Eye of the Tiger» is on Rocky III's and IV's, not Rocky's).
+ * Among several, the first in iTunes' order, which roughly follows popularity.
+ */
+export function pickFamousSong(results: ItunesSong[], film: SoundtrackFilm, song: { title: string }): SoundtrackTrack | null {
+	for (const result of results) {
+		if (result.wrapperType !== 'track' || result.kind !== 'song' || !result.trackId || !result.trackName || !result.collectionName || !result.previewUrl?.startsWith(PREVIEW_HOST)) continue
+		const released = yearOf(result)
+		if (film.year && released !== film.year && released !== film.year + 1) continue
+		if (!isFilmAlbum(result.collectionName, released, film)) continue
+		if (!samePiece(result.trackName, song.title) || isLesserTake(result.trackName)) continue
+		if (has(`${result.trackName} ${result.collectionName} ${result.artistName ?? ''}`, NOT_ORIGINAL)) continue
+		const name = result.trackName.replace(FROM_NOTE, '').replace(FILM_NOTE, '').trim()
+		if (!name || givesTitleAway(name, result.collectionName, film)) continue
+		return {
+			provider: 'itunes',
+			id: String(result.trackId),
+			title: name,
+			artist: result.artistName ?? '',
+			album: result.collectionName,
+			previewUrl: result.previewUrl,
+			link: result.trackViewUrl ?? '',
+			...(artworkOf(result) ? { artwork: artworkOf(result) } : {}),
+		}
+	}
+	return null
+}
