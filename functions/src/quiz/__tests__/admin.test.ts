@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { ADMIN_PAGE_SIZE, AdminKind, AdminSort, adminKind, editQuestion, listQuestions, parseListQuery, questionDetail, readFeedbackRow, setQuestionStatus, sortFeedback } from '../admin'
+import {
+	ADMIN_PAGE_SIZE,
+	AdminKind,
+	AdminSort,
+	adminKind,
+	editQuestion,
+	listQuestions,
+	listSoundtracks,
+	parseListQuery,
+	parseSoundtrackQuery,
+	questionDetail,
+	readFeedbackRow,
+	setQuestionStatus,
+	setTrackPlay,
+	sortFeedback,
+} from '../admin'
 import { questionHash } from '../fingerprint'
 import { AudioProvider, CreatedBy, Difficulty, Domain, EmojiVariant, EntityKind, type Question, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, Topic } from '../model'
 import { feedbackUpdate } from '../votes'
@@ -359,5 +374,133 @@ describe('readFeedbackRow', () => {
 		const store = memoryStore()
 		await store.addFeedback('cast', 680, { id: 'tmdb-cast-680', film: 680, shown: 1, likes: 0, dislikes: 2, wrong: 0 })
 		expect(await memoryAdminStore(store).feedback()).toEqual([{ kind: 'cast', film: 680, shown: 1, likes: 0, dislikes: 2, wrong: 0 }])
+	})
+})
+
+describe('the soundtrack screen', () => {
+	const audio = (id: string, title: string, extra: Partial<Question> = {}, about = 'film:578'): Question =>
+		question({
+			id,
+			about,
+			type: QuestionType.Soundtrack,
+			topic: Topic.Soundtrack,
+			createdAt: `2026-12-0${id.slice(1)}T00:00:00.000Z`,
+			body: {
+				kind: QuestionKind.Audio,
+				track: {
+					provider: AudioProvider.ITunes,
+					id,
+					title,
+					artist: 'Survivor',
+					album: 'Rocky',
+					preview: `https://audio-ssl.itunes.apple.com/${id}.m4a`,
+					link: 'https://music.apple.com/x',
+					artwork: 'https://is1-ssl.mzstatic.com/a.jpg',
+				},
+				answer: 'Tiburón',
+				options: [],
+			},
+			...extra,
+		})
+
+	it('groups the tracks by film, in the order they were kept, with their fame and whether a turn plays each', async () => {
+		const { admin } = await bankWith(
+			audio('t2', 'Eye of the Tiger', { fame: 3, fameReason: 'A hit.' }),
+			audio('t1', 'Going the Distance', { fame: 0, fameReason: 'A cue.' }),
+			audio('t3', 'Burning Heart', { fame: 0, manual: true, playable: true }),
+			audio('t4', 'Main Title', {}, 'film:603'),
+			audio('t5', 'Clubbed to Death', {}, 'film:603'),
+			question({ id: 'q9' }),
+		)
+		const { questions, names } = await admin.scan()
+		const page = listSoundtracks(questions, names, { page: 1 })
+		expect(page).toMatchObject({ total: 2, page: 1, pages: 1 })
+		expect(page.films.map((film) => [film.film, film.tracks.map((t) => [t.title, t.fame, t.plays, t.manual])])).toEqual([
+			// Matrix's tracks are not judged: only the one the kept order plays
+			[
+				'Matrix',
+				[
+					['Main Title', undefined, true, false],
+					['Clubbed to Death', undefined, false, false],
+				],
+			],
+			[
+				'Tiburón',
+				[
+					['Going the Distance', 0, false, false],
+					['Eye of the Tiger', 3, true, false],
+					['Burning Heart', 0, true, true],
+				],
+			],
+		])
+		expect(page.films[1].tracks[1]).toEqual({
+			about: 'film:578',
+			id: 't2',
+			status: QuestionStatus.Active,
+			title: 'Eye of the Tiger',
+			artist: 'Survivor',
+			album: 'Rocky',
+			artwork: 'https://is1-ssl.mzstatic.com/a.jpg',
+			preview: 'https://audio-ssl.itunes.apple.com/t2.m4a',
+			link: 'https://music.apple.com/x',
+			fame: 3,
+			fameReason: 'A hit.',
+			plays: true,
+			manual: false,
+			shown: 0,
+			likes: 0,
+			dislikes: 0,
+			createdAt: '2026-12-02T00:00:00.000Z',
+		})
+		expect(listSoundtracks(questions, names, { film: 'tibu', page: 1 }).films.map((f) => f.about)).toEqual(['film:578'])
+		expect(listSoundtracks(questions, names, { film: '603', page: 1 }).films.map((f) => f.about)).toEqual(['film:603'])
+		expect(listSoundtracks(questions, names, { page: 2 }).films).toEqual([])
+	})
+
+	it.each([
+		['nothing', '', { page: 1 }],
+		['a film and a page', 'film=Rocky&page=2', { film: 'Rocky', page: 2 }],
+		['an unknown parameter', 'kind=trivia', null],
+		['a page that is no number', 'page=0', null],
+		['a film name too long', `film=${'x'.repeat(201)}`, null],
+	])('reads its filters from %s', (_, query, expected) => {
+		expect(parseSoundtrackQuery(new URLSearchParams(query))).toEqual(expected)
+	})
+
+	it.each([
+		['switches a track off', { playable: false }, { playable: false }],
+		['switches a track on', { playable: true }, { playable: true }],
+		['sets its fame', { fame: 0 }, { fame: 0 }],
+		['sets both', { fame: 2, playable: true }, { fame: 2, playable: true }],
+	])('%s by hand, marks it manual and leaves its fingerprint', async (_, change, expected) => {
+		const { store, admin } = await bankWith(audio('t1', 'Eye of the Tiger', { fame: 3, fameReason: 'A hit.' }))
+		const hash = questionHash(store.data.questions[0])
+		expect((await setTrackPlay(admin, 'film:578', 't1', change, NOW)).status).toBe(200)
+		expect(store.data.questions[0]).toMatchObject({ ...expected, manual: true, updatedAt: NOW, fameReason: 'A hit.' })
+		expect(store.data.questions[0].editedAt).toBeUndefined()
+		expect(store.data.hashes.get(`question#${hash}`)).toBe('t1')
+	})
+
+	it.each([
+		['nothing', {}],
+		['a fame of 4', { fame: 4 }],
+		['a fame that is not whole', { fame: 1.5 }],
+		['a fame as text', { fame: '2' }],
+		['a switch as text', { playable: 'yes' }],
+		['another field', { fame: 1, manual: false }],
+		['no object', [1]],
+		['null', null],
+	])('refuses a change with %s and writes nothing', async (_, change) => {
+		const { store, admin } = await bankWith(audio('t1', 'Eye of the Tiger'))
+		const before = structuredClone(store.data.questions)
+		expect((await setTrackPlay(admin, 'film:578', 't1', change, NOW)).status).toBe(400)
+		expect(store.data.questions).toEqual(before)
+	})
+
+	it('refuses a question that is no soundtrack track, and a missing one', async () => {
+		const { store, admin } = await bankWith(question())
+		expect((await setTrackPlay(admin, 'film:578', 'q1', { fame: 1 }, NOW)).status).toBe(400)
+		expect(store.data.questions[0].manual).toBeUndefined()
+		expect((await setTrackPlay(admin, 'film:578', 'zz', { fame: 1 }, NOW)).status).toBe(404)
 	})
 })

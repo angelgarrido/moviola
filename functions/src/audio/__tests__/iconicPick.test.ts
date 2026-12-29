@@ -1,109 +1,142 @@
 import { describe, expect, it } from 'vitest'
 import { clock, memoryStore, scriptedProvider } from '../../quiz/__tests__/fakes'
 import type { LlmRequest } from '../../quiz/llm/provider'
+import type { Question } from '../../quiz/model'
 import { promptLoader } from '../../quiz/prompts'
 import type { RouterDeps } from '../../quiz/router'
 import { stopGate } from '../../quiz/spend'
-import { pickStoredTrack, soundtrackQuestion, storedTracks } from '../bank'
-import { estimatePickCostUsd, pickIconicTracks } from '../iconicPick'
-import type { AudioProvider, SoundtrackTrack } from '../port'
+import { drawStoredTrack, soundtrackQuestion, storedTracks } from '../bank'
+import { estimateFameCostUsd, judgeTrackFame, needsFame } from '../iconicPick'
+import type { SoundtrackTrack } from '../port'
 
-const track = (id: string, title: string, trackNumber: number): SoundtrackTrack => ({
+const song = (id: string, title: string, artist: string): SoundtrackTrack => ({
 	provider: 'itunes',
 	id,
 	title,
-	artist: 'Michael Giacchino',
-	album: 'Up (Soundtrack from the Motion Picture)',
+	artist,
+	album: 'Rocky (Original Motion Picture Score)',
 	previewUrl: `https://audio-ssl.itunes.apple.com/itunes-assets/${id}.m4a`,
 	link: `https://music.apple.com/es/album/x/1?i=${id}`,
-	trackNumber,
-	score: 4,
 })
-const UP = { id: 14160, title: 'Up', original: 'Up', year: 2009 }
-const CLUB = track('2', "We're In the Club Now", 2)
-const MARRIED = track('3', 'Married Life', 3)
-const BADGE = track('21', 'The Ellie Badge', 21)
+const ROCKY = { id: 1366, title: 'Rocky', original: 'Rocky', year: 1976 }
+const DISTANCE = song('1', 'Going the Distance', 'Bill Conti')
+const TIGER = song('2', 'Eye of the Tiger', 'Survivor')
+const HEART = song('3', 'Burning Heart', 'Survivor')
 
-const audioOf = (tracks: SoundtrackTrack[]): AudioProvider => ({ soundtracks: async () => tracks })
 const PROMPTS = promptLoader(new URL('../../../prompts', import.meta.url).pathname)
+const v = (track: number, fame: number, reason: string) => ({ track, fame, reason })
+const ROCKY_ANSWER = { tracks: [v(1, 0, 'A score cue few would place.'), v(2, 3, 'A worldwide hit.'), v(3, 2, 'A known Survivor song.')] }
 
-/** A pick answered by the script for every film */
-function setup(answer: unknown, { tracks = [CLUB, MARRIED, BADGE], settings = {} } = {}) {
+/** Rocky's three tracks kept, each with what the test sets on its question, and a model that answers `answer` */
+async function setup(answer: unknown, { marks = [{}, {}, {}] as Partial<Question>[], settings = {} } = {}) {
 	const store = memoryStore(settings)
+	let n = 0
+	for (const [i, track] of [DISTANCE, TIGER, HEART].entries())
+		await store.putQuestion({ ...soundtrackQuestion(ROCKY, track, { newId: () => `q${++n}`, now: () => new Date(Date.UTC(2026, 11, 28, 10, 0, i)) }), ...marks[i] })
 	const provider = scriptedProvider({ byPrompt: (request: LlmRequest) => (request.system.includes('party game') ? answer : undefined) })
 	const now = clock('2026-12-29T10:00:00Z')
 	const router: RouterDeps = { providers: { anthropic: provider }, loadPrompt: PROMPTS, aiEnabled: async () => (await store.settings()).aiEnabled, stopped: stopGate(store, now) }
-	let n = 0
-	const deps = { store, audio: audioOf(tracks), router, newId: () => `new${++n}`, now }
-	return { store, provider, deps }
+	return { store, provider, deps: { store, router, now } }
 }
 
-/** Up's tracks as the bank kept them, the club cue first */
-async function keep(store: ReturnType<typeof memoryStore>) {
-	let n = 0
-	for (const [i, t] of [CLUB, BADGE].entries()) await store.putQuestion(soundtrackQuestion(UP, t, { newId: () => `q${++n}`, now: () => new Date(Date.UTC(2026, 11, 28, 10, 0, i)) }))
-}
-
-describe('the model picks the iconic soundtrack track of a film', () => {
-	it('sends the film and the numbered candidates, stores the pick as a new question and plays it first', async () => {
-		const { store, provider, deps } = setup({ belongs: true, track: 2, reason: 'Married Life is the theme everyone remembers.' })
-		await keep(store)
-		const summary = await pickIconicTracks([UP], deps)
-		expect(summary.results).toEqual([{ film: UP.id, outcome: 'picked', title: 'Married Life', reason: 'Married Life is the theme everyone remembers.' }])
+describe("the model judges the fame of a film's kept tracks", () => {
+	it('sends the film and its numbered tracks, and stores each fame with its reason, the prompt and the date', async () => {
+		const { store, provider, deps } = await setup(ROCKY_ANSWER)
+		const summary = await judgeTrackFame([ROCKY], deps, { write: true })
+		expect(summary.results).toEqual([
+			{
+				film: 1366,
+				outcome: 'judged',
+				verdicts: [
+					{ id: 'q1', title: 'Going the Distance', artist: 'Bill Conti', fame: 0, reason: 'A score cue few would place.' },
+					{ id: 'q2', title: 'Eye of the Tiger', artist: 'Survivor', fame: 3, reason: 'A worldwide hit.' },
+					{ id: 'q3', title: 'Burning Heart', artist: 'Survivor', fame: 2, reason: 'A known Survivor song.' },
+				],
+			},
+		])
 		const [request] = provider.requests
 		expect(request.model).toBe('claude-haiku-5-5')
-		expect(request.user).toContain('Film: Up\nOriginal title: Up\nYear: 2009')
-		expect(request.user).toContain("1. «We're In the Club Now» — Michael Giacchino — Up (Soundtrack from the Motion Picture) — track 2")
-		expect(request.user).toContain('2. «Married Life»')
-		const picked = store.data.questions.find((q) => q.pickedBy === 'llm')
-		expect(picked).toMatchObject({ id: 'new1', about: 'film:14160', model: 'claude-haiku-5-5', prompt: 'soundtrack-pick.v1.md', pickReason: 'Married Life is the theme everyone remembers.' })
-		expect(pickStoredTrack(storedTracks(store.data.questions))?.track.title).toBe('Married Life')
+		expect(request.user).toContain('Film: Rocky\nOriginal title: Rocky\nYear: 1976')
+		expect(request.user).toContain('1. «Going the Distance» — Bill Conti — Rocky (Original Motion Picture Score)\n2. «Eye of the Tiger» — Survivor')
+		expect(store.data.questions.map((q) => [q.fame, q.fameReason, q.prompt, q.model, q.fameAt])).toEqual([
+			[0, 'A score cue few would place.', 'soundtrack-pick.v2.md', 'claude-haiku-5-5', '2026-12-29T10:00:00.000Z'],
+			[3, 'A worldwide hit.', 'soundtrack-pick.v2.md', 'claude-haiku-5-5', '2026-12-29T10:00:00.000Z'],
+			[2, 'A known Survivor song.', 'soundtrack-pick.v2.md', 'claude-haiku-5-5', '2026-12-29T10:00:00.000Z'],
+		])
+		// The game now never plays Going the Distance
+		expect(drawStoredTrack(storedTracks(store.data.questions), () => 0)?.track.title).toBe('Eye of the Tiger')
+		expect(store.data.questions).toHaveLength(3)
 	})
 
-	it('marks a kept track as the pick, without keeping it twice', async () => {
-		const { store, deps } = setup({ belongs: true, track: 3, reason: 'The badge theme.' })
-		await keep(store)
-		await pickIconicTracks([UP], deps)
-		expect(store.data.questions).toHaveLength(2)
-		expect(store.data.questions.find((q) => q.pickedBy === 'llm')?.id).toBe('q2')
-		expect(pickStoredTrack(storedTracks(store.data.questions))?.track.title).toBe('The Ellie Badge')
-	})
-
-	it('books the cost of every call on the film and the day', async () => {
-		const { store, deps } = setup({ belongs: true, track: 2, reason: 'The theme.' })
-		const summary = await pickIconicTracks([UP], deps)
+	it('books the cost of every written call on the film and the day', async () => {
+		const { store, deps } = await setup(ROCKY_ANSWER)
+		const summary = await judgeTrackFame([ROCKY], deps, { write: true })
 		// The scripted provider reports 100 tokens in and 50 out: Haiku at $0.1 and $0.5 per million
 		const cost = (100 * 0.1 + 50 * 0.5) / 1_000_000
 		expect(summary.usage.models['claude-haiku-5-5']).toEqual({ inputTokens: 100, outputTokens: 50 })
-		expect(store.data.runs.get('film:14160')?.costUsd).toBeCloseTo(cost)
-		expect(store.data.spend.get('2026-12-29')).toEqual({ costUsd: cost, questions: 1 })
+		expect(store.data.runs.get('film:1366')?.costUsd).toBeCloseTo(cost)
+		expect(store.data.spend.get('2026-12-29')).toEqual({ costUsd: cost, questions: 0 })
 	})
 
-	it("changes nothing when the model says no candidate is the film's, and reports it", async () => {
-		const { store, deps } = setup({ belongs: false, track: 0, reason: 'These are tracks of the Persona video game, not the 1966 film.' })
-		await keep(store)
-		const summary = await pickIconicTracks([UP], deps)
-		expect(summary.results).toEqual([{ film: UP.id, outcome: 'none', reason: 'These are tracks of the Persona video game, not the 1966 film.' }])
-		expect(store.data.questions.some((q) => q.pickedBy)).toBe(false)
+	it('returns the verdicts of a sample but writes nothing, not even the cost', async () => {
+		const { store, deps } = await setup(ROCKY_ANSWER)
+		const before = structuredClone(store.data.questions)
+		const summary = await judgeTrackFame([ROCKY], deps, { write: false })
+		expect(summary.results[0].outcome).toBe('sampled')
+		expect(summary.results[0].verdicts?.map((verdict) => verdict.fame)).toEqual([0, 3, 2])
+		expect(store.data.questions).toEqual(before)
+		expect(store.data.runs.size).toBe(0)
+		expect(store.data.spend.size).toBe(0)
+	})
+
+	it('never sends nor overwrites a track an admin set by hand', async () => {
+		const { store, provider, deps } = await setup({ tracks: [v(1, 3, 'A hit.'), v(2, 2, 'Known.')] }, { marks: [{ fame: 2, manual: true, playable: true }, {}, {}] })
+		const summary = await judgeTrackFame([ROCKY], deps, { write: true })
+		expect(summary.results[0].verdicts?.map((verdict) => verdict.id)).toEqual(['q2', 'q3'])
+		expect(provider.requests[0].user).not.toContain('Going the Distance')
+		expect(store.data.questions[0]).toMatchObject({ fame: 2, manual: true, playable: true })
+		expect(store.data.questions[0].fameReason).toBeUndefined()
+		expect(store.data.questions.map((q) => q.fame)).toEqual([2, 3, 2])
+	})
+
+	it('skips a film whose tracks are all judged with today’s prompt, or all manual, and judges again with --redo', async () => {
+		const judged = { fame: 1, prompt: 'soundtrack-pick.v2.md' }
+		const { provider, deps } = await setup(ROCKY_ANSWER, { marks: [judged, judged, judged] })
+		expect((await judgeTrackFame([ROCKY], deps, { write: true })).results[0].outcome).toBe('already')
+		expect(provider.requests).toHaveLength(0)
+		expect((await judgeTrackFame([ROCKY], deps, { write: true, redo: true })).results[0].outcome).toBe('judged')
+		expect(provider.requests).toHaveLength(1)
+		const manual = await setup(ROCKY_ANSWER, { marks: [{ manual: true }, { manual: true }, { manual: true }] })
+		expect((await judgeTrackFame([ROCKY], manual.deps, { write: true, redo: true })).results[0].outcome).toBe('manual')
+		expect(manual.provider.requests).toHaveLength(0)
 	})
 
 	it.each([
-		['a number outside the list', { belongs: true, track: 4, reason: 'x' }],
-		['no reason', { belongs: true, track: 1, reason: '' }],
-	])('keeps nothing from an answer with %s', async (_, answer) => {
-		const { store, deps } = setup(answer)
-		const summary = await pickIconicTracks([UP], deps)
-		expect(summary.results[0].outcome).toBe('invalid')
-		expect(store.data.questions).toEqual([])
+		['not judged', {}, {}, true],
+		['judged with an older prompt', { fame: 2, prompt: 'soundtrack-pick.v1.md' }, {}, true],
+		['judged with today’s prompt', { fame: 2, prompt: 'soundtrack-pick.v2.md' }, {}, false],
+		['judged with today’s prompt, with --redo', { fame: 2, prompt: 'soundtrack-pick.v2.md' }, { redo: true }, true],
+		['set by an admin, even with --redo', { fame: 0, manual: true }, { redo: true }, false],
+	])('needs a verdict when %s: %s', (_, marks, options, expected) => {
+		expect(needsFame(marks, options)).toBe(expected)
 	})
 
-	it('does not ask again for a film that already has a pick, nor for one with no candidates', async () => {
-		const { store, provider, deps } = setup({ belongs: true, track: 2, reason: 'The theme.' })
-		await pickIconicTracks([UP], deps)
-		const again = await pickIconicTracks([UP, { ...UP, id: 1 }], { ...deps, audio: { soundtracks: async (film) => ((film as typeof UP).id === 1 ? [] : [CLUB, MARRIED]) } })
-		expect(again.results.map((r) => r.outcome)).toEqual(['already', 'no-tracks'])
-		expect(provider.requests).toHaveLength(1)
-		expect(store.data.questions).toHaveLength(1)
+	it('reports a film with no kept track without a call', async () => {
+		const { provider, deps } = await setup(ROCKY_ANSWER)
+		expect((await judgeTrackFame([{ ...ROCKY, id: 1 }], deps, { write: true })).results).toEqual([{ film: 1, outcome: 'no-tracks' }])
+		expect(provider.requests).toHaveLength(0)
+	})
+
+	it.each([
+		['a track missing', { tracks: [v(1, 0, 'x'), v(2, 3, 'x')] }, 'invalid'],
+		['a fame of 5', { tracks: [v(1, 0, 'x'), v(2, 5, 'x'), v(3, 2, 'x')] }, 'invalid'],
+		['no answer', undefined, 'failed'],
+	])('keeps nothing from an answer with %s, and goes on', async (_, answer, outcome) => {
+		const { store, deps } = await setup(answer)
+		const before = structuredClone(store.data.questions)
+		const summary = await judgeTrackFame([ROCKY, { ...ROCKY, id: 1 }], deps, { write: true })
+		expect(summary.results.map((r) => r.outcome)).toEqual([outcome, 'no-tracks'])
+		expect(store.data.questions).toEqual(before)
 	})
 
 	it.each([
@@ -111,16 +144,17 @@ describe('the model picks the iconic soundtrack track of a film', () => {
 		["the month's budget is spent", { monthlyBudgetUsd: 0 }, 'budget'],
 		['a provider limit paused the bank', { pausedUntil: '2026-12-30T00:00:00Z' }, 'limit'],
 	])('calls nothing and stops when %s', async (_, settings, stopped) => {
-		const { store, provider, deps } = setup({ belongs: true, track: 2, reason: 'The theme.' }, { settings })
-		const summary = await pickIconicTracks([UP, { ...UP, id: 2 }], deps)
+		const { store, provider, deps } = await setup(ROCKY_ANSWER, { settings })
+		const before = structuredClone(store.data.questions)
+		const summary = await judgeTrackFame([ROCKY, ROCKY], deps, { write: true })
 		expect(summary.stopped).toBe(stopped)
 		expect(summary.results).toEqual([])
 		expect(provider.requests).toEqual([])
-		expect(store.data.questions).toEqual([])
+		expect(store.data.questions).toEqual(before)
 	})
 
 	it('estimates the cost of a run from Haiku’s price before anything is called', () => {
-		// About 1,500 tokens in and 100 out per film, at $0.1 and $0.5 per million
-		expect(estimatePickCostUsd(470)).toBeCloseTo((470 * 1_500 * 0.1 + 470 * 100 * 0.5) / 1_000_000)
+		// About 700 tokens in and 200 out per film, at $0.1 and $0.5 per million
+		expect(estimateFameCostUsd(470)).toBeCloseTo((470 * 700 * 0.1 + 470 * 200 * 0.5) / 1_000_000)
 	})
 })

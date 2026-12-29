@@ -37,7 +37,7 @@ describe('the prompt files', () => {
 		[QuizTask.Dub]: { film: 'x', original: 'x', speaker: 'x', page: 'x' },
 		[QuizTask.Emoji]: { film: 'x', facts: 'x' },
 		[QuizTask.YearEvents]: { year: 'x', page: 'x' },
-		[QuizTask.SoundtrackPick]: { title: 'x', original: 'x', year: 'x', candidates: 'x' },
+		[QuizTask.SoundtrackPick]: { title: 'x', original: 'x', year: 'x', tracks: 'x' },
 	}
 
 	it.each(Object.values(QuizTask))('the %s prompt exists, has a system and a user part, and renders with its inputs', (task) => {

@@ -15,11 +15,11 @@ import {
 	parseExtract,
 	parsePlan,
 	parseQuotes,
-	parseSoundtrackPick,
+	parseSoundtrackFame,
 	parseWrite,
 	parseYearEvents,
 	QUOTE_SCHEMA,
-	SOUNDTRACK_PICK_SCHEMA,
+	SOUNDTRACK_FAME_SCHEMA,
 	WRITE_SCHEMA,
 	YEAR_EVENTS_SCHEMA,
 } from './outputs.js'
@@ -36,7 +36,7 @@ export enum QuizTask {
 	Emoji = 'emoji',
 	/** A year's notable events, picked from its Wikipedia page, for the hint under a year question */
 	YearEvents = 'yearEvents',
-	/** Which of a film's soundtrack tracks is the one people recognise, for the soundtrack turn */
+	/** How recognisable each of a film's kept soundtrack tracks is (0–3), for the soundtrack turn's draw */
 	SoundtrackPick = 'soundtrack-pick',
 }
 
@@ -152,17 +152,17 @@ export const TASKS = {
 		schema: YEAR_EVENTS_SCHEMA,
 		parse: (json, context: { year: number; page: string }) => parseYearEvents(json, context),
 	}),
-	// Haiku: it only chooses a number from a short list, and the code checks the number is on it. One
-	// short call per film, about 470 in all, once (scripts/quiz-soundtracks-pick.ts).
+	// Haiku: it only rates up to three named tracks, and the code checks there is one whole 0–3 per track.
+	// One short call per film, about 470 in all, once (scripts/quiz-soundtracks-pick.ts).
 	[QuizTask.SoundtrackPick]: profile({
 		provider: LlmProviderCode.Anthropic,
 		model: HAIKU,
 		effort: 'low',
 		maxOutputTokens: 500,
 		timeoutMs: 60_000,
-		prompt: 'soundtrack-pick.v1.md',
-		schema: SOUNDTRACK_PICK_SCHEMA,
-		parse: (json, candidateCount: number) => parseSoundtrackPick(json, candidateCount),
+		prompt: 'soundtrack-pick.v2.md',
+		schema: SOUNDTRACK_FAME_SCHEMA,
+		parse: (json, trackCount: number) => parseSoundtrackFame(json, trackCount),
 	}),
 }
 

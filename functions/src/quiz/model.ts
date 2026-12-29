@@ -174,6 +174,18 @@ export interface Question {
 	/** A soundtrack track the model chose as the film's most recognisable (audio/iconicPick.ts), with `model`, `prompt` and its reason; played first unless voted down */
 	pickedBy?: 'llm'
 	pickReason?: string
+	/**
+	 * A soundtrack track's fame for a party audience, 0–3 (0: nobody would recognise it, so it is not
+	 * played), with the model's reason and when it was judged; `model` and `prompt` name the judge
+	 * (audio/iconicPick.ts). Set by hand on the admin page too, then with `manual`.
+	 */
+	fame?: number
+	fameReason?: string
+	fameAt?: string
+	/** A soundtrack track switched on or off by hand on the admin page («Se juega»): wins over its fame */
+	playable?: boolean
+	/** An admin set this track's fame or switch: the judging script never overwrites it */
+	manual?: true
 	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
 	fixedByCheck?: { reason: string; prompt: string }
 	/** For an emoji clue: the check's 1–5 score (guessable but not obvious, fits its variant, fun) */

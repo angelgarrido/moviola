@@ -1,80 +1,107 @@
-// The model's pick of a film's most iconic soundtrack track. The ranking in itunesSelect.ts can't tell a
-// film's famous theme from a minor cue when iTunes ranks them alike; Haiku can, from the names. It gets
-// the store's candidates (already free of giveaways and covers) and may only choose one of them by
-// number, or say none is from the film. The pick is kept on the track's question and played first, until
-// the players vote it down (bank.ts). Run once over the bank by `npm run quiz:soundtracks-pick`.
+// The model's verdict on how recognisable each of a film's kept soundtrack tracks is. The ranking in
+// itunesSelect.ts can't tell a film's famous theme from a minor cue; Haiku can, from the names. It gets
+// the film and its kept tracks (name, artist, album) and rates each one 0–3: 0 is never played, and the
+// game draws among the rest by fame (bank.ts, `drawStoredTrack`). The fame is kept on each track's
+// question; a track an admin set by hand (`manual`) is never sent nor overwritten. Run once over the
+// bank by `npm run quiz:soundtracks-pick`.
 
 import type { Question } from '../quiz/model.js'
+import type { TrackFame } from '../quiz/outputs.js'
 import { type RouterDeps, runTask } from '../quiz/router.js'
 import { dayOf, handlePause, type StopReason } from '../quiz/spend.js'
 import type { BankStore } from '../quiz/store.js'
 import { QuizTask, TASKS } from '../quiz/tasks.js'
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from '../quiz/usage.js'
-import { type BankFilm, soundtrackQuestion, storedTracks } from './bank.js'
-import type { AudioProvider, SoundtrackTrack } from './port.js'
+import { type BankFilm, type StoredTrack, storedTracks } from './bank.js'
 
-/** Candidates shown to the model: enough to hold the famous piece, few enough to keep the call small */
-export const PICK_CANDIDATES = 15
+/**
+ * judged: verdicts stored; sampled: verdicts only printed (a sample run writes nothing); already: every
+ * track was judged with today's prompt; manual: an admin set every track by hand; invalid: the answer did
+ * not give one 0–3 per track, so nothing was kept; failed: the model call failed
+ */
+export type FameOutcome = 'judged' | 'sampled' | 'already' | 'manual' | 'no-tracks' | 'invalid' | 'failed'
 
-export type PickOutcome = 'picked' | 'already' | 'none' | 'no-tracks' | 'invalid' | 'failed'
-
-export interface PickResult {
-	film: number
-	outcome: PickOutcome
-	/** The picked track's name */
-	title?: string
-	/** The model's reason, for a pick or for none */
-	reason?: string
+export interface FameVerdict extends TrackFame {
+	/** The track's question */
+	id: string
+	title: string
+	artist: string
 }
 
-export interface PickSummary {
-	results: PickResult[]
+export interface FameResult {
+	film: number
+	outcome: FameOutcome
+	verdicts?: FameVerdict[]
+}
+
+export interface FameSummary {
+	results: FameResult[]
 	usage: Usage
 	/** Why the run ended early: the kill switch, the month's budget or a provider limit */
 	stopped?: StopReason | 'disabled'
 }
 
-export interface PickDeps {
+export interface FameDeps {
 	store: Pick<BankStore, 'questions' | 'putQuestion' | 'recordSpend' | 'setPausedUntil'>
-	audio: AudioProvider
 	router: RouterDeps
-	newId(): string
 	now(): Date
 }
 
-const candidateLine = (track: SoundtrackTrack, i: number) => `${i + 1}. «${track.title}» — ${track.artist} — ${track.album}${track.trackNumber ? ` — track ${track.trackNumber}` : ''}`
-
-/** The question to write for the pick: the kept one marked, or a new one when it was never kept */
-function pickedQuestion(film: BankFilm, questions: Question[], track: SoundtrackTrack, pick: { model: string; prompt: string; reason: string }, deps: Pick<PickDeps, 'newId' | 'now'>): Question {
-	const kept = questions.find((question) => storedTracks([question]).some((stored) => stored.track.id === track.id))
-	const marks = { pickedBy: 'llm' as const, model: pick.model, prompt: pick.prompt, pickReason: pick.reason }
-	if (kept) return { ...kept, ...marks, updatedAt: deps.now().toISOString() }
-	return { ...soundtrackQuestion(film, track, deps), ...marks }
+export interface FameOptions {
+	/** False for a sample: the model is asked and its verdicts returned, but nothing is written, not even the cost */
+	write: boolean
+	/** Judge again tracks already judged with today's prompt (never a manual one) */
+	redo?: boolean
 }
 
+/** What says whether a track still needs a verdict, as a stored question or a scanned item has it */
+export interface FameMarks {
+	fame?: number
+	prompt?: string
+	manual?: boolean
+}
+
+/** The prompt the verdicts are judged with now: a verdict from an older one is judged again */
+export const famePrompt = () => TASKS[QuizTask.SoundtrackPick].prompt
+
+/** Whether a track gets a verdict on this run: never a manual one; with `redo` every other; else one not judged with today's prompt */
+export function needsFame(track: FameMarks, options: { redo?: boolean } = {}): boolean {
+	if (track.manual) return false
+	return !!options.redo || track.fame === undefined || track.prompt !== famePrompt()
+}
+
+const trackLine = (track: StoredTrack, i: number) => `${i + 1}. «${track.track.title}» — ${track.track.artist}${track.track.album ? ` — ${track.track.album}` : ''}`
+
 /**
- * Asks the model for each film's iconic track, in order. A film that already has a pick, or whose
- * lookup finds nothing, costs no call. Every call's cost is booked on the film and the day, as the
- * pipeline's runs are; the kill switch, the month's budget and a provider pause end the run (router.ts).
+ * Asks the model for the fame of each film's kept tracks, in order. A film whose tracks need no verdict
+ * costs no call. A written run books every call's cost on the film and the day, as the pipeline's runs
+ * are; the kill switch, the month's budget and a provider pause end the run (router.ts).
  */
-export async function pickIconicTracks(films: BankFilm[], deps: PickDeps): Promise<PickSummary> {
-	const summary: PickSummary = { results: [], usage: emptyUsage() }
+export async function judgeTrackFame(films: BankFilm[], deps: FameDeps, options: FameOptions): Promise<FameSummary> {
+	const summary: FameSummary = { results: [], usage: emptyUsage() }
 	for (const film of films) {
 		const about = `film:${film.id}`
 		const questions = await deps.store.questions(about)
-		if (storedTracks(questions).some((track) => track.picked)) {
-			summary.results.push({ film: film.id, outcome: 'already' })
-			continue
-		}
-		const candidates = (await deps.audio.soundtracks(film)).slice(0, PICK_CANDIDATES)
-		if (!candidates.length) {
+		const tracks = storedTracks(questions)
+		if (!tracks.length) {
 			summary.results.push({ film: film.id, outcome: 'no-tracks' })
 			continue
 		}
-		const vars = { title: film.title, original: film.original ?? film.title, year: String(film.year), candidates: candidates.map(candidateLine).join('\n') }
+		const byId = new Map(questions.map((question) => [question.id, question]))
+		const unset = tracks.filter((track) => !track.manual)
+		if (!unset.length) {
+			summary.results.push({ film: film.id, outcome: 'manual' })
+			continue
+		}
+		if (!unset.some((track) => needsFame(byId.get(track.id) as Question, options))) {
+			summary.results.push({ film: film.id, outcome: 'already' })
+			continue
+		}
+		// Every track that isn't manual, judged together: the fame is relative to the film's other pieces
+		const vars = { title: film.title, original: film.original ?? film.title, year: String(film.year), tracks: unset.map(trackLine).join('\n') }
 		let result: Awaited<ReturnType<typeof runTask<QuizTask.SoundtrackPick>>>
 		try {
-			result = await runTask(QuizTask.SoundtrackPick, vars, deps.router, candidates.length)
+			result = await runTask(QuizTask.SoundtrackPick, vars, deps.router, unset.length)
 		} catch (error) {
 			const stopped = await handlePause(error, deps.store, deps.now())
 			if (!stopped) throw error
@@ -89,20 +116,23 @@ export async function pickIconicTracks(films: BankFilm[], deps: PickDeps): Promi
 			summary.results.push({ film: film.id, outcome: result.reason === 'invalid' ? 'invalid' : 'failed' })
 			continue
 		}
-		const usage = addUsage(emptyUsage(), result)
 		summary.usage = addUsage(summary.usage, result)
-		const { track: index, reason } = result.output
-		const track = index === null ? null : candidates[index]
-		if (track) await deps.store.putQuestion(pickedQuestion(film, questions, track, { model: result.model, prompt: result.prompt, reason }, deps))
-		const isNew = !!track && !questions.some((question) => storedTracks([question]).some((stored) => stored.track.id === track.id))
-		await deps.store.recordSpend({ entity: about, day: dayOf(deps.now()), costUsd: estimateCostUsd(usage), questions: isNew ? 1 : 0 })
-		summary.results.push(track ? { film: film.id, outcome: 'picked', title: track.title, reason } : { film: film.id, outcome: 'none', reason })
+		const verdicts = result.output.map((verdict, i) => ({ id: unset[i].id, title: unset[i].track.title, artist: unset[i].track.artist, ...verdict }))
+		if (options.write) {
+			const at = deps.now().toISOString()
+			for (const verdict of verdicts) {
+				const question = byId.get(verdict.id) as Question
+				await deps.store.putQuestion({ ...question, fame: verdict.fame, fameReason: verdict.reason, fameAt: at, model: result.model, prompt: result.prompt, updatedAt: at })
+			}
+			await deps.store.recordSpend({ entity: about, day: dayOf(deps.now()), costUsd: estimateCostUsd(addUsage(emptyUsage(), result)), questions: 0 })
+		}
+		summary.results.push({ film: film.id, outcome: options.write ? 'judged' : 'sampled', verdicts })
 	}
 	return summary
 }
 
-/** A guess before a run: the prompt and 15 candidates are about 1,500 tokens in, the answer about 100 out */
-export function estimatePickCostUsd(films: number): number {
+/** A guess before a run: the prompt and up to three tracks are about 700 tokens in, three verdicts about 200 out */
+export function estimateFameCostUsd(films: number): number {
 	const { model } = TASKS[QuizTask.SoundtrackPick]
-	return estimateCostUsd({ models: { [model]: { inputTokens: films * 1_500, outputTokens: films * 100 } }, searches: 0 })
+	return estimateCostUsd({ models: { [model]: { inputTokens: films * 700, outputTokens: films * 200 } }, searches: 0 })
 }
