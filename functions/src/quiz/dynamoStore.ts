@@ -249,6 +249,20 @@ export async function scanBank(table: string, client = defaultClient()): Promise
 }
 
 /**
+ * Puts an entity's `meta` row only when there is none, for `npm run quiz:film-entities`: false when the
+ * row exists, which is left as it was. Not part of BankStore, like scanBank.
+ */
+export async function putEntityIfAbsent(table: string, entity: EntityItem, client = defaultClient()): Promise<boolean> {
+	try {
+		await client.send(new PutCommand({ TableName: table, Item: { ...entity, pk: `entity#${entity.id}`, sk: 'meta', v: SCHEMA }, ConditionExpression: 'attribute_not_exists(pk)' }))
+		return true
+	} catch (error) {
+		if (error instanceof ConditionalCheckFailedException) return false
+		throw error
+	}
+}
+
+/**
  * What `contentFilmIds` (forGame.ts) needs of every active emoji plot and trivia question, by a filtered
  * scan: the table has no index by type. The API keeps the answer for a while (bankRoute.ts), so it runs
  * seldom. Not part of BankStore, like scanBank.

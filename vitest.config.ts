@@ -67,6 +67,7 @@ export default defineConfig({
 				'functions/src/quiz/bank.ts',
 				'functions/src/quiz/html.ts',
 				'functions/src/quiz/tmdb.ts',
+				'functions/src/quiz/filmEntities.ts',
 				'functions/src/quiz/store.ts',
 				'functions/src/quiz/select.ts',
 				'functions/src/quiz/usage.ts',
