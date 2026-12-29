@@ -5,7 +5,7 @@ import { type Announcement, announce } from './announce'
 import { imageUrl } from './api'
 import { CATEGORIES } from './categories'
 import { characterSvg, IDLE_ACTS, type Mood, pickMood } from './characters'
-import { CLUE_KINDS, EMOJI_KICKERS } from './clues'
+import { CLUE_KINDS, CLUE_WEIGHTS, EMOJI_KICKERS, MAX_WEIGHT } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
 import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
@@ -15,6 +15,7 @@ import { attentionKey, padStep, tvLine } from './narrate'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
+import { arrowDirection } from './spatial'
 import { beat, clockTicks, REVEAL_DONE } from './tempo'
 import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb, TrackInfo } from './types'
 
@@ -178,11 +179,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const twin = find(exact) ?? find(loose) ?? find(old.id ? `[id=${quote(old.id)}]` : '')
 		twin?.focus({ preventScroll: true })
 	}
-
+	/** The TV starts the start screen on «Jugar», so one OK plays, and the settings on their first row
 	/** The TV starts each lobby step on its main button, so OK on the remote goes on */
 	function focusLobbyStep() {
 		if (ctx.role !== 'host') return
-		const main = root.querySelector<HTMLElement>(lobbyStep === 'teams' ? '[data-ui="start"]' : '[data-step="teams"]')
+		const main = root.querySelector<HTMLElement>(lobbyStep === 'start' ? '[data-ui="start"]' : '[data-ui="weight"]')
 		main?.focus({ preventScroll: true })
 	}
 
@@ -862,9 +863,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<button class="pick" data-ui="steals" data-value="off" ${pressed(!o.steal)}>Sin robo</button>
 			${[1, 2, 3].map((n) => `<button class="pick" data-ui="steals" data-value="${n}" ${pressed(o.steal && o.stealsPerTeam === n)}>${n}</button>`).join('')}</div></div>`
 		return `<div class="config">
+			<div class="config-weights">
+				<p class="opt-title">Qué se adivina<small>← → peso · OK sí o no</small></p>
+				${weightsHtml(o)}
+			</div>
 			<div class="config-picks">
-				<p class="opt-title">Qué se adivina<small>en cada turno sale una de las elegidas</small></p>
-				<div class="picks">${CLUE_KINDS.map((kind) => `<button class="pick" data-ui="clue" data-kind="${kind.id}" ${pressed((o.clues ?? []).includes(kind.id))}>${esc(kind.name)}</button>`).join('')}</div>
 				<p class="opt-title">Categorías<small>se mezclan las que elijas</small></p>
 				<div class="picks">${CATEGORIES.map((c, i) => `<button class="pick" data-ui="cat" data-i="${i}" ${pressed(o.cats.includes(i))}>${esc(c.name)}</button>`).join('')}</div>
 			</div>
@@ -905,6 +908,80 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		</div>`
 	}
 
+	/**
+	 * The weight a kind had before it was turned off, to bring back when it is turned on again. Only on
+	 * this screen: after a reload an off kind comes back at its default.
+	 */
+	const keptWeights = new Map<ClueKind, number>()
+	const shownWeight = (o: Options, kind: ClueKind) => o.weights[kind] || keptWeights.get(kind) || CLUE_WEIGHTS[kind]
+
+	/**
+	 * One row per clue kind, a single control each, made for a remote: left and right change the weight
+	 * (1 to `MAX_WEIGHT`), OK turns the kind on or off. Off is weight 0 for the game, while the row keeps
+	 * the number it will come back with, dimmed. The last kind on can't be turned off, so a game always
+	 * has something to guess from. With a mouse or a finger, the ‹ and › inside the row step the weight.
+	 */
+	function weightsHtml(o: Options) {
+		const isDefault = CLUE_KINDS.every((kind) => o.weights[kind.id] === CLUE_WEIGHTS[kind.id])
+		const rows = CLUE_KINDS.map((kind) => {
+			const on = o.weights[kind.id] > 0
+			const weight = shownWeight(o, kind.id)
+			return `<button class="weight${on ? '' : ' off'}" data-ui="weight" data-kind="${kind.id}" role="switch" aria-checked="${on}" aria-label="${esc(kind.name)}: ${on ? `peso ${weight}` : 'apagado'}">
+				<span class="weight-name">${esc(kind.name)}</span>
+				<span class="weight-steps"><span class="weight-step" data-delta="-1" aria-hidden="true">‹</span><b class="weight-value">${weight}</b><span class="weight-step" data-delta="1" aria-hidden="true">›</span></span>
+				<span class="weight-state">${on ? 'Sí' : 'No'}</span>
+			</button>`
+		}).join('')
+		return `<div class="weights">${rows}</div>
+			<button class="ghost" data-ui="resetWeights"${isDefault ? ' disabled' : ''}>Restablecer valores por defecto</button>`
+	}
+
+	/** Steps a kind's weight by `delta`, within 1 to `MAX_WEIGHT`; an off kind keeps it for when it comes back */
+	function stepWeight(o: Options, kind: ClueKind, delta: number) {
+		const weight = Math.min(MAX_WEIGHT, Math.max(1, shownWeight(o, kind) + delta))
+		if (o.weights[kind] > 0) ctx.host?.setOptions({ weights: { ...o.weights, [kind]: weight } })
+		else {
+			keptWeights.set(kind, weight)
+			if (snap) setHtml('full', lobbyHtml(snap))
+		}
+	}
+
+	/** OK on a row: off keeps the weight to bring back; on brings it back. Never the last kind on. */
+	function toggleWeight(o: Options, kind: ClueKind) {
+		const weight = o.weights[kind]
+		if (weight > 0) {
+			if (CLUE_KINDS.filter((k) => o.weights[k.id] > 0).length === 1) return
+			keptWeights.set(kind, weight)
+			return ctx.host?.setOptions({ weights: { ...o.weights, [kind]: 0 } })
+		}
+		ctx.host?.setOptions({ weights: { ...o.weights, [kind]: shownWeight(o, kind) } })
+		keptWeights.delete(kind)
+	}
+
+	/** The settings in a few lines, for the start screen: what a game with no changes will be */
+	function summaryHtml(o: Options) {
+		const kinds = CLUE_KINDS.filter((kind) => o.weights[kind.id] > 0)
+			.map((kind) => `${esc(kind.name)} ${o.weights[kind.id]}`)
+			.join(' · ')
+		const cats = o.cats
+			.map((i) => CATEGORIES[i]?.name)
+			.filter(Boolean)
+			.map(esc)
+			.join(', ')
+		const time = o.answerTime ? `${o.answerTime} s para responder` : 'sin límite de tiempo'
+		const rules = [
+			o.aloud ? 'en voz alta' : 'escribiendo el título',
+			time,
+			o.steal ? `${o.stealsPerTeam} robo${o.stealsPerTeam > 1 ? 's' : ''} por equipo` : 'sin robo',
+			o.lightning ? `relámpago cada ${o.lightning} rondas` : 'sin ronda relámpago',
+		]
+		return `<dl class="summary">
+			<dt>Rondas</dt><dd>${o.rounds} por equipo · ${rules.join(' · ')}</dd>
+			<dt>Categorías</dt><dd>${cats || 'Todas'}</dd>
+			<dt>Qué se adivina</dt><dd>${kinds}</dd>
+		</dl>`
+	}
+
 	/** «Ronda relámpago: Sí / No», and how often only when it is on, so switching it off is plain to see */
 	function lightningOption(o: Options) {
 		const every = o.lightning ?? 0
@@ -921,7 +998,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })
 	}
 
-	let lobbyStep: 'config' | 'teams' = 'config'
+	/** The lobby opens on the start screen, so one OK plays; «Editar partida» opens every setting */
+	let lobbyStep: 'start' | 'config' = 'start'
 
 	function lobbyHtml(s: Snapshot) {
 		const teams = s.teams
@@ -955,16 +1033,14 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${naming}
 				${others ? `<p class="muted">${me ? '¿No es vuestro equipo?' : 'Para jugar, elegid equipo:'}</p><div class="seats">${others}</div>` : `<div class="seats">${teams}</div>`}</div>`
 		}
-		// Two steps, so the QR code and the teams come once the game is set up and not all at once
+		// The full settings are a screen of their own, so the start screen stays one look and one OK
 		if (lobbyStep === 'config') {
 			return `<div class="lobby one-step">
 				<div class="panel">
-					<p class="lobby-step">Paso 1 de 2</p>
-					<h2>La partida</h2>
+					<div class="config-head"><h2>Editar partida</h2><button class="primary big" data-ui="step" data-step="start">Listo</button></div>
 					${optionsHtml(s.opts)}
 					${playedHtml(ctx.host.playedCount)}
 					${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}
-					<button class="primary wide big" data-ui="step" data-step="teams">Siguiente: equipos y mandos</button>
 				</div>
 			</div>`
 		}
@@ -977,7 +1053,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				<p class="muted">Los equipos sin mando juegan desde esta pantalla.</p>
 			</div>
 			<div class="panel">
-				<p class="lobby-step">Paso 2 de 2</p>
+				<h2>La partida</h2>
+				${summaryHtml(s.opts)}
+				<div class="row play-row"><button class="primary big" data-ui="start">Jugar</button>
+				<button class="ghost big" data-ui="step" data-step="config">Editar partida</button></div>
 				<h2>Equipos</h2>
 				<div class="seats">${teams}</div>
 				<div class="row">
@@ -988,8 +1067,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				${s.teams.length === 1 ? '<p class="muted">Modo solitario: juegas tú solo contra tu récord. Sin robos ni rebotes; tú destapas y dices si acertaste.</p>' : ''}
 				<p class="muted">Cada equipo puede cambiar su nombre desde su mando.</p>
 				${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}
-				<button class="primary wide big" data-ui="start">Empezar</button>
-				<button class="ghost wide" data-ui="step" data-step="config">Volver a los ajustes de la partida</button>
 			</div>
 		</div>`
 	}
@@ -1210,6 +1287,16 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		root.addEventListener('keydown', unlockSound)
 	}
 
+	// Left and right on a clue kind's row change its weight instead of moving on; taken before the
+	// arrows' focus moving (in main.ts), which leaves a key alone once it is handled
+	root.addEventListener('keydown', (event) => {
+		const row = (event.target as HTMLElement).closest<HTMLElement>('[data-ui="weight"]')
+		const direction = row && snap ? arrowDirection(event) : null
+		if (!row || !snap || (direction !== 'left' && direction !== 'right')) return
+		event.preventDefault()
+		stepWeight(snap.opts, row.dataset.kind as ClueKind, direction === 'left' ? -1 : 1)
+	})
+
 	root.addEventListener('click', (event) => {
 		const button = (event.target as HTMLElement).closest<HTMLElement>('button')
 		if (!button || !snap) return
@@ -1249,7 +1336,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
-			lobbyStep = data.step === 'teams' ? 'teams' : 'config'
+			lobbyStep = data.step === 'config' ? 'config' : 'start'
 			setHtml('full', lobbyHtml(snap))
 			return focusLobbyStep()
 		}
@@ -1291,12 +1378,14 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const cats = snap.opts.cats.includes(index) ? snap.opts.cats.filter((c) => c !== index) : [...snap.opts.cats, index]
 			host.setOptions({ cats })
 		}
-		if (data.ui === 'clue') {
-			const kind = data.kind as ClueKind
-			const current = snap.opts.clues ?? []
-			const clues = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind]
-			// At least one kind stays on: a game needs something to guess from
-			if (clues.length) host.setOptions({ clues })
+		if (data.ui === 'weight') {
+			const delta = (event.target as HTMLElement).closest<HTMLElement>('[data-delta]')?.dataset.delta
+			if (delta) stepWeight(snap.opts, data.kind as ClueKind, Number(delta))
+			else toggleWeight(snap.opts, data.kind as ClueKind)
+		}
+		if (data.ui === 'resetWeights') {
+			keptWeights.clear()
+			host.setOptions({ weights: { ...CLUE_WEIGHTS } })
 		}
 	})
 
@@ -1385,7 +1474,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		} else {
 			$('screen').classList.add('closed')
 			// A new visit to the lobby (after a game) starts again from the game's settings
-			if (s.phase !== 'lobby') lobbyStep = 'config'
+			if (s.phase !== 'lobby') lobbyStep = 'start'
 			setHtml('full', s.phase === 'lobby' ? lobbyHtml(s) : endHtml(s))
 			// Arriving in the lobby (a new room, or back from a game) with nothing focused yet
 			if (s.phase === 'lobby' && (!document.activeElement || document.activeElement === document.body)) focusLobbyStep()

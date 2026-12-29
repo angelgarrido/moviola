@@ -5,7 +5,7 @@
 import { fitsDeck } from './catalog'
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
 import {
 	type BankCuriosity,
 	type BankQuestion,
@@ -286,7 +286,7 @@ export const defaultOptions = (): Options => ({
 	// En voz alta por defecto: es un juego de grupo, no de teclear cada uno en su móvil
 	// The zoomed-in crop is the default difficulty; the whole frame is the easier choice
 	cats: [0],
-	clues: CLUE_KINDS.map((kind) => kind.id),
+	weights: { ...CLUE_WEIGHTS },
 	rounds: 8,
 	zoom: true,
 	aloud: true,
@@ -474,13 +474,11 @@ export class Game {
 
 	setOptions(change: Partial<Options>) {
 		if (this.snap.phase !== 'lobby') return
-		Object.assign(this.snap.opts, change)
-		// Saved options may name a kind an older version had: «Personajes» replaced the tagline, and
-		// anything else unknown is dropped
-		if (change.clues) {
-			const renamed = change.clues.map((kind) => ((kind as string) === 'tagline' ? 'characters' : kind))
-			this.snap.opts.clues = [...new Set(renamed)].filter((kind) => CLUE_KINDS.some((known) => known.id === kind))
-		}
+		// Options saved before the weights replaced the on/off list of kinds (`clues`, `cluesKnown`) drop
+		// that list: those screens start from the default weights
+		const { clues, cluesKnown, weights, ...rest } = change as Partial<Options> & { clues?: unknown; cluesKnown?: unknown }
+		Object.assign(this.snap.opts, rest)
+		if (weights) this.snap.opts.weights = clueWeights({ ...this.snap.opts.weights, ...weights })
 		this.emit()
 	}
 
@@ -1912,6 +1910,11 @@ export class Game {
 		}
 	}
 
+	/** The kinds in play: those whose weight isn't 0 */
+	private chosenKinds(): ClueKind[] {
+		return CLUE_KINDS.map((kind) => kind.id).filter((kind) => this.snap.opts.weights[kind] > 0)
+	}
+
 	/** Whether this screen can look up a kind's material: the looked-up kinds need their `Deps` */
 	private canLookUp(kind: ClueKind) {
 		if (kind === 'soundtrack') return !!this.deps.soundtrack
@@ -1926,10 +1929,10 @@ export class Game {
 	 * comes up as often as it would if every film had its content. Only with `Deps.contentFilms`.
 	 */
 	private rollListedKind(): ListedKind | null {
-		const chosen = this.snap.opts.clues ?? []
+		const chosen = this.chosenKinds()
 		const listed = (kind: ClueKind) => LISTED_KINDS.includes(kind) && this.canLookUp(kind)
 		if (!this.deps.contentFilms || !chosen.some(listed)) return null
-		const kind = pickWeighted(chosen, (k) => CLUE_WEIGHTS[k], this.deps.random())
+		const kind = pickWeighted(chosen, (k) => this.snap.opts.weights[k], this.deps.random())
 		return listed(kind) ? (kind as ListedKind) : null
 	}
 
@@ -2028,7 +2031,8 @@ export class Game {
 	 * looked-up kinds come back without their levels: whether there is any is only known after a lookup.
 	 */
 	private pickClue(detail: unknown, movie: Movie, without: ClueKind[] = []): { kind: ClueKind; clue: Clue[] | null } {
-		const chosen = this.snap.opts.clues?.length ? this.snap.opts.clues : ['frame' as const]
+		const kinds = this.chosenKinds()
+		const chosen = kinds.length ? kinds : ['frame' as const]
 		const options: { kind: ClueKind; clue: Clue[] | null }[] = []
 		for (const kind of chosen) {
 			if (without.includes(kind)) continue
@@ -2041,7 +2045,7 @@ export class Game {
 		}
 		// With nothing to choose from there is no draw, so a frames-only game uses no extra randomness
 		if (options.length < 2) return options[0] ?? { kind: 'frame', clue: null }
-		return pickWeighted(options, (option) => CLUE_WEIGHTS[option.kind], this.deps.random())
+		return pickWeighted(options, (option) => this.snap.opts.weights[option.kind], this.deps.random())
 	}
 
 	/**

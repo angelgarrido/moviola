@@ -325,10 +325,9 @@ button.slot.aimed { background: color-mix(in srgb, var(--c) 40%, transparent); b
 .home { max-width: 520px; }
 .home h1 img { height: 72px; max-width: 100%; display: block; }
 .lobby { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-/* Lobby in two steps, and the team name on a controller */
+/* The team name on a controller */
 /* The settings get the whole width so they fit a TV without scrolling */
 .lobby.one-step { grid-template-columns: minmax(0, 1fr); }
-.lobby-step { font-family: var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--amber); font-size: 15px; }
 .team-name { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-weight: 500; }
 .team-name input { font-size: 18px; border-color: var(--c); }
 .join { align-items: center; text-align: center; }
@@ -633,6 +632,26 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 .opt { display: flex; flex-direction: column; gap: 6px; }
 .opt-label { color: var(--muted); font-size: 14px; }
 .seg { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Clue weights: one big row per kind, a single remote target each (← → weight, OK on or off) */
+.weights { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: 8px; }
+button.weight { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; text-align: left; padding: 10px 14px; border-radius: 14px; border: 2px solid var(--amber); background: rgba(246, 185, 59, .12); }
+.weight-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weight-steps { display: flex; align-items: center; gap: 6px; }
+.weight-step { font-size: 1.3em; line-height: 1; padding: 0 6px; color: var(--muted); cursor: pointer; }
+.weight-value { font-family: var(--display); font-size: 1.5em; min-width: 1ch; text-align: center; color: var(--amber); }
+.weight-state { font-size: .8em; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--amber); color: var(--ink); min-width: 2.6em; text-align: center; }
+button.weight.off { border-style: dashed; border-color: var(--line); background: transparent; }
+button.weight.off .weight-name { color: var(--muted); text-decoration: line-through; }
+button.weight.off .weight-value { color: var(--muted); opacity: .45; }
+button.weight.off .weight-state { background: var(--line); color: var(--muted); }
+/* «Editar partida» and «Listo» on one line, so «Listo» is always on screen, the settings get the height and Up from the first weight reaches it */
+.config-head { display: flex; align-items: center; gap: 2vw; }
+.config-head > button { min-width: 8em; }
+/* The start screen: the settings in a few lines, then «Jugar» (twice as wide) and «Editar partida» side by side */
+.play-row > .primary { flex-grow: 2; }
+.summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; }
 @media (min-width: 900px) and (orientation: landscape) {
 	html:not(.tv-game) #app { padding: 5vh 5vw 2vh; min-height: 0; gap: 2vh; }
 	html:not(.tv-game) footer { padding: 0 5vw 3vh; }
@@ -645,19 +664,26 @@ html.pad-game .info-btn[aria-expanded="true"] { font-style: normal; font-family:
 	html:not(.tv-game) button.big { padding: 1.9vh 2vw; font-size: clamp(18px, 3.2vh, 36px); }
 	html:not(.tv-game) input { font-size: clamp(16px, 3vh, 32px); padding: 1.4vh 1.2vw; }
 
-	/* The settings: what is guessed and the categories on the left, every other setting on the right */
-	.config { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 2vh 2.5vw; align-items: start; }
+	/* The settings in three columns: what is guessed, the categories, every other setting */
+	.config { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, .85fr) minmax(0, 1.3fr); gap: 2vh 2vw; align-items: start; }
 	.config .opt-title { font-size: clamp(18px, 3vh, 36px); }
 	.config .opt-title small { font-size: clamp(12px, 1.8vh, 20px); }
 	.config .picks, .config .seg { gap: .8vh .5vw; }
 	.config button.pick { font-size: clamp(13px, 2.1vh, 24px); padding: .7vh .9vw; }
-	.config-opts { gap: 1vh; }
+	.config-opts { gap: .6vh; }
+	/* The clue weights as one list, top to bottom: left and right change a weight, so the rows can't sit
+	   side by side, or the arrows could never move between them */
+	.config-weights { display: flex; flex-direction: column; gap: .8vh; min-width: 0; }
+	.config-weights > .opt-title { margin: 0; }
+	.config-weights > .weights { grid-template-columns: minmax(0, 1fr); gap: .7vh; }
+	html:not(.tv-game) .config-weights > [data-ui="resetWeights"] { padding: .6vh 1.2vw; font-size: clamp(13px, 2vh, 22px); }
+	html:not(.tv-game) button.weight { padding: .3vh 1vw; font-size: clamp(14px, 2.1vh, 24px); }
+	.config .weight-value { font-size: 1.25em; }
+	/* Less air in the pills than other buttons get: the settings have to fit one screen */
+	html:not(.tv-game) .config button.pick { padding: .45vh .9vw; font-size: clamp(13px, 2vh, 22px); }
+	.summary { font-size: .85em; }
 	.opt { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: .8vw; }
 	.opt-label { font-size: clamp(12px, 1.9vh, 22px); line-height: 1.2; }
-	.lobby-step { font-size: clamp(13px, 2.2vh, 24px); }
-	/* «Paso 1 de 2» and the step's title on one line: a row of height back for the settings */
-	.lobby .panel:has(> .lobby-step) { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 1.2vw; }
-	.lobby .panel:has(> .lobby-step) > :not(.lobby-step, h2) { grid-column: 1 / -1; }
 
 	/* Short TVs (many report 960×540): a little less air, still clear of the edges */
 	@media (max-height: 620px) {

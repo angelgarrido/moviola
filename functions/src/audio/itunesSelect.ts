@@ -26,7 +26,7 @@ const PREVIEW_HOST = 'https://audio-ssl.itunes.apple.com/'
 const ARTWORK_HOST = /^https:\/\/is\d+-ssl\.mzstatic\.com\//
 
 /** The album's cover at 300 px, big enough for a TV, or nothing when it isn't from Apple's image hosts */
-function artworkOf(song: ItunesSong): string | undefined {
+export function artworkOf(song: Pick<ItunesSong, 'artworkUrl100'>): string | undefined {
 	const url = song.artworkUrl100
 	return url && ARTWORK_HOST.test(url) ? url.replace(/\/100x100bb\./, '/300x300bb.') : undefined
 }
