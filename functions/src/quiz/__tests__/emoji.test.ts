@@ -133,7 +133,7 @@ describe('the emoji step for a film', () => {
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({
 			outcome: 'rejected',
 			reason: 'pictures the title',
-			usage: { models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } }, searches: 0 },
+			usage: { models: { 'claude-opus-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-sonnet-5-5': { inputTokens: 100, outputTokens: 50 } }, searches: 0 },
 		})
 		expect(provider.requests[1].user).toContain('🦈🦈🦈')
 		expect(provider.requests[1].user).toContain('Tiburón (Jaws, 1975)')
@@ -147,7 +147,7 @@ describe('the emoji step for a film', () => {
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({
 			outcome: 'fixed',
 			emojis: '🦈🩸🏖️👥',
-			usage: { models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } }, searches: 0 },
+			usage: { models: { 'claude-opus-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-sonnet-5-5': { inputTokens: 100, outputTokens: 50 } }, searches: 0 },
 		})
 		expect(store.data.questions).toHaveLength(1)
 		expect(store.data.questions[0]).toMatchObject({

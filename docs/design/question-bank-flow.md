@@ -22,7 +22,7 @@ flowchart TD
         C3 --> C4["Drop pages already read,<br/>sites off the list,<br/>pages robots.txt closes"]
         C4 --> C5["Read up to 8 fact pages<br/>(stop at 30 new facts)"]
         C4 --> C6["Read up to 2 quote pages<br/>(Wikiquote)"]
-        C5 --> X["Extract · Opus<br/>new facts, linked to an entity;<br/>repeats add a source instead"]
+        C5 --> X["Extract · Sonnet<br/>new facts, linked to an entity;<br/>repeats add a source instead"]
         C6 --> QT["Quote · Opus<br/>famous lines, kept only<br/>if word for word on the page"]
     end
 
@@ -36,7 +36,7 @@ flowchart TD
         P["Plan · Haiku<br/>worth 1–5, purpose, kinds,<br/>answer type, per fact"] --> S["Select<br/>worth 3+, up to 20,<br/>spread across topics"]
         S --> WR["Write · Opus<br/>questions following each plan"]
         WR --> CC["Code checks<br/>format, limits, options,<br/>only years as number,<br/>never the film's name when<br/>the film is the answer"]
-        CC --> CK["Check · Opus<br/>pass, fix the form<br/>or reject the content"]
+        CC --> CK["Check · Sonnet<br/>pass, fix the form<br/>or reject the content"]
         CK -->|fix| RC["Code checks again<br/>same rules, same fact,<br/>same answer"]
         CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film, then the check"]
     end
@@ -65,7 +65,7 @@ Before any model call, in this order:
 | The kill switch is off | Nothing happens |
 | The film is **exhausted** (recent runs found nothing) | Nothing, unless queued by hand with `--again` |
 | It already has **enough questions** (5 for a film to start) | Nothing |
-| The **day's cap** (100 films) is used up | It waits for the nightly job |
+| The **day's cap** (20 films) is used up | It waits for the nightly job |
 | It has **10 or more good facts not yet written from** | No reading: the write step is queued with them |
 
 ### 2. Collect: from the web to facts
@@ -74,7 +74,7 @@ Before any model call, in this order:
 2. **Search.** Queries come from templates in code (`"Tiburón" 1975 curiosidades`, `"Jaws" 1975 behind the scenes trivia`, `… frases célebres`), never from the model. Claude's web search only looks at the allowed sites (`sites.ts`); only the result addresses are kept.
 3. **Filter.** Pages already read (every page is recorded, whatever came of it), sites off the list and pages the site's `robots.txt` closes to Anthropic's agents are dropped.
 4. **Read.** Up to 8 fact pages, stopping once the run has 30 new facts, and up to 2 quote pages, so the facts never crowd out the quotes. The page text goes to the model and is never stored.
-5. **Extract** (Opus). From each fact page: the new facts, in our own words, each linked to the film, with a topic, an interest from 1 to 5, its year and whether it can go out of date. At most 8 per page. The model sees the facts we already hold, numbered; when a page repeats one, it returns that number instead, and the page is added as **another source** for it (more sites, a higher rank).
+5. **Extract** (Sonnet). From each fact page: the new facts, in our own words, each linked to the film, with a topic, an interest from 1 to 5, its year and whether it can go out of date. At most 8 per page. The model sees the facts we already hold, numbered; when a page repeats one, it returns that number instead, and the page is added as **another source** for it (more sites, a higher rank).
 6. **Quote** (Opus). From each Wikiquote page: famous lines, kept only if they are on the page **word for word**. They are questions already («¿De qué película es esta frase?») and are stored straight away.
 7. New facts go to the **write queue**. A run that found nothing marks the film exhausted for 30 days, then 90, then 180; a run that failed (no credit, an outage) marks nothing and is retried.
 
@@ -91,13 +91,13 @@ The write worker takes every fact of the film **not yet written from**, and plan
 
 The plan is kept on the fact, so no fact is planned twice. Planning is classification over short texts, which is why it runs on the cheapest model; whether Haiku plans as well as Opus is measured with `npm run quiz:compare-plan` before relying on it.
 
-### 4. Write: from plans to questions (Opus)
+### 4. Write: from plans to questions (Opus, medium effort)
 
 The facts worth 3 or more are ranked by worth and spread across topics; the best **20** are written. Opus writes each one guided by its plan: the plan's kinds are a suggestion from a quick first pass, and Opus may use another playable kind when it fits the fact better (`write.v6.md`). It writes for its purpose, in Spanish, aiming for mostly easy and medium questions and true-or-false statements about half false. Every fact sent to be written is marked **used**; the ones that didn't make the 20 stay for a later run.
 
 ### 5. Check and store
 
-Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, a `number` only for a year (or when the plan itself asked for one, which it never does for a figure), only kinds the game can play, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Opus, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away, and (`check.v4.md`) that its kind fits the fact: a figure as a choice with believable wrong options of the same magnitude, a true or false that can't be guessed from its wording, two truths and a lie with a plausible lie, a quote that never names the film; wrong options plausible and clearly wrong, Spanish natural, nothing the players see leaking the answer.
+Code checks every question first: the format, the length limits, three distinct wrong options that never repeat the answer, a `number` only for a year (or when the plan itself asked for one, which it never does for a figure), only kinds the game can play, and, when the film is the answer, that nothing the players see names the film (not even a common word its title uses). Then a second call (Sonnet, another prompt) reviews each question against its fact: it follows from the fact, has one right answer, is about the film and doesn't give itself away, and (`check.v4.md`) that its kind fits the fact: a figure as a choice with believable wrong options of the same magnitude, a true or false that can't be guessed from its wording, two truths and a lie with a plausible lie, a quote that never names the film; wrong options plausible and clearly wrong, Spanish natural, nothing the players see leaking the answer.
 
 Each question gets one of three verdicts, with a reason naming the rule:
 
@@ -124,14 +124,14 @@ The screen will ask for the questions about the films in its pool, draw them wei
 | Task | Model | Why |
 | --- | --- | --- |
 | Search | Opus, with web search on the allowed sites | Only the result addresses are kept |
-| Extract | Opus | Reads long pages and rewrites facts in our own words; a Haiku candidate once measured |
+| Extract | Sonnet | Reads long pages and rewrites facts in our own words; half the price of Opus |
 | Quote | Opus | Chooses famous lines; code checks they are verbatim |
 | Dub | Opus | Picks the Spanish line that matches a famous original one; a loose translation needs judgement, and code checks it is verbatim |
 | Emoji | Opus | Creative: a plot in pictures, guessable but not obvious; one short call per film |
 | Plan | **Haiku** | Short classification; a fortieth of Opus's price |
 | Year events | **Haiku** | Picks up to 20 of a year's events from its Wikipedia page, each with a fame of 1–3; code drops any with the year, a film, words not on the page or no valid fame |
 | Write | Opus | The question's wording and believable wrong options need judgement |
-| Check | Opus | A second, independent opinion |
+| Check | Sonnet | A second, independent opinion; reading against a fact needs less than writing |
 
 Every call goes through the task registry (`tasks.ts`): a worker names the task, never the model, so changing one is one line. Prompts are versioned files in `functions/prompts/`.
 
