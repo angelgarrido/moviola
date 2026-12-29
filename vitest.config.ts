@@ -46,6 +46,7 @@ export default defineConfig({
 				'functions/src/audio/prefetch.ts',
 				'functions/src/audio/rerank.ts',
 				'functions/src/audio/iconicPick.ts',
+				'functions/src/audio/famousSongs.ts',
 				'functions/src/token.ts',
 				'functions/src/topics.ts',
 				'functions/src/quiz/model.ts',

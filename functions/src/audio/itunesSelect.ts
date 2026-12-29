@@ -17,6 +17,8 @@ export interface ItunesSong {
 	releaseDate?: string
 	/** The track's place on its album: a score usually opens with its main theme */
 	trackNumber?: number
+	/** Which disc of a multi-disc album the track is on */
+	discNumber?: number
 }
 
 const ALBUM_WORDS = ['soundtrack', 'motion picture', 'original score', 'banda sonora', 'film score', 'music from the film']
@@ -239,4 +241,65 @@ function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
 /** The single best track (the main theme when there is one), or null */
 export function pickSoundtrackTrack(results: ItunesSong[], film: SoundtrackFilm): SoundtrackTrack | null {
 	return pickSoundtrackTracks(results, film, 1)[0] ?? null
+}
+
+// A note naming the film the song comes from, anywhere in brackets: «My Heart Will Go On (Love Theme
+// from "Titanic")», «Gonna Fly Now (Theme From "Rocky")». It would give the film away, so it is cut.
+const FILM_NOTE = /\s*(\([^)]*\bfrom\b[^)]*\)|\[[^\]]*\bfrom\b[^\]]*\])/gi
+
+/** Whether two track names are the same piece, whatever version or note each carries */
+export const samePiece = (a: string, b: string) => piece(a) === piece(b)
+
+/**
+ * The film's own recording of a song the model named, from a song search for it, or null. The same rules
+ * as `pickSoundtrackTracks`: on an album of the film, with a preview from Apple's host, its name not
+ * giving the title away, not a cover, karaoke or tribute, and not a lesser take (a remix, a live or a
+ * dialogue version). Stricter on the album's year: out with the film or the year after, since a sequel's
+ * album starts with the same title (Rocky's «Eye of the Tiger» is on Rocky III's and IV's, not Rocky's).
+ * Among several, the first in iTunes' order, which roughly follows popularity.
+ */
+export function pickFamousSong(results: ItunesSong[], film: SoundtrackFilm, song: { title: string }): SoundtrackTrack | null {
+	for (const result of results) {
+		const released = yearOf(result)
+		if (film.year && released !== film.year && released !== film.year + 1) continue
+		const track = filmSong(result, film)
+		if (track && samePiece(result.trackName as string, song.title)) return track
+	}
+	return null
+}
+
+/**
+ * The playable pieces of the film's album, from its lookup, in the album's order: the list the model picks
+ * the famous ones from. The same rules as `pickFamousSong`, but not its year: the album was chosen as the
+ * film's own (`pickSoundtrackAlbums`), even when only a later reissue is in the store. A second version
+ * of a piece is left out.
+ */
+export function albumTracklist(results: ItunesSong[], film: SoundtrackFilm): SoundtrackTrack[] {
+	const tracks: SoundtrackTrack[] = []
+	const ordered = results.filter((result) => result.wrapperType === 'track').sort((a, b) => (a.discNumber ?? 1) - (b.discNumber ?? 1) || (a.trackNumber ?? 0) - (b.trackNumber ?? 0))
+	for (const result of ordered) {
+		const track = filmSong(result, film)
+		if (track && !tracks.some((other) => samePiece(other.title, track.title))) tracks.push(track)
+	}
+	return tracks
+}
+
+/** One store result as the film's own playable song, or null: see `pickFamousSong` for the rules */
+function filmSong(result: ItunesSong, film: SoundtrackFilm): SoundtrackTrack | null {
+	if (result.wrapperType !== 'track' || result.kind !== 'song' || !result.trackId || !result.trackName || !result.collectionName || !result.previewUrl?.startsWith(PREVIEW_HOST)) return null
+	if (!isFilmAlbum(result.collectionName, yearOf(result), film)) return null
+	if (isLesserTake(result.trackName)) return null
+	if (has(`${result.trackName} ${result.collectionName} ${result.artistName ?? ''}`, NOT_ORIGINAL)) return null
+	const name = result.trackName.replace(FROM_NOTE, '').replace(FILM_NOTE, '').trim()
+	if (!name || givesTitleAway(name, result.collectionName, film)) return null
+	return {
+		provider: 'itunes',
+		id: String(result.trackId),
+		title: name,
+		artist: result.artistName ?? '',
+		album: result.collectionName,
+		previewUrl: result.previewUrl,
+		link: result.trackViewUrl ?? '',
+		...(artworkOf(result) ? { artwork: artworkOf(result) } : {}),
+	}
 }

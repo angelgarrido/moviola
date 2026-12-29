@@ -439,3 +439,55 @@ export function parseSoundtrackFame(output: unknown, trackCount: number): TrackF
 	}
 	return verdicts as TrackFame[]
 }
+
+// ── Famous songs: the famous pieces on a film's album, by number, and up to two that are not on it ─
+
+const fameOf = { type: 'integer', enum: [1, 2, 3] }
+export const FAMOUS_SONGS_SCHEMA = obj({
+	listed: list(obj({ track: { type: 'integer' }, fame: fameOf, reason: str })),
+	others: list(obj({ title: str, artist: str, fame: fameOf, reason: str })),
+})
+/** Pieces one answer may pick from the album's list: no more than a film may keep */
+export const FAMOUS_LISTED_MAX = 6
+/** Songs one answer may name that are not on the list (a hit released as its own single): each costs a search */
+export const FAMOUS_OTHERS_MAX = 2
+/** Characters of a song's title or artist: a store's names are short, a longer one is not a name */
+const SONG_NAME_LENGTH = 200
+
+export interface FamousSong {
+	title: string
+	artist: string
+}
+
+export interface FamousPicks {
+	/** The album's pieces the model picked, as indexes from 0 into the list it got */
+	listed: { index: number; fame: 1 | 2 | 3; reason: string }[]
+	/** Famous songs it named that the list lacks, to search for */
+	others: (FamousSong & { fame: 1 | 2 | 3; reason: string })[]
+}
+
+const isFamousFame = (value: unknown): value is 1 | 2 | 3 => value === 1 || value === 2 || value === 3
+
+/**
+ * The model's picks from a list of `trackCount` album pieces: each listed one by its number from 1, once,
+ * and at most two others by name, each with a fame of 1–3 and a reason. Anything else (a number off the
+ * list or twice, too many, a missing name, fame or reason) makes the whole answer invalid, so nothing is
+ * looked up or kept.
+ */
+export function parseFamousSongs(output: unknown, trackCount: number): FamousPicks | null {
+	if (!isRecord(output) || !Array.isArray(output.listed) || !Array.isArray(output.others)) return null
+	if (output.listed.length > FAMOUS_LISTED_MAX || output.others.length > FAMOUS_OTHERS_MAX) return null
+	const picks: FamousPicks = { listed: [], others: [] }
+	for (const item of output.listed) {
+		if (!isRecord(item) || !Number.isInteger(item.track) || !isFamousFame(item.fame) || !isText(item.reason, FAME_REASON_LENGTH)) return null
+		const index = (item.track as number) - 1
+		if (index < 0 || index >= trackCount || picks.listed.some((pick) => pick.index === index)) return null
+		picks.listed.push({ index, fame: item.fame, reason: (item.reason as string).trim() })
+	}
+	for (const item of output.others) {
+		if (!isRecord(item) || !isText(item.title, SONG_NAME_LENGTH) || !isText(item.artist, SONG_NAME_LENGTH)) return null
+		if (!isFamousFame(item.fame) || !isText(item.reason, FAME_REASON_LENGTH)) return null
+		picks.others.push({ title: (item.title as string).trim(), artist: (item.artist as string).trim(), fame: item.fame, reason: (item.reason as string).trim() })
+	}
+	return picks
+}
