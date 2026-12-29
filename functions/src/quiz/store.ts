@@ -16,6 +16,8 @@ export interface EntityItem {
 	tmdbId?: number
 	/** Entities above it (a film's saga, director and leads), copied onto its questions */
 	related: string[]
+	/** When the model was last asked for the film's famous songs, and with which prompt (famousSongs.ts): a rerun skips it */
+	famousSearch?: { prompt: string; at: string }
 }
 
 export enum RunStatus {

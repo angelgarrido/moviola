@@ -1,10 +1,32 @@
 // The iTunes implementation of the audio port. The Search API needs no key; Apple asks for about 20
 // calls a minute at most, and a game asks once or twice per lightning round. The prefetch script asks
 // for many films in a row, so it builds its provider on a paced `get` (pace.ts).
-import { type ItunesSong, itunesAlbumSearchUrl, itunesAlbumTerms, itunesLookupUrl, itunesSearchUrl, itunesTerms, pickSoundtrackAlbums, pickSoundtrackTracks } from './itunesSelect.js'
-import type { AudioProvider } from './port.js'
+import { albumTracklist, type ItunesSong, itunesAlbumSearchUrl, itunesAlbumTerms, itunesLookupUrl, itunesSearchUrl, itunesTerms, pickSoundtrackAlbums, pickSoundtrackTracks } from './itunesSelect.js'
+import type { AudioProvider, SoundtrackFilm, SoundtrackTrack } from './port.js'
 
-type Get = (url: string) => Promise<Response>
+export type Get = (url: string) => Promise<Response>
+
+/** The results of one iTunes request; an answer that is not OK is an error */
+export async function itunesResults(get: Get, url: string): Promise<ItunesSong[]> {
+	const response = await get(url)
+	if (!response.ok) throw new Error(`iTunes answered ${response.status}`)
+	const data = (await response.json()) as { results?: unknown }
+	return Array.isArray(data.results) ? (data.results as ItunesSong[]) : []
+}
+
+/**
+ * The tracklist of the film's own album: an album search by each of its bare titles, the album closest
+ * to the film's year (`pickSoundtrackAlbums`) and its lookup. Empty when no album of the film is found.
+ */
+export async function filmAlbumTracks(get: Get, film: SoundtrackFilm): Promise<SoundtrackTrack[]> {
+	for (const term of itunesAlbumTerms(film)) {
+		const [album] = pickSoundtrackAlbums(await itunesResults(get, itunesAlbumSearchUrl(term)), film, 1)
+		if (!album) continue
+		const tracks = albumTracklist(await itunesResults(get, itunesLookupUrl(album)), film)
+		if (tracks.length) return tracks
+	}
+	return []
+}
 
 /**
  * iTunes searched through `get`: songs by title first, then the film's albums and their tracks. An
@@ -13,12 +35,7 @@ type Get = (url: string) => Promise<Response>
  * re-rank asks for every candidate, to find the score of the one the bank plays now.
  */
 export function itunesWith(get: Get, { max = 3 }: { max?: number } = {}): AudioProvider {
-	async function results(url: string): Promise<ItunesSong[]> {
-		const response = await get(url)
-		if (!response.ok) throw new Error(`iTunes answered ${response.status}`)
-		const data = (await response.json()) as { results?: unknown }
-		return Array.isArray(data.results) ? (data.results as ItunesSong[]) : []
-	}
+	const results = (url: string) => itunesResults(get, url)
 	return {
 		async soundtracks(film) {
 			for (const term of itunesTerms(film)) {
