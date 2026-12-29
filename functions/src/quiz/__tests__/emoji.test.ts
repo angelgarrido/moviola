@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { emojiEntity, estimateEmojiCostUsd } from '../emoji'
+import { emojiEntity, estimateEmojiCostUsd, untriedVariants } from '../emoji'
 import { CreatedBy, Difficulty, EmojiVariant, EntityKind, emojiProblem, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, readQuestion, Topic, validateBody } from '../model'
 import { parseCheck, parseEmoji } from '../outputs'
 import { type BankSettings, DEFAULT_SETTINGS } from '../store'
@@ -390,6 +390,97 @@ describe('the quality threshold on emoji clues', () => {
 
 	it('defaults to 3', () => {
 		expect(DEFAULT_SETTINGS.emojiMinQuality).toBe(3)
+	})
+})
+
+describe('remembering emoji attempts that kept nothing', () => {
+	const PROMPT = TASKS[QuizTask.Emoji].prompt
+	const reject = (reason: string) => ({ verdicts: [{ question: 0, verdict: 'reject', reason }] })
+	const fixTo = (emojis: string) => ({
+		verdicts: [
+			{
+				question: 0,
+				verdict: 'fix',
+				reason: 'arreglado',
+				quality: 4,
+				fixed: { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis, difficulty: 'easy' },
+			},
+		],
+	})
+
+	it.each([
+		['the check rejected it', plotOnly('🦈🦈🦈'), reject('dibuja el título'), { outcome: 'rejected', reason: 'dibuja el título' }],
+		['its quality was low', plotOnly('🦈🏊🚤'), { verdicts: [{ question: 0, verdict: 'pass', reason: '', quality: 1 }] }, { outcome: 'rejected', reason: 'quality 1 < 3' }],
+		['its fix broke the rules', plotOnly('🦈🦈🦈'), fixTo('🦈'), { outcome: 'fixFailed', reason: 'arreglado' }],
+		['the whole answer was invalid', { plot: { emojis: 'JAWS', difficulty: 'easy' } }, PASS, { outcome: 'invalid', reason: 'emoji answer does not follow its schema' }],
+	])('records a plot attempt when %s, and the next run skips it without a call', async (_, answer, verdict, recorded) => {
+		const { store, provider, deps } = await setup(answer, verdict)
+		await store.putQuestion(storedEmoji('t', '⚔️🌌', EmojiVariant.Title))
+		await emojiEntity({ entity: 'film:578' }, deps)
+		expect(await store.emojiAttempts('film:578')).toEqual([{ entity: 'film:578', variant: EmojiVariant.Plot, ...recorded, at: '2026-12-27T10:00:00.000Z', prompt: PROMPT }])
+		const calls = provider.requests.length
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'tried' })
+		expect(provider.requests).toHaveLength(calls)
+		expect(store.data.questions.map((q) => q.id)).toEqual(['t'])
+	})
+
+	it('records a variant the model left broken while the other is stored, and asks later only for what is untried', async () => {
+		const { store, deps } = await setup({ title: { emojis: 'JAWS', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 1 })
+		expect(await store.emojiAttempts('film:578')).toEqual([
+			{ entity: 'film:578', variant: EmojiVariant.Title, outcome: 'invalid', reason: 'missing or broken in the answer', at: '2026-12-27T10:00:00.000Z', prompt: PROMPT },
+		])
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'tried' })
+	})
+
+	it('a tried title does not stop the plot: only the plot is asked for and checked', async () => {
+		const { store, provider, deps } = await setup({ title: { emojis: '⚔️🌌', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } })
+		await store.putEmojiAttempt({ entity: 'film:578', variant: EmojiVariant.Title, outcome: 'rejected', reason: 'x', at: '', prompt: PROMPT })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 1, variants: { plot: { outcome: 'done' } } })
+		expect(provider.requests[1].user).not.toContain('Título en emojis')
+	})
+
+	it.each([
+		['the emoji call failed or was refused', undefined, PASS],
+		['the check could not be reached', plotOnly('🦈🏊🚤'), 'unreachable'],
+	])('records nothing when %s, so the next run tries again', async (_, answer, verdict) => {
+		const { store, deps } = await setup(answer, verdict)
+		await store.putQuestion(storedEmoji('t', '⚔️🌌', EmojiVariant.Title))
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'failed' })
+		expect(await store.emojiAttempts('film:578')).toEqual([])
+	})
+
+	it.each([
+		['a new emoji prompt version tries again', { prompt: 'emoji.v1.md' }, {}],
+		['retryRejected tries again with the same prompt', { prompt: PROMPT }, { retryRejected: true }],
+	])('%s, and a stored clue leaves the old attempt behind it', async (_, attempt, options) => {
+		const { store, provider, deps } = await setup(plotOnly('🦈🏊🚤'))
+		await store.putQuestion(storedEmoji('t', '⚔️🌌', EmojiVariant.Title))
+		await store.putEmojiAttempt({ entity: 'film:578', variant: EmojiVariant.Plot, outcome: 'rejected', reason: 'x', at: '', ...attempt })
+		expect(await emojiEntity({ entity: 'film:578', ...options }, deps)).toMatchObject({ outcome: 'checked', stored: 1 })
+		expect(provider.requests).toHaveLength(2)
+	})
+
+	it('a retried rejection replaces the old attempt', async () => {
+		const { store, deps } = await setup(plotOnly('🦈🦈🦈'), reject('otra vez'))
+		await store.putQuestion(storedEmoji('t', '⚔️🌌', EmojiVariant.Title))
+		await store.putEmojiAttempt({ entity: 'film:578', variant: EmojiVariant.Plot, outcome: 'rejected', reason: 'antes', at: '', prompt: 'emoji.v1.md' })
+		await emojiEntity({ entity: 'film:578' }, deps)
+		expect(await store.emojiAttempts('film:578')).toEqual([{ entity: 'film:578', variant: EmojiVariant.Plot, outcome: 'rejected', reason: 'otra vez', at: '2026-12-27T10:00:00.000Z', prompt: PROMPT }])
+	})
+
+	describe('which variants a run would ask for', () => {
+		const attempt = (variant: EmojiVariant, prompt = PROMPT) => ({ entity: 'film:578', variant, outcome: 'rejected' as const, reason: '', at: '', prompt })
+		it.each([
+			['none stored, none tried: both', [], [], false, [EmojiVariant.Title, EmojiVariant.Plot]],
+			['the plot stored: the title', [EmojiVariant.Plot], [], false, [EmojiVariant.Title]],
+			['the title tried with this prompt: the plot', [], [attempt(EmojiVariant.Title)], false, [EmojiVariant.Plot]],
+			['the title tried with an older prompt: both', [], [attempt(EmojiVariant.Title, 'emoji.v1.md')], false, [EmojiVariant.Title, EmojiVariant.Plot]],
+			['both tried, retrying rejected: both', [], [attempt(EmojiVariant.Title), attempt(EmojiVariant.Plot)], true, [EmojiVariant.Title, EmojiVariant.Plot]],
+			['plot stored and title tried: none', [EmojiVariant.Plot], [attempt(EmojiVariant.Title)], false, []],
+		])('%s', (_, have, attempts, retryRejected, expected) => {
+			expect(untriedVariants(new Set(have), attempts, { prompt: PROMPT, retryRejected })).toEqual(expected)
+		})
 	})
 })
 

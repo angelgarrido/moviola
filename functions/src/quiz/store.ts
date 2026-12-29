@@ -1,7 +1,7 @@
 // What the question bank keeps, and the port to keep it. One DynamoDB table (ADR 0006) behind it in
 // production (dynamoStore.ts); an in-memory one in the tests.
 
-import { EntityKind, type Question, type Source } from './model.js'
+import { type EmojiVariant, EntityKind, type Question, type Source } from './model.js'
 import type { Fact, FactPlan, YearEvent } from './outputs.js'
 import type { Usage } from './usage.js'
 import type { VoteCounts } from './votes.js'
@@ -102,6 +102,23 @@ export interface YearEventsItem {
 	createdAt: string
 }
 
+/**
+ * The last try at one emoji variant of a film that kept nothing (emoji.ts): the check rejected it (or its
+ * quality), its fix broke the rules, or the model's answer for it was invalid. A later run skips the
+ * variant while the emoji prompt is the same, since it would most likely get the same answer. A model
+ * failure or refusal is never recorded, so it is tried again.
+ */
+export interface EmojiAttemptItem {
+	entity: string
+	variant: EmojiVariant
+	outcome: 'rejected' | 'fixFailed' | 'invalid'
+	reason: string
+	/** ISO date of the try */
+	at: string
+	/** The emoji prompt file that answered (`emoji.v2.md`): a new version tries again */
+	prompt: string
+}
+
 export interface BankSettings {
 	/** The kill switch: off stops every model call */
 	aiEnabled: boolean
@@ -160,6 +177,10 @@ export interface BankStore {
 	source(key: string): Promise<SourceItem | null>
 	putSource(source: SourceItem): Promise<void>
 	waitingRuns(limit: number): Promise<RunItem[]>
+	/** The film's recorded emoji attempts, one per variant at most */
+	emojiAttempts(entity: string): Promise<EmojiAttemptItem[]>
+	/** Records an attempt, replacing the variant's earlier one */
+	putEmojiAttempt(attempt: EmojiAttemptItem): Promise<void>
 	yearEvents(year: number): Promise<YearEventsItem | null>
 	putYearEvents(item: YearEventsItem): Promise<void>
 }

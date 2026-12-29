@@ -3,13 +3,27 @@
 //   entity#<id> / meta | run | fact#<id> | q#<id>     source#<hash> / meta     bank / settings | day#<date>
 //   hash#<fingerprint> / fact | question   (the id that owns that content: no duplicates, no index)
 //   year#<year> / events   (a year's notable events, for the hint under a year question)
+//   entity#<id> / emoji#<variant>   (the film's last emoji try that kept nothing: its own item, not a field
+//   on the run row, because collect and write replace the run row whole with putRun)
 
 import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledException } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb'
 import { type AdminStore, type FeedbackRow, readFeedbackRow } from './admin.js'
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
-import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, RunStatus, type SourceItem, type YearEventsItem } from './store.js'
+import {
+	type BankSettings,
+	type BankStore,
+	type DayItem,
+	DEFAULT_SETTINGS,
+	type EmojiAttemptItem,
+	type EntityItem,
+	type FactItem,
+	type RunItem,
+	RunStatus,
+	type SourceItem,
+	type YearEventsItem,
+} from './store.js'
 import { feedbackUpdate, voteUpdate } from './votes.js'
 
 /** Every item says which shape it has, so a later shape can still read it (ADR 0008) */
@@ -204,6 +218,8 @@ export function dynamoStore(table: string, client = defaultClient()): BankStore 
 			} while (start && runs.length < limit)
 			return runs.slice(0, limit)
 		},
+		emojiAttempts: async (entity) => (await under<EmojiAttemptItem>(`entity#${entity}`, 'emoji#')).map(strip),
+		putEmojiAttempt: (attempt) => put(`entity#${attempt.entity}`, `emoji#${attempt.variant}`, attempt),
 		yearEvents: async (year) => {
 			const item = await get<YearEventsItem>(`year#${year}`, 'events')
 			return item && strip(item)

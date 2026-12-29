@@ -4,7 +4,7 @@ import { type AdminStore, readFeedbackRow } from '../admin'
 import { factHash, questionHash } from '../fingerprint'
 import type { LlmProvider, LlmRequest, SearchHit, SearchRequest } from '../llm/provider'
 import { type Question, QuestionStatus } from '../model'
-import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EntityItem, type FactItem, type RunItem, type SourceItem, type YearEventsItem } from '../store'
+import { type BankSettings, type BankStore, type DayItem, DEFAULT_SETTINGS, type EmojiAttemptItem, type EntityItem, type FactItem, type RunItem, type SourceItem, type YearEventsItem } from '../store'
 
 export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 	data: {
@@ -17,6 +17,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		spend: Map<string, Omit<DayItem, 'day' | 'used'>>
 		hashes: Map<string, string>
 		years: Map<number, YearEventsItem>
+		emojiAttempts: Map<string, EmojiAttemptItem>
 		feedback: Map<string, { shown: number; likes: number; dislikes: number; wrong: number }>
 	}
 } {
@@ -30,6 +31,7 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		spend: new Map<string, Omit<DayItem, 'day' | 'used'>>(),
 		hashes: new Map<string, string>(),
 		years: new Map<number, YearEventsItem>(),
+		emojiAttempts: new Map<string, EmojiAttemptItem>(),
 		feedback: new Map<string, { shown: number; likes: number; dislikes: number; wrong: number }>(),
 	}
 	const claim = (key: string, id: string) => {
@@ -103,6 +105,9 @@ export function memoryStore(settings: Partial<BankSettings> = {}): BankStore & {
 		source: async (key) => data.sources.get(key) ?? null,
 		putSource: async (source) => void data.sources.set(source.key, source),
 		waitingRuns: async (limit) => [...data.runs.values()].filter((run) => run.status === 'waiting').slice(0, limit),
+		// Keyed by entity and variant, as dynamoStore's `emoji#<variant>` item: a new attempt replaces the old one
+		emojiAttempts: async (entity) => [...data.emojiAttempts.values()].filter((attempt) => attempt.entity === entity),
+		putEmojiAttempt: async (attempt) => void data.emojiAttempts.set(`${attempt.entity}#${attempt.variant}`, attempt),
 		yearEvents: async (year) => data.years.get(year) ?? null,
 		putYearEvents: async (item) => void data.years.set(item.year, item),
 	}
