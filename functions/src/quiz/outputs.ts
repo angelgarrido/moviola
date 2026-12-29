@@ -409,20 +409,33 @@ export function parseYearEvents(output: unknown, context: { year: number; page: 
 	return { events: kept, dropped: output.events.length - kept.length }
 }
 
-// ── Soundtrack pick: the film's most iconic track among the store's candidates ─
+// ── Soundtrack fame: how recognisable each of a film's kept tracks is ─
 
-export const SOUNDTRACK_PICK_SCHEMA = obj({ belongs: { type: 'boolean' }, track: { type: 'integer' }, reason: str })
-/** Characters of the reason kept with the pick, for whoever reviews it */
-export const PICK_REASON_LENGTH = 200
+export const SOUNDTRACK_FAME_SCHEMA = obj({ tracks: list(obj({ track: { type: 'integer' }, fame: { type: 'integer', enum: [0, 1, 2, 3] }, reason: str })) })
+/** Characters of the reason kept with each fame, for whoever reviews it */
+export const FAME_REASON_LENGTH = 200
+
+export interface TrackFame {
+	/** 0: a party would not recognise it, so it is not played; 3: everyone knows it */
+	fame: 0 | 1 | 2 | 3
+	reason: string
+}
 
 /**
- * The index (from 0) of the candidate the model picked, or null when it says none is from the film. A
- * number outside the list, or a missing reason, makes the whole answer invalid: it may only choose.
+ * Each listed track's fame, in the list's order. Exactly one verdict per track, by its number from 1, each
+ * a whole 0–3 with a reason: anything else (a track missing, twice or off the list, a bad fame) makes the
+ * whole answer invalid, so nothing is stored from a half-right answer.
  */
-export function parseSoundtrackPick(output: unknown, candidateCount: number): { track: number | null; reason: string } | null {
-	if (!isRecord(output) || typeof output.belongs !== 'boolean' || !Number.isInteger(output.track) || !isText(output.reason, PICK_REASON_LENGTH)) return null
-	const reason = (output.reason as string).trim()
-	if (!output.belongs) return { track: null, reason }
-	const track = output.track as number
-	return track >= 1 && track <= candidateCount ? { track: track - 1, reason } : null
+export function parseSoundtrackFame(output: unknown, trackCount: number): TrackFame[] | null {
+	if (!isRecord(output) || !Array.isArray(output.tracks) || output.tracks.length !== trackCount) return null
+	const verdicts: (TrackFame | undefined)[] = Array(trackCount).fill(undefined)
+	for (const item of output.tracks) {
+		if (!isRecord(item) || !Number.isInteger(item.track) || !isText(item.reason, FAME_REASON_LENGTH)) return null
+		const fame = item.fame
+		if (fame !== 0 && fame !== 1 && fame !== 2 && fame !== 3) return null
+		const at = (item.track as number) - 1
+		if (at < 0 || at >= trackCount || verdicts[at]) return null
+		verdicts[at] = { fame, reason: (item.reason as string).trim() }
+	}
+	return verdicts as TrackFame[]
 }

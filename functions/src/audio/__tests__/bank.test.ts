@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { memoryStore } from '../../quiz/__tests__/fakes'
 import { QuestionKind, QuestionStatus } from '../../quiz/model'
-import { findSoundtrack, pickStoredTrack, soundtrackQuestion, storedTracks } from '../bank'
+import { drawStoredTrack, findSoundtrack, pickStoredTrack, soundtrackQuestion, storedTracks, trackWeight } from '../bank'
 import type { AudioProvider, SoundtrackTrack } from '../port'
 
 const TRACK: SoundtrackTrack = {
@@ -14,7 +14,7 @@ const TRACK: SoundtrackTrack = {
 	link: 'https://music.apple.com/es/album/x/1?i=5',
 }
 const JAWS = { id: 578, title: 'Tiburón', original: 'Jaws', year: 1975 }
-const deps = { newId: () => 'q1', now: () => new Date('2026-12-27T20:00:00Z') }
+const deps = { newId: () => 'q1', now: () => new Date('2026-12-27T20:00:00Z'), random: () => 0 }
 
 const THEME: SoundtrackTrack = {
 	...TRACK,
@@ -34,7 +34,7 @@ const FUGUE: SoundtrackTrack = {
 /** Counted ids, so each stored track is its own question */
 const counted = () => {
 	let n = 0
-	return { newId: () => `q${++n}`, now: deps.now }
+	return { newId: () => `q${++n}`, now: deps.now, random: deps.random }
 }
 
 /** A provider that records the films it is asked for and answers `tracks` */
@@ -199,5 +199,70 @@ describe("finding a film's soundtrack", () => {
 		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
 		const failing = { ...store, addVotes: async () => Promise.reject(new Error('throttled')) }
 		expect(await findSoundtrack(JAWS, { store: failing, audio: provider([]).audio, ...deps })).toEqual({ track: TRACK, question: store.data.questions[0].id })
+	})
+})
+
+describe("drawing a film's track by its fame", () => {
+	const ROCKY = { id: 1366, title: 'Rocky', original: 'Rocky', year: 1976 }
+	const song = (id: string, title: string, artist: string): SoundtrackTrack => ({ ...TRACK, id, title, artist, album: 'Rocky (Original Motion Picture Score)' })
+	const DISTANCE = song('1', 'Going the Distance', 'Bill Conti')
+	const TIGER = song('2', 'Eye of the Tiger', 'Survivor')
+	const HEART = song('3', 'Burning Heart', 'Survivor')
+	/** Rocky's tracks kept in that order, each with what the test sets on its question */
+	async function rocky(marks: Record<string, unknown>[]) {
+		const store = memoryStore()
+		const ids = counted()
+		for (const [i, track] of [DISTANCE, TIGER, HEART].entries()) await store.putQuestion({ ...soundtrackQuestion(ROCKY, track, ids), ...marks[i] })
+		return store
+	}
+	const draws = (store: ReturnType<typeof memoryStore>) => [0, 0.2, 0.4, 0.6, 0.8, 0.999].map((r) => drawStoredTrack(storedTracks(store.data.questions), () => r)?.track.title ?? null)
+
+	it('never plays a track judged 0 and draws the others by fame: both Survivor songs, never Going the Distance', async () => {
+		const store = await rocky([{ fame: 0 }, { fame: 3 }, { fame: 2 }])
+		// Weights 3.3 and 2.2 (fame × the new-track vote factor 1.1): the first 60% is Eye of the Tiger
+		expect(draws(store)).toEqual(['Eye of the Tiger', 'Eye of the Tiger', 'Eye of the Tiger', 'Burning Heart', 'Burning Heart', 'Burning Heart'])
+	})
+
+	it('gives a film whose tracks are all judged 0 or switched off no track, and asks no provider for one', async () => {
+		const store = await rocky([{ fame: 0 }, { fame: 3, manual: true, playable: false }, { fame: 0 }])
+		expect(draws(store)).toEqual([null, null, null, null, null, null])
+		const { audio, calls } = provider([TIGER])
+		const reports: unknown[] = []
+		expect(await findSoundtrack(ROCKY, { store, audio, ...counted(), report: (r) => reports.push(r) })).toBeNull()
+		expect(calls).toEqual([])
+		expect(reports).toEqual([{ outcome: 'off' }])
+		expect(store.data.questions).toHaveLength(3)
+	})
+
+	it.each([
+		['a fame-0 track an admin switched on plays', [{ fame: 0, manual: true, playable: true }, { fame: 0 }, { fame: 0 }], ['Going the Distance']],
+		['a fame-3 track an admin switched off never plays', [{ fame: 1 }, { fame: 3, manual: true, playable: false }, { fame: 0 }], ['Going the Distance']],
+		["a fame an admin set counts like the model's", [{ fame: 0 }, { fame: 0, manual: true }, { fame: 2, manual: true }], ['Burning Heart']],
+	])('lets a manual setting override the fame: %s', async (_, marks, played) => {
+		expect(new Set(draws(await rocky(marks)))).toEqual(new Set(played))
+	})
+
+	it("plays the kept order, as before, while none of the film's tracks is judged", async () => {
+		const store = await rocky([{}, {}, {}])
+		expect(draws(store)).toEqual(Array(6).fill('Going the Distance'))
+	})
+
+	it('draws a track kept after the judging as fame 1, so it can still play', async () => {
+		const store = await rocky([{ fame: 0 }, { fame: 0 }, {}])
+		expect(draws(store)).toEqual(Array(6).fill('Burning Heart'))
+	})
+
+	it("lowers a track's weight with the players' dislikes, as every bank question's votes do", async () => {
+		const store = await rocky([{ fame: 0 }, { fame: 3, shown: 10, dislikes: 8 }, { fame: 2, shown: 10, likes: 3 }])
+		const [, tiger, heart] = storedTracks(store.data.questions)
+		// 3 × 1/10 against 2 × 4/5
+		expect(trackWeight(tiger)).toBeCloseTo(0.3)
+		expect(trackWeight(heart)).toBeCloseTo(1.6)
+		expect(draws(store)).toEqual(['Eye of the Tiger', 'Burning Heart', 'Burning Heart', 'Burning Heart', 'Burning Heart', 'Burning Heart'])
+	})
+
+	it('reads the fame, its reason and the manual mark back from the question', async () => {
+		const store = await rocky([{ fame: 2, fameReason: 'Known theme', manual: true, playable: true }, {}, {}])
+		expect(storedTracks(store.data.questions)[0]).toMatchObject({ fame: 2, fameReason: 'Known theme', manual: true, playable: true })
 	})
 })

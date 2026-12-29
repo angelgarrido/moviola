@@ -131,8 +131,48 @@ function listQuery(filter: AdminFilter): string {
 	return query.toString()
 }
 
+/** One soundtrack track on the «Banda sonora» screen (SoundtrackRow in functions/src/quiz/admin.ts) */
+export interface SoundtrackRow {
+	about: string
+	id: string
+	status: string
+	title: string
+	artist: string
+	album: string
+	artwork?: string
+	preview?: string
+	link?: string
+	/** 0–3, from the model or an admin; absent before the judging */
+	fame?: number
+	fameReason?: string
+	/** Whether a turn may play it now */
+	plays: boolean
+	/** The admin's «Se juega» switch, when set */
+	playable?: boolean
+	manual: boolean
+	shown: number
+	likes: number
+	dislikes: number
+	createdAt: string
+}
+
+export interface SoundtrackPage {
+	films: { about: string; film: string; tracks: SoundtrackRow[] }[]
+	total: number
+	page: number
+	pages: number
+}
+
+/** What the admin changes on a track: its fame or its switch */
+export interface TrackChange {
+	fame?: 0 | 1 | 2 | 3
+	playable?: boolean
+}
+
 export interface AdminApi {
 	login(code: string, key: string): Promise<{ token: string; exp: number }>
+	soundtracks(token: string, filter: { film?: string; page: number }): Promise<SoundtrackPage>
+	setTrack(token: string, about: string, id: string, change: TrackChange): Promise<void>
 	list(token: string, filter: AdminFilter): Promise<AdminPage>
 	detail(token: string, about: string, id: string): Promise<AdminDetail>
 	edit(token: string, about: string, id: string, edit: QuestionEdit): Promise<void>
@@ -142,6 +182,12 @@ export interface AdminApi {
 
 const remote: AdminApi = {
 	login: (code, key) => call('POST', 'admin/login', null, { code, key }),
+	soundtracks(token, filter) {
+		const query = new URLSearchParams({ page: String(filter.page) })
+		if (filter.film?.trim()) query.set('film', filter.film.trim())
+		return call('GET', `admin/soundtracks?${query}`, token)
+	},
+	setTrack: async (token, about, id, change) => void (await call('POST', `${questionPath(about, id)}/play`, token, change)),
 	list: (token, filter) => call('GET', `admin/questions?${listQuery(filter)}`, token),
 	detail: (token, about, id) => call('GET', questionPath(about, id), token),
 	edit: async (token, about, id, edit) => void (await call('POST', questionPath(about, id), token, edit)),
@@ -198,8 +244,67 @@ const shownText = (body: AdminQuestion['body']) =>
 	String(body.kind === 'quote' ? body.quote : body.kind === 'emoji' ? body.emojis : body.kind === 'audio' ? (body.track as { title: string }).title : body.text)
 const shownAnswer = (body: AdminQuestion['body']) => (body.kind === 'true-false' ? (body.answer ? 'Verdadero' : 'Falso') : String(body.answer ?? body.lie))
 
+/** A cover drawn in place: the demo can't load Apple's images */
+const DEMO_COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect width="60" height="60" fill="#2b2140"/><circle cx="30" cy="30" r="18" fill="#f4c542"/></svg>')}`
+
+const demoTrack = (about: string, id: string, title: string, artist: string, extra: Partial<SoundtrackRow> = {}): SoundtrackRow => ({
+	about,
+	id,
+	status: 'active',
+	title,
+	artist,
+	album: 'Banda sonora original',
+	artwork: DEMO_COVER,
+	preview: 'demo:tune',
+	plays: false,
+	manual: false,
+	shown: 0,
+	likes: 0,
+	dislikes: 0,
+	createdAt: `2026-12-0${id.slice(1)}T00:00:00.000Z`,
+	...extra,
+})
+
+const demoSoundtracks: SoundtrackPage['films'] = [
+	{
+		about: 'film:1',
+		film: 'La sombra del faro',
+		tracks: [
+			demoTrack('film:1', 't1', 'Tema del faro', 'Orquesta de prueba', { fame: 0, fameReason: 'A score cue only fans would place.', shown: 6, dislikes: 3 }),
+			demoTrack('film:1', 't2', 'Ojos de tigre', 'Los Supervivientes', { fame: 3, fameReason: 'A worldwide hit everyone sings.', shown: 4, likes: 3 }),
+			demoTrack('film:1', 't3', 'Corazón ardiente', 'Los Supervivientes', { fame: 2, fameReason: 'A known song from the sequel.' }),
+		],
+	},
+	{
+		about: 'film:2',
+		film: 'Un verano en la luna',
+		tracks: [demoTrack('film:2', 't4', 'Despegue', 'Coro lunar', { artwork: undefined }), demoTrack('film:2', 't5', 'Cráter (reprise)', 'Coro lunar', { preview: undefined })],
+	},
+]
+
+/** Which tracks play, by the server's rule (bank.ts): the switch or a fame of 1+ once judged, else the first kept */
+function demoPlays(tracks: SoundtrackRow[]) {
+	const judged = tracks.some((t) => t.fame !== undefined || t.manual)
+	tracks.forEach((t, i) => {
+		t.plays = judged ? (t.playable ?? (t.fame ?? 1) >= 1) : i === 0
+	})
+}
+for (const film of demoSoundtracks) demoPlays(film.tracks)
+
 const demo: AdminApi = {
 	login: async () => ({ token: 'demo', exp: Math.floor(Date.now() / 1000) + 3600 }),
+	async soundtracks(_, filter) {
+		const search = filter.film?.trim().toLowerCase()
+		const films = demoSoundtracks.filter((f) => !search || f.film.toLowerCase().includes(search) || f.about === `film:${search}`)
+		return { films: structuredClone(films), total: films.length, page: 1, pages: 1 }
+	},
+	async setTrack(_, about, id, change) {
+		const film = demoSoundtracks.find((f) => f.about === about)
+		const track = film?.tracks.find((t) => t.id === id)
+		if (!film || !track) throw new AdminError('No existe esa pregunta', 404)
+		Object.assign(track, change, { manual: true })
+		demoPlays(film.tracks)
+	},
 	async list(_, filter) {
 		const search = filter.q?.trim().toLowerCase()
 		const rows = demoQuestions

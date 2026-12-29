@@ -11,7 +11,7 @@ import { adminLogin, loginWindow, MAX_FAILED_LOGINS, verifyAdminToken } from './
 import { findSoundtrack, type SoundtrackOutcome } from './audio/bank.js'
 import { itunes } from './audio/itunes.js'
 import type { AudioProvider } from './audio/port.js'
-import { type AdminStore, editQuestion, listQuestions, parseListQuery, questionDetail, setQuestionStatus, sortFeedback } from './quiz/admin.js'
+import { type AdminStore, editQuestion, listQuestions, listSoundtracks, parseListQuery, parseSoundtrackQuery, questionDetail, setQuestionStatus, setTrackPlay, sortFeedback } from './quiz/admin.js'
 import { bankQuestions, bankVotes, contentFilms } from './quiz/bankRoute.js'
 import { adminStore, dynamoStore } from './quiz/dynamoStore.js'
 import type { BankStore } from './quiz/store.js'
@@ -39,7 +39,7 @@ let admin: AdminStore | null = null
 const openAdmin = () => (admin ??= adminStore(Resource.Data.name))
 
 /** A question's key in an admin path: `<kind>:<id>` and the question's id, as the pipeline makes them */
-const ADMIN_QUESTION = /^admin\/questions\/([a-z]+:[A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})(\/status)?$/
+const ADMIN_QUESTION = /^admin\/questions\/([a-z]+:[A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})(?:\/(status|play))?$/
 
 /** A structured log line: what a lookup found, never a token or anything about the players */
 const logLine = (fields: Record<string, unknown>) => console.log(JSON.stringify(fields))
@@ -180,7 +180,7 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		// screen picks another kind of clue for the turn.
 		const film = allowed.film.id
 		const report = (outcome: SoundtrackOutcome) => logLine({ route: 'soundtrack', film, ...outcome })
-		const found = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), report }).catch((error) => {
+		const found = await findSoundtrack(allowed.film, { store: bank, audio, newId: randomUUID, now: () => new Date(), random: Math.random, report }).catch((error) => {
 			report({ outcome: 'error', error: error instanceof Error ? error.message : String(error) })
 			return null
 		})
@@ -218,6 +218,12 @@ async function adminRoute(method: string, path: string, event: APIGatewayProxyEv
 		const { questions, names } = await openAdmin().scan()
 		return json(200, listQuestions(questions, names, filter))
 	}
+	if (method === 'GET' && path === 'admin/soundtracks') {
+		const filter = parseSoundtrackQuery(query)
+		if (!filter) return json(400, { error: 'Filtro no válido' })
+		const { questions, names } = await openAdmin().scan()
+		return json(200, listSoundtracks(questions, names, filter))
+	}
 	if (method === 'GET' && path === 'admin/feedback') {
 		const filter = parseListQuery(query)
 		if (!filter) return json(400, { error: 'Filtro no válido' })
@@ -232,8 +238,8 @@ async function adminRoute(method: string, path: string, event: APIGatewayProxyEv
 	}
 	const key = ADMIN_QUESTION.exec(decoded)
 	if (key) {
-		const [, about, id, status] = key
-		if (method === 'GET' && !status) {
+		const [, about, id, action] = key
+		if (method === 'GET' && !action) {
 			const detail = await questionDetail(openAdmin(), about, id)
 			return detail ? json(200, detail) : json(404, { error: 'No existe esa pregunta' })
 		}
@@ -243,11 +249,17 @@ async function adminRoute(method: string, path: string, event: APIGatewayProxyEv
 		} catch {
 			return json(400, { error: 'Cambio no válido' })
 		}
-		if (method === 'POST' && status) {
+		if (method === 'POST' && action === 'status') {
 			const result = await setQuestionStatus(openAdmin(), about, id, body, now)
 			return json(result.status, result.body)
 		}
-		if (method === 'POST') {
+		// A soundtrack track's fame or «Se juega» switch, set by hand (marks it manual)
+		if (method === 'POST' && action === 'play') {
+			const result = await setTrackPlay(openAdmin(), about, id, body, now)
+			logLine({ route: 'admin/play', about, id, outcome: result.status })
+			return json(result.status, result.body)
+		}
+		if (method === 'POST' && !action) {
 			const result = await editQuestion(openAdmin(), about, id, body, now)
 			logLine({ route: 'admin/edit', about, id, outcome: result.status })
 			return json(result.status, result.body)

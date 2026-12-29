@@ -115,6 +115,10 @@ The **year events** don't either: the owner fills them once with `npm run quiz:y
 
 The **famous quotes** don't come through the queues: the owner seeds the AFI hundred once with `npm run quiz:seed-quotes -- --stage prod` (dev by default) (see [question-bank.md](question-bank.md#famous-quotes-the-afi-hundred)), with the `dub` task (Opus) picking each line's Spanish version on Wikiquote.
 
+The **soundtrack fame** doesn't either: the owner runs `npm run quiz:soundtracks-pick` once (one Haiku call per film with kept tracks, `soundtrack-pick.v2.md`). For each film it sends the Spanish and original titles, the year and the kept tracks (name, artist, album) and gets back, for each track, a `fame` from 0 to 3 (0: a party audience would not recognise it; 3: everyone knows it) and a short reason. The answer must have exactly one whole 0–3 per listed track (`parseSoundtrackFame`); anything else drops the whole answer and nothing is stored. Each verdict is stored on the track's question (`fame`, `fameReason`, `fameAt`, `model`, `prompt`). A track an admin set by hand (`manual`) is never sent nor overwritten; a film whose tracks are all judged with the current prompt is skipped, so a stopped run is run again (`--redo` judges them again, except manual ones). `--dry-run` counts the films and estimates the cost without a call; `--sample --yes <ids…>` judges only those films and prints the verdicts without writing anything, not even the cost, to review a few before the full run. A film that fails is listed at the end and the run still exits 0.
+
+The soundtrack turn then **draws** a film's track (`drawStoredTrack` in `functions/src/audio/bank.ts`): among its tracks with a fame of 1 or more, or switched on by an admin («Se juega»), weighted by fame × the votes' factor (`voteFactor`, as every bank question); a track switched off never plays. A track kept after the judging counts as fame 1 until it is judged. A film whose tracks are all fame 0 or switched off gets no soundtrack turn (the API answers no track and never asks iTunes again). While none of a film's tracks is judged, it plays as before: the first in the kept order (`pickStoredTrack`).
+
 ### 6. In the game (coming)
 
 The screen will ask for the questions about the films in its pool, draw them weighted by their score (interest, topic, freshness, number of sources, votes), and show the source at the reveal. After each question the phones vote «Me gusta», «No me gusta» or «Incorrecta»; two «Incorrecta» or a run of dislikes hide a question, and after five plays the share of right answers replaces the estimated difficulty.
@@ -132,6 +136,7 @@ The screen will ask for the questions about the films in its pool, draw them wei
 | Year events | **Haiku** | Picks up to 20 of a year's events from its Wikipedia page, each with a fame of 1–3; code drops any with the year, a film, words not on the page or no valid fame |
 | Write | Opus | The question's wording and believable wrong options need judgement |
 | Check | Sonnet | A second, independent opinion; reading against a fact needs less than writing |
+| Soundtrack fame | **Haiku** | Rates each of a film's kept tracks 0–3 by name; code keeps the answer only with one whole 0–3 per track |
 
 Every call goes through the task registry (`tasks.ts`): a worker names the task, never the model, so changing one is one line. Prompts are versioned files in `functions/prompts/`.
 

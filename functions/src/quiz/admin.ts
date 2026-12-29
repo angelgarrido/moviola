@@ -5,6 +5,7 @@
 // and moves the question's fingerprint (`hash#` item) with it, so export/import and the duplicate guard
 // still recognise it. Status changes leave the content, and so the fingerprint, alone.
 
+import { playingIds, storedTracks } from '../audio/bank.js'
 import { questionHash } from './fingerprint.js'
 import { Difficulty, EmojiVariant, emojiVariant, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, validateBody } from './model.js'
 import type { EntityItem, FactItem } from './store.js'
@@ -327,4 +328,135 @@ export async function setQuestionStatus(store: AdminStore, about: string, id: st
 	const status = wanted === 'active' ? QuestionStatus.Active : QuestionStatus.Hidden
 	if (!(await store.setStatus(about, id, status, now))) return { status: 404, body: { error: 'No existe esa pregunta' } }
 	return { status: 200, body: { status } }
+}
+
+// ─── Soundtracks ─────────────────────────────────────────────────────────────────────────────────
+// The «Banda sonora» screen: a film's tracks together, with the model's fame and whether a turn may
+// play each one, and the admin's switch and fame. Any change here marks the track `manual`, so the
+// judging script (audio/iconicPick.ts) never overwrites it.
+
+/** Films per page on the soundtrack screen: a film has at most three tracks */
+export const SOUNDTRACK_PAGE_SIZE = 20
+const SOUNDTRACK_PARAMS = ['film', 'page']
+
+export interface SoundtrackFilter {
+	/** A TMDB id, or part of the film's name */
+	film?: string
+	page: number
+}
+
+/** One track on the soundtrack screen */
+export interface SoundtrackRow {
+	about: string
+	id: string
+	status: QuestionStatus
+	title: string
+	artist: string
+	album: string
+	artwork?: string
+	preview?: string
+	link?: string
+	fame?: number
+	fameReason?: string
+	/** Whether a turn may play it now, by the same rule as the game's draw (bank.ts) */
+	plays: boolean
+	/** The admin's switch, when set */
+	playable?: boolean
+	manual: boolean
+	shown: number
+	likes: number
+	dislikes: number
+	createdAt: string
+}
+
+export interface SoundtrackFilmRow {
+	about: string
+	film: string
+	tracks: SoundtrackRow[]
+}
+
+/** The screen's filters from a query string, or null when anything in it is off */
+export function parseSoundtrackQuery(query: URLSearchParams): SoundtrackFilter | null {
+	for (const key of query.keys()) if (!SOUNDTRACK_PARAMS.includes(key)) return null
+	const filter: SoundtrackFilter = { page: 1 }
+	const page = query.get('page')
+	if (page) {
+		if (!/^[1-9]\d{0,5}$/.test(page)) return null
+		filter.page = Number(page)
+	}
+	const film = query.get('film')?.trim()
+	if (film && film.length > MAX_SEARCH) return null
+	if (film) filter.film = film
+	return filter
+}
+
+const filmMatches = (about: string, names: Record<string, string>, film: string) => (/^\d+$/.test(film) ? about === `film:${film}` : normalise(names[about] ?? '').includes(normalise(film)))
+
+function soundtrackRow(q: Question, plays: Set<string>): SoundtrackRow {
+	const { track } = q.body as Extract<QuestionBody, { kind: QuestionKind.Audio }>
+	return {
+		about: q.about,
+		id: q.id,
+		status: q.status,
+		title: track.title,
+		artist: track.artist,
+		album: track.album ?? '',
+		...(track.artwork ? { artwork: track.artwork } : {}),
+		...(track.preview ? { preview: track.preview } : {}),
+		...(track.link ? { link: track.link } : {}),
+		...(q.fame !== undefined ? { fame: q.fame } : {}),
+		...(q.fameReason ? { fameReason: q.fameReason } : {}),
+		plays: plays.has(q.id),
+		...(q.playable !== undefined ? { playable: q.playable } : {}),
+		manual: !!q.manual,
+		shown: q.shown,
+		likes: q.likes,
+		dislikes: q.dislikes,
+		createdAt: q.createdAt,
+	}
+}
+
+/** Every soundtrack track, retired ones too, grouped by film (by name), each film's in the order they were kept */
+export function listSoundtracks(questions: Question[], names: Record<string, string>, filter: SoundtrackFilter): { films: SoundtrackFilmRow[]; total: number; page: number; pages: number } {
+	const byFilm = new Map<string, Question[]>()
+	for (const question of questions) {
+		if (question.type !== QuestionType.Soundtrack || question.body.kind !== QuestionKind.Audio) continue
+		if (filter.film && !filmMatches(question.about, names, filter.film)) continue
+		byFilm.set(question.about, [...(byFilm.get(question.about) ?? []), question])
+	}
+	const film = (about: string) => names[about] ?? about
+	const all = [...byFilm.entries()].sort(([a], [b]) => film(a).localeCompare(film(b), 'es') || a.localeCompare(b))
+	const start = (filter.page - 1) * SOUNDTRACK_PAGE_SIZE
+	const films = all.slice(start, start + SOUNDTRACK_PAGE_SIZE).map(([about, kept]) => {
+		// Only the active ones with a preview can play (storedTracks), as in the game
+		const plays = playingIds(storedTracks(kept))
+		const tracks = [...kept].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map((q) => soundtrackRow(q, plays))
+		return { about, film: film(about), tracks }
+	})
+	return { films, total: all.length, page: filter.page, pages: Math.max(1, Math.ceil(all.length / SOUNDTRACK_PAGE_SIZE)) }
+}
+
+/** The admin's change to a track: its fame (a whole 0–3), its «Se juega» switch, or both; null when anything else is in it */
+function parseTrackChange(body: unknown): { fame?: number; playable?: boolean } | null {
+	if (!body || typeof body !== 'object' || Array.isArray(body)) return null
+	const b = body as Record<string, unknown>
+	const keys = Object.keys(b)
+	if (!keys.length || keys.some((key) => key !== 'fame' && key !== 'playable')) return null
+	if (b.fame !== undefined && !(b.fame === 0 || b.fame === 1 || b.fame === 2 || b.fame === 3)) return null
+	if (b.playable !== undefined && typeof b.playable !== 'boolean') return null
+	return { ...(b.fame !== undefined ? { fame: b.fame as number } : {}), ...(b.playable !== undefined ? { playable: b.playable as boolean } : {}) }
+}
+
+/** Sets a soundtrack track's fame or switch by hand and marks it manual. Its content, and so its fingerprint, stays. */
+export async function setTrackPlay(store: AdminStore, about: string, id: string, input: unknown, now: string): Promise<AdminResult> {
+	const change = parseTrackChange(input)
+	if (!change) return { status: 400, body: { error: 'Cambio no válido' } }
+	const before = await store.question(about, id)
+	if (!before) return { status: 404, body: { error: 'No existe esa pregunta' } }
+	if (before.type !== QuestionType.Soundtrack) return { status: 400, body: { error: 'Solo una pista de banda sonora se juega o no' } }
+	// Not `editedAt`: that says the content changed. `updatedAt`, so an import elsewhere sees this copy as newer.
+	const after: Question = { ...before, ...change, manual: true, updatedAt: now }
+	const outcome = await store.replaceQuestion(before, after)
+	if (outcome !== 'ok') return { status: 404, body: { error: 'No existe esa pregunta' } }
+	return { status: 200, body: { question: after } }
 }

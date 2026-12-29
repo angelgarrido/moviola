@@ -5,7 +5,20 @@
 // written by a model from web pages, and the page holds a token that can edit the bank.
 
 import './admin.css'
-import { type AdminDetail, AdminError, type AdminFilter, type AdminKind, type AdminRow, type AdminSort, adminApi, DEMO, type Difficulty, type QuestionEdit } from './adminApi'
+import {
+	type AdminDetail,
+	AdminError,
+	type AdminFilter,
+	type AdminKind,
+	type AdminRow,
+	type AdminSort,
+	adminApi,
+	DEMO,
+	type Difficulty,
+	type QuestionEdit,
+	type SoundtrackRow,
+	type TrackChange,
+} from './adminApi'
 import { DEMO_CLIP, playClip, stopClip, unlockSound } from './sound'
 
 const TOKEN_KEY = 'moviola.admin'
@@ -140,7 +153,7 @@ const filter: AdminFilter = { sort: 'dislikes', page: 1, kind: '', status: '', f
 /** The «Emojis» screen's own filters: always emoji clues, newest first unless asked */
 const emojiFilter: AdminFilter = { sort: 'newest', page: 1, kind: 'emoji-plot', status: '', film: '', q: '', variant: '', quality: '' }
 /** Which screen the list, its pager and an edit's refresh belong to */
-let view: 'questions' | 'emojis' = 'questions'
+let view: 'questions' | 'emojis' | 'soundtracks' = 'questions'
 const currentFilter = () => (view === 'emojis' ? emojiFilter : filter)
 
 /** The two screens, as tabs under the header */
@@ -149,6 +162,7 @@ function tabs(): HTMLElement {
 	for (const [to, label, show] of [
 		['questions', 'Preguntas', showBank],
 		['emojis', 'Emojis', showEmojis],
+		['soundtracks', 'Banda sonora', showSoundtracks],
 	] as const) {
 		const button = el('button', { class: view === to ? '' : 'ghost', type: 'button', text: label })
 		button.onclick = show
@@ -208,6 +222,130 @@ function showEmojis() {
 	}
 	root.replaceChildren(header(), tabs(), form, el('main', { class: 'panes' }, list, detail))
 	void loadList(list, detail)
+}
+
+const soundtrackFilter = { film: '', page: 1 }
+const FAME_LABELS = { '0': '0 · no se reconoce', '1': '1 · algunos', '2': '2 · conocida', '3': '3 · la conoce todo el mundo' }
+
+/** Every film's soundtrack tracks together: what the model judged, the votes, a preview, and the admin's fame and switch */
+function showSoundtracks() {
+	view = 'soundtracks'
+	stopPreview()
+	const list = el('section', { class: 'soundtracks' })
+	const film = el('input', { type: 'search', placeholder: 'Película o id de TMDB', value: soundtrackFilter.film })
+	const form = el('form', { class: 'filters' }, film, el('button', { type: 'submit', text: 'Filtrar' }))
+	form.onsubmit = (event) => {
+		event.preventDefault()
+		Object.assign(soundtrackFilter, { film: film.value, page: 1 })
+		void loadSoundtracks(list)
+	}
+	root.replaceChildren(
+		header(),
+		tabs(),
+		form,
+		el('p', {
+			class: 'muted',
+			text: 'Cada turno de banda sonora sortea entre las pistas que se juegan, más a menudo cuanto más conocidas. Un cambio aquí la marca como manual: el script ya no la toca.',
+		}),
+		list,
+	)
+	void loadSoundtracks(list)
+}
+
+async function loadSoundtracks(list: HTMLElement) {
+	if (!token) return showLogin()
+	list.replaceChildren(el('p', { class: 'muted', text: 'Cargando…' }))
+	try {
+		const page = await adminApi.soundtracks(token, soundtrackFilter)
+		const pager = el('nav', { class: 'pager' }, el('span', { text: `${page.total} películas · página ${page.page} de ${page.pages}` }))
+		for (const [label, to] of [
+			['‹ Anterior', page.page - 1],
+			['Siguiente ›', page.page + 1],
+		] as const) {
+			const button = el('button', { class: 'ghost', type: 'button', text: label })
+			button.disabled = to < 1 || to > page.pages
+			button.onclick = () => {
+				soundtrackFilter.page = to
+				void loadSoundtracks(list)
+			}
+			pager.append(button)
+		}
+		const films = page.films.map((film) => {
+			const tmdb = /^film:(\d+)$/.exec(film.about)?.[1]
+			const playing = film.tracks.filter((track) => track.plays).length
+			return el(
+				'article',
+				{ class: 'film' },
+				el('h2', {}, tmdb ? el('a', { href: `https://www.themoviedb.org/movie/${tmdb}`, text: film.film }) : film.film),
+				el('p', { class: playing ? 'meta' : 'meta warn', text: playing ? `Se juegan ${playing} de ${film.tracks.length}` : 'No se juega ninguna: la película no tiene turno de banda sonora' }),
+				el('ul', { class: 'tracks' }, ...film.tracks.map((track) => trackItem(track, list))),
+			)
+		})
+		list.replaceChildren(...(films.length ? films : [el('p', { class: 'muted', text: 'Ninguna película con pistas con estos filtros.' })]), pager)
+	} catch (error) {
+		handle(error, list)
+	}
+}
+
+/** Only Apple's image host, or a cover drawn in place in the demo: a URL from the bank never loads anything else */
+const isCover = (url: string) => /^https:\/\/[a-z0-9-]+\.mzstatic\.com\//.test(url) || (DEMO && url.startsWith('data:image/svg+xml,'))
+
+function trackItem(track: SoundtrackRow, list: HTMLElement): HTMLLIElement {
+	const message = el('span', { class: 'message' })
+	const change = async (edit: TrackChange) => {
+		if (!token) return showLogin()
+		try {
+			await adminApi.setTrack(token, track.about, track.id, edit)
+			await loadSoundtracks(list)
+		} catch (error) {
+			handle(error, message)
+		}
+	}
+	const cover = el('div', { class: 'cover' })
+	if (track.artwork && isCover(track.artwork)) {
+		const img = el('img')
+		img.src = track.artwork
+		img.alt = ''
+		img.loading = 'lazy'
+		cover.append(img)
+	}
+	const fame = select(FAME_LABELS, track.fame === undefined ? '' : String(track.fame), 'Sin juzgar')
+	fame.setAttribute('aria-label', 'Fama')
+	fame.onchange = () => {
+		if (fame.value !== '') void change({ fame: Number(fame.value) as TrackChange['fame'] })
+	}
+	const plays = el('input', { type: 'checkbox' })
+	plays.checked = track.plays
+	plays.disabled = track.status !== 'active'
+	plays.onchange = () => void change({ playable: plays.checked })
+	return el(
+		'li',
+		{ class: track.plays ? 'track' : 'track off' },
+		cover,
+		el(
+			'div',
+			{ class: 'about' },
+			el(
+				'p',
+				{ class: 'title' },
+				track.title,
+				track.manual ? el('span', { class: 'tag', text: 'manual', title: 'Cambiada a mano: el script no la toca' }) : null,
+				track.status !== 'active' ? el('span', { class: 'tag off', text: 'retirada' }) : null,
+			),
+			el('p', { class: 'meta', text: [track.artist, track.album].filter(Boolean).join(' · ') }),
+			track.fameReason ? el('p', { class: 'reason', text: track.fameReason }) : null,
+			el('p', { class: 'meta', text: `👍 ${track.likes} · 👎 ${track.dislikes} · vista ${track.shown}` }),
+		),
+		el(
+			'div',
+			{ class: 'controls' },
+			track.preview ? previewButton(track.preview) : el('span', { class: 'muted', text: 'Sin muestra' }),
+			el('label', { text: 'Fama' }, fame),
+			el('label', { class: 'switch' }, plays, 'Se juega'),
+			track.link ? el('a', { href: track.link, text: 'Ver en el proveedor' }) : null,
+			message,
+		),
+	)
 }
 
 async function loadList(list: HTMLElement, detail: HTMLElement) {
@@ -426,17 +564,27 @@ function readAnswer(kind: string, input: HTMLInputElement | HTMLSelectElement): 
 }
 
 let playing: HTMLAudioElement | null = null
+/** The button of the preview playing, to reset its label when another one starts */
+let playingButton: HTMLButtonElement | null = null
+
+function stopPreview() {
+	stopClip()
+	playing?.pause()
+	playing = null
+	if (playingButton) playingButton.textContent = '▶ Escuchar'
+	playingButton = null
+}
 
 /** Plays the stored preview; the CSP allows media only from Apple's preview host */
 function previewButton(url: string): HTMLButtonElement {
 	const button = el('button', { class: 'ghost', type: 'button', text: '▶ Escuchar' })
 	button.onclick = () => {
 		if (playing) {
-			playing.pause()
-			playing = null
-			button.textContent = '▶ Escuchar'
-			return
+			const same = playingButton === button
+			stopPreview()
+			if (same) return
 		}
+		playingButton = button
 		if (url === DEMO_CLIP) {
 			unlockSound()
 			return playClip(url)

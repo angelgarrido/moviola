@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerType, QuestionKind, QuestionPurpose, Topic } from '../model'
-import { parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackPick, parseWrite, quoteIsOnPage } from '../outputs'
+import { parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackFame, parseWrite, quoteIsOnPage } from '../outputs'
 
 const entities = ['film-1', 'person-2']
 
@@ -214,18 +214,30 @@ describe('the plan step: is each fact worth a question, and how', () => {
 	})
 })
 
-describe('the soundtrack pick: one of the candidates, by number', () => {
+describe('the soundtrack fame: one whole 0–3 per listed track, or nothing', () => {
+	const v = (track: unknown, fame: unknown, reason: unknown = 'Known.') => ({ track, fame, reason })
+	it('reads one fame per track in the list order, as indexes from 0, whatever order the answer has', () => {
+		expect(parseSoundtrackFame({ tracks: [v(2, 3, ' Eye of the Tiger is a hit. '), v(1, 0, 'A score cue.'), v(3, 2)] }, 3)).toEqual([
+			{ fame: 0, reason: 'A score cue.' },
+			{ fame: 3, reason: 'Eye of the Tiger is a hit.' },
+			{ fame: 2, reason: 'Known.' },
+		])
+	})
 	it.each([
-		['a candidate, as an index from 0', { belongs: true, track: 3, reason: ' The theme. ' }, { track: 2, reason: 'The theme.' }],
-		['none from the film', { belongs: false, track: 0, reason: 'Another film of that name.' }, { track: null, reason: 'Another film of that name.' }],
-		['a number below the list', { belongs: true, track: 0, reason: 'x' }, null],
-		['a number past the list', { belongs: true, track: 4, reason: 'x' }, null],
-		['a number that is not whole', { belongs: true, track: 1.5, reason: 'x' }, null],
-		['an empty reason', { belongs: true, track: 1, reason: ' ' }, null],
-		['a reason over 200 characters', { belongs: true, track: 1, reason: 'x'.repeat(201) }, null],
-		['no belongs', { track: 1, reason: 'x' }, null],
-		['no object', 'track 1', null],
-	])('reads %s', (_, answer, expected) => {
-		expect(parseSoundtrackPick(answer, 3)).toEqual(expected)
+		['a track missing', { tracks: [v(1, 3), v(2, 2)] }],
+		['a track twice', { tracks: [v(1, 3), v(1, 2), v(3, 1)] }],
+		['a track not on the list', { tracks: [v(1, 3), v(2, 2), v(4, 1)] }],
+		['an extra track', { tracks: [v(1, 3), v(2, 2), v(3, 1), v(4, 1)] }],
+		['a fame of 4', { tracks: [v(1, 4), v(2, 2), v(3, 1)] }],
+		['a fame below 0', { tracks: [v(1, -1), v(2, 2), v(3, 1)] }],
+		['a fame that is not whole', { tracks: [v(1, 1.5), v(2, 2), v(3, 1)] }],
+		['a fame as text', { tracks: [v(1, '2'), v(2, 2), v(3, 1)] }],
+		['an empty reason', { tracks: [v(1, 3, ' '), v(2, 2), v(3, 1)] }],
+		['a reason over 200 characters', { tracks: [v(1, 3, 'x'.repeat(201)), v(2, 2), v(3, 1)] }],
+		['a verdict that is no object', { tracks: [3, v(2, 2), v(3, 1)] }],
+		['no list', { fame: 3 }],
+		['no object', 'fame 3'],
+	])('drops the whole answer with %s', (_, answer) => {
+		expect(parseSoundtrackFame(answer, 3)).toBeNull()
 	})
 })
