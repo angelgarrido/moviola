@@ -22,7 +22,7 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone, TrackInfo } from './types'
+import type { ActorKind, BankEmoji, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone, TrackInfo } from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = {
@@ -86,10 +86,11 @@ export interface Deps {
 	/** A clip from the film's soundtrack, or null. Without it no turn is a soundtrack turn. */
 	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 	/**
-	 * The film's plot in emojis from the question bank, with its bank id for the results screen's votes,
-	 * or null. Without it no turn is an «Emojis» turn.
+	 * The film's emoji questions from the question bank (its title, its plot, or both), each with its bank
+	 * id for the results screen's votes; empty or null when it has none. The turn picks one by weight.
+	 * Without it no turn is an «Emojis» turn.
 	 */
-	emojis?: (film: { id: number }) => Promise<{ id: string; emojis: string } | null>
+	emojis?: (film: { id: number }) => Promise<BankEmoji[] | null>
 	/**
 	 * The TMDB ids of the films the bank has content for, per looked-up kind. With it, an «Emojis», «Quiz»
 	 * or «Curiosidades» turn draws one of them that fits the chosen categories: few films have that content, and a film
@@ -2070,8 +2071,11 @@ export class Game {
 				return { levels: soundtrackClue(clip, detail, movie), review, ...(clip.track ? { track: clip.track } : {}) }
 			}
 			if (kind === 'emoji') {
-				const plot = await this.deps.emojis!({ id: movie.id })
-				return plot ? { levels: emojiClue(plot.emojis, detail), review: [{ id: plot.id, text: plot.emojis, answer: movie.title }] } : null
+				const found = await this.deps.emojis!({ id: movie.id })
+				const fit = (Array.isArray(found) ? found : []).filter((e) => typeof e?.emojis === 'string' && (e.variant === 'title' || e.variant === 'plot'))
+				// One of the film's variants by weight (its votes), as every bank question is drawn
+				const [plot] = pickBank(fit, 1, () => false, this.deps.random)
+				return plot ? { levels: emojiClue(plot.emojis, plot.variant, detail), review: [{ id: plot.id, text: plot.emojis, answer: movie.title }] } : null
 			}
 			const found = await this.deps.turnQuestions!({ id: movie.id })
 			return kind === 'quiz' ? this.quizLevels(movie, found?.quiz) : this.curiosityLevels(movie, detail, found?.curiosities)

@@ -6,7 +6,7 @@
 // still recognise it. Status changes leave the content, and so the fingerprint, alone.
 
 import { questionHash } from './fingerprint.js'
-import { Difficulty, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, validateBody } from './model.js'
+import { Difficulty, type EmojiVariant, emojiVariant, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, validateBody } from './model.js'
 import type { EntityItem, FactItem } from './store.js'
 import { normalise } from './text.js'
 
@@ -53,6 +53,8 @@ export interface AdminRow {
 	answer: string
 	film: string
 	difficulty: Difficulty
+	/** For an emoji question: what its emojis draw (older ones are plots) */
+	variant?: EmojiVariant
 	shown: number
 	likes: number
 	dislikes: number
@@ -210,6 +212,7 @@ export function listQuestions(questions: Question[], names: Record<string, strin
 		answer: shownAnswer(q.body),
 		film: names[q.about] ?? q.about,
 		difficulty: q.difficulty,
+		...(q.body.kind === QuestionKind.Emoji ? { variant: emojiVariant(q.body) } : {}),
 		shown: q.shown,
 		likes: q.likes,
 		dislikes: q.dislikes,

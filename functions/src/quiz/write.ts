@@ -5,8 +5,21 @@
 // their plan, so nothing is planned or written twice.
 
 import { bookSpend, type WriteJob } from './collect.js'
-import { type EmojiSummary, emojiEntity } from './emoji.js'
-import { AnswerType, CreatedBy, Domain, EntityKind, type Question, type QuestionBody, QuestionCategory, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType } from './model.js'
+import { type EmojiSummary, type EmojiVariantOutcome, emojiEntity } from './emoji.js'
+import {
+	AnswerType,
+	CreatedBy,
+	Domain,
+	type EmojiVariant,
+	EntityKind,
+	type Question,
+	type QuestionBody,
+	QuestionCategory,
+	QuestionKind,
+	QuestionPurpose,
+	QuestionStatus,
+	QuestionType,
+} from './model.js'
 import { type CheckVerdict, type FactPlan, WORTH_WRITING } from './outputs.js'
 import { type RouterDeps, runTask } from './router.js'
 import { selectFacts } from './select.js'
@@ -308,16 +321,16 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps, spent = { usag
  * are in), with both steps' spend in one summary and booked on the film and the day. A stop (budget or
  * provider limit) ends it early, books what was spent and leaves the film waiting.
  */
-export async function writeWithEmoji(job: WriteJob, deps: WriteDeps): Promise<WriteSummary & { emoji?: EmojiSummary['outcome'] }> {
+export async function writeWithEmoji(job: WriteJob, deps: WriteDeps): Promise<WriteSummary & { emoji?: EmojiSummary['outcome']; emojiVariants?: Partial<Record<EmojiVariant, EmojiVariantOutcome>> }> {
 	const spent = { usage: emptyUsage() }
 	try {
 		const summary = await writeEntity(job, deps, spent)
 		if (summary.outcome !== 'done') return summary
 		const emoji = await emojiEntity(job, deps)
 		const usage = mergeUsage(summary.usage, emoji.usage ?? emptyUsage())
-		const emojiStored = emoji.outcome === 'done' || emoji.outcome === 'fixed' ? 1 : 0
+		const emojiStored = emoji.outcome === 'checked' ? emoji.stored : 0
 		const costUsd = await bookSpend(deps, job.entity, usage, summary.passed + summary.fixed + emojiStored)
-		return { ...summary, usage, costUsd, emoji: emoji.outcome }
+		return { ...summary, usage, costUsd, emoji: emoji.outcome, ...(emoji.outcome === 'checked' ? { emojiVariants: emoji.variants } : {}) }
 	} catch (error) {
 		const stopped = await handlePause(error, deps.store, deps.now())
 		if (!stopped) throw error

@@ -32,7 +32,7 @@ export enum QuizTask {
 	Quote = 'quote',
 	/** Which Spanish line on a Wikiquote page is the dub of a famous original one */
 	Dub = 'dub',
-	/** A film's plot in a few emojis */
+	/** A film's title and its plot, each in a few emojis */
 	Emoji = 'emoji',
 	/** A year's notable events, picked from its Wikipedia page, for the hint under a year question */
 	YearEvents = 'yearEvents',
@@ -100,7 +100,7 @@ export const TASKS = {
 		effort: 'medium',
 		maxOutputTokens: 8000,
 		timeoutMs: 120_000,
-		prompt: 'check.v4.md',
+		prompt: 'check.v5.md',
 		schema: CHECK_SCHEMA,
 		parse: (json, questionCount: number) => parseCheck(json, questionCount),
 	}),
@@ -135,7 +135,7 @@ export const TASKS = {
 		effort: 'medium',
 		maxOutputTokens: 2000,
 		timeoutMs: 60_000,
-		prompt: 'emoji.v1.md',
+		prompt: 'emoji.v2.md',
 		schema: EMOJI_SCHEMA,
 		parse: (json, _context: null) => parseEmoji(json),
 	}),

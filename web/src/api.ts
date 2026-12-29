@@ -5,7 +5,7 @@ import type { BankVoteCounts, ContentFilms } from './game'
 import { demoInvite, ROOM_ALPHABET, ROOM_CODE_LENGTH } from './invite'
 import type { BankCuriosity, BankQuestion, YearHint } from './lightning'
 import { DEMO_CLIP } from './sound'
-import type { Role, SoundtrackClip, Tmdb, TrackInfo } from './types'
+import type { BankEmoji, Role, SoundtrackClip, Tmdb, TrackInfo } from './types'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '')
 export const DEMO = !API_URL || new URLSearchParams(location.search).has('demo')
@@ -93,16 +93,23 @@ export const fetchYearHints = (session: Session, years: number[]): Promise<Recor
 		: post<{ yearHints?: Record<number, YearHint[]> }>('quiz/questions', { films: [], years }, session.token).then((data) => data.yearHints ?? {})
 
 /**
- * A film's plot in emojis for an «Emojis» turn, from the same bank route as the lightning round (its
- * `emojis` field); null when the bank has none. Demo mode: the same made-up emojis for every film.
+ * A film's emoji questions (its title, its plot, or both) for an «Emojis» turn, from the same bank route
+ * as the lightning round (its `emojis` field); empty when the bank has none. An older API without a
+ * variant sends plots. Demo mode: the same made-up title and plot for every film.
  */
-export const fetchEmojiPlot = (session: Session, film: number): Promise<{ id: string; emojis: string } | null> =>
+export const fetchEmojiPlot = (session: Session, film: number): Promise<BankEmoji[]> =>
 	DEMO
-		? Promise.resolve({ id: `demo-${film}-emojis`, emojis: '🕵️🌂🚂💎' })
-		: post<{ emojis?: { id: string; film: number; emojis: string }[] }>('quiz/questions', { films: [film] }, session.token).then((data) => {
-				const plot = Array.isArray(data.emojis) ? data.emojis.find((plot) => plot?.film === film) : undefined
-				return plot && typeof plot.id === 'string' && typeof plot.emojis === 'string' ? { id: plot.id, emojis: plot.emojis } : null
-			})
+		? Promise.resolve([
+				{ id: `demo-${film}-emoji-title`, emojis: '🌊🗼👻', variant: 'title', weight: 1 },
+				{ id: `demo-${film}-emojis`, emojis: '🕵️🌂🚂💎', variant: 'plot', weight: 1 },
+			])
+		: post<{ emojis?: { id: string; film: number; emojis: string; variant?: string; weight?: number }[] }>('quiz/questions', { films: [film] }, session.token).then((data) =>
+				(Array.isArray(data.emojis) ? data.emojis : []).flatMap((e): BankEmoji[] =>
+					e?.film === film && typeof e.id === 'string' && typeof e.emojis === 'string'
+						? [{ id: e.id, emojis: e.emojis, variant: e.variant === 'title' ? 'title' : 'plot', weight: typeof e.weight === 'number' ? e.weight : 1 }]
+						: [],
+				),
+			)
 
 const filmIds = (list: unknown): number[] => (Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
 

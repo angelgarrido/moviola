@@ -38,7 +38,7 @@ flowchart TD
         WR --> CC["Code checks<br/>format, limits, options,<br/>only years as number,<br/>never the film's name when<br/>the film is the answer"]
         CC --> CK["Check · Sonnet<br/>pass, fix the form<br/>or reject the content"]
         CK -->|fix| RC["Code checks again<br/>same rules, same fact,<br/>same answer"]
-        CK --> EM["Emoji · Opus<br/>the plot in 3–6 emojis,<br/>once per film, then the check"]
+        CK --> EM["Emoji · Opus<br/>the title and the plot in emojis,<br/>once per missing variant, then the check"]
     end
 
     F --> P
@@ -109,7 +109,7 @@ Each question gets one of three verdicts, with a reason naming the rule:
 
 The check may fix the form, never the content, and code holds it to that: a fixed question goes through every code check again (the format and limits, only years as `number`, the film's and the person's naming rules) and must keep the same fact (a fix can't name another) and the same answer, compared with `normalise` (the right answer of a choice or open question, the number, the lie of two truths and a lie, the verdict of a true or false; a year may move between `number` and `choice`). If it doesn't, it is dropped and counted as `fixFailed`; there is no second call. A fixed question is stored with `fixedByCheck` (the reason and the check's prompt version), so the review page can tell it apart. The write summary counts `passed`, `fixed`, `rejected` and `fixFailed`, the check's rejections per kind (`rejectedByKind`) and the questions written in a kind their plan didn't suggest (`offPlan`, written and rejected), to see whether the plan's kind choice holds up. What passes is stored with its fact, its sources, its purpose, its estimated difficulty and the model and prompt version that wrote it.
 
-Then, once per film, the **emoji** step (Opus): the film's plot in 3–6 emojis, from its identity and up to five story facts, checked in code (only emoji, no letters, digits or flags), then by the check (Opus, `check.v4.md`: it tells the plot and never pictures the title word by word, so 🦈 alone for «Tiburón» fails; it may fix the emojis, which are kept only if they still pass the emoji rules and answer the same film), and stored as a guess-the-film question for the «Emojis» turn clue.
+Then the **emoji** step (Opus, `emoji.v2.md`), for the variants the film lacks: one call answers both the film's **title** in 1–6 emojis (a rebus) and its **plot** in 3–6 emojis, each with its own difficulty, from its identity and up to five story facts. Each variant is checked in code (only emoji, no letters, digits or flags; a broken one is dropped, not the other), then both go to the check in one call (`check.v5.md`, labelled «Título en emojis» or «Argumento en emojis»: a title must draw the title; a plot tells the story and never pictures the title word by word, so 🦈 alone for «Tiburón» fails; it may fix the emojis, which are kept only if they still pass that variant's rules and answer the same film). Each kept variant is stored as its own guess-the-film question (`body.variant`; older rows without it are plots) for the «Emojis» turn clue. A film with both is never asked again. Films stored before titles existed get theirs with `npm run quiz:emojis` (only missing variants; `--dry-run` prints the films and the estimate).
 
 The **year events** don't either: the owner fills them once with `npm run quiz:year-events -- --stage prod` (one Haiku call per year from 1900, about 127; `--refresh` redoes the years with fewer than 10; see [question-bank.md](question-bank.md#year-events-the-hint-under-a-year-question)), from each year's Spanish Wikipedia page. The lightning round shows one under each «¿En qué año…?» as a hint, the famous ones more often and never the same one twice in a game. The only automatic call is the weekly seed's: while the current year has no events, it collects that year's.
 
@@ -127,7 +127,7 @@ The screen will ask for the questions about the films in its pool, draw them wei
 | Extract | Sonnet | Reads long pages and rewrites facts in our own words; half the price of Opus |
 | Quote | Opus | Chooses famous lines; code checks they are verbatim |
 | Dub | Opus | Picks the Spanish line that matches a famous original one; a loose translation needs judgement, and code checks it is verbatim |
-| Emoji | Opus | Creative: a plot in pictures, guessable but not obvious; one short call per film |
+| Emoji | Opus | Creative: a title and a plot in pictures, guessable but not obvious; one short call per film |
 | Plan | **Haiku** | Short classification; a fortieth of Opus's price |
 | Year events | **Haiku** | Picks up to 20 of a year's events from its Wikipedia page, each with a fame of 1–3; code drops any with the year, a film, words not on the page or no valid fame |
 | Write | Opus | The question's wording and believable wrong options need judgement |

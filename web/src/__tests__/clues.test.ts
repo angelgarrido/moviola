@@ -189,15 +189,15 @@ describe('buildClue', () => {
 
 describe('emojiClue', () => {
 	it('shows the emojis alone, then the genres, then the lead too', () => {
-		expect(emojiClue('🦈🩸🏖️👥', detail)).toEqual([
-			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', extra: [] },
-			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', extra: ['Misterio, Drama'] },
-			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', extra: ['Misterio, Drama', 'Con Ana Uno'] },
+		expect(emojiClue('🦈🩸🏖️👥', 'plot', detail)).toEqual([
+			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', variant: 'plot', extra: [] },
+			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', variant: 'plot', extra: ['Misterio, Drama'] },
+			{ kind: 'emoji', emojis: '🦈🩸🏖️👥', variant: 'plot', extra: ['Misterio, Drama', 'Con Ana Uno'] },
 		])
 	})
 
 	it('never carries the title or the year', () => {
-		const text = JSON.stringify(emojiClue('🦈🩸🏖️👥', detail))
+		const text = JSON.stringify(emojiClue('🦈🩸🏖️👥', 'plot', detail))
 		expect(text).not.toContain('1987')
 		expect(text).not.toContain(movie.title)
 	})

@@ -18,6 +18,9 @@ const KIND_LABELS: Record<AdminKind, string> = {
 	soundtrack: 'Banda sonora',
 }
 const SORT_LABELS: Record<AdminSort, string> = { dislikes: 'Más «no me gusta»', wrong: 'Más «incorrecta»', shown: 'Más vistas', newest: 'Más nuevas' }
+/** What an emoji question draws; one without a variant is an older plot */
+const EMOJI_VARIANT_LABELS: Record<'title' | 'plot', string> = { title: 'Título en emojis', plot: 'Argumento en emojis' }
+
 const DIFFICULTY_LABELS: Record<Difficulty, string> = { easy: 'Fácil', medium: 'Media', hard: 'Difícil' }
 const FEEDBACK_KINDS: Record<string, string> = { frame: 'Fotograma', poster: 'Póster', cast: 'Reparto', tagline: 'Eslogan', synopsis: 'Sinopsis' }
 
@@ -201,7 +204,7 @@ function listRow(row: AdminRow, detail: HTMLElement, list: HTMLElement): HTMLTab
 		{ class: row.status === 'active' ? '' : 'retired' },
 		text,
 		el('td', { text: row.answer }),
-		el('td', { text: KIND_LABELS[row.kind] ?? row.kind }),
+		el('td', { text: row.variant ? EMOJI_VARIANT_LABELS[row.variant] : (KIND_LABELS[row.kind] ?? row.kind) }),
 		el('td', { text: row.film }),
 		el('td', { class: 'n', text: String(row.likes) }),
 		el('td', { class: 'n', text: String(row.dislikes) }),
@@ -267,7 +270,7 @@ function detailView({ question, film, facts }: AdminDetail, detail: HTMLElement,
 	const answer = answerFieldInput(body, answerField)
 	const options = hasOptions ? el('textarea', { value: (body.options as string[]).join('\n'), placeholder: 'Una opción por línea (ninguna o tres)' }) : null
 	const difficulty = select(DIFFICULTY_LABELS, question.difficulty)
-	if (text) form.append(el('label', { text: textField === 'quote' ? 'Frase' : textField === 'emojis' ? 'Emojis' : 'Pregunta' }, text))
+	if (text) form.append(el('label', { text: textField === 'quote' ? 'Frase' : textField === 'emojis' ? EMOJI_VARIANT_LABELS[body.variant === 'title' ? 'title' : 'plot'] : 'Pregunta' }, text))
 	if (answer) form.append(el('label', { text: answerField === 'lie' ? 'Mentira' : 'Respuesta' }, answer))
 	if (body.kind === 'truths') form.append(el('p', { class: 'muted', text: `Verdades: ${(body.truths as string[]).join(' · ')}` }))
 	if (options) form.append(el('label', { text: 'Opciones incorrectas' }, options))

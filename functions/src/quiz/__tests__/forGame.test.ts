@@ -6,6 +6,7 @@ import {
 	CreatedBy,
 	Difficulty,
 	Domain,
+	EmojiVariant,
 	type Question,
 	type QuestionBody,
 	QuestionCategory,
@@ -135,12 +136,26 @@ describe('what the screen gets of a bank question, for the lightning round', () 
 		expect(forGame(question({ kind: QuestionKind.Emoji, emojis: '🦈🩸🏖️👥', answer: 'Tiburón', options: [] }, 'film:578'))).toBeNull()
 	})
 
-	it('the emoji plots go apart, one per film, only for films', () => {
-		const emoji = (id: string, about: string, emojis: string) => question({ kind: QuestionKind.Emoji, emojis, answer: 'x', options: [] }, about, { id, type: QuestionType.EmojiPlot })
+	it('the emoji questions go apart, one per film and variant, only for films; old ones without a variant are plots', () => {
+		const emoji = (id: string, about: string, emojis: string, extra: { variant?: EmojiVariant; likes?: number; dislikes?: number; shown?: number } = {}) => {
+			const { variant, ...counts } = extra
+			return question({ kind: QuestionKind.Emoji, emojis, answer: 'x', options: [], ...(variant ? { variant } : {}) }, about, { id, type: QuestionType.EmojiPlot, ...counts })
+		}
 		const trivia = question({ kind: QuestionKind.TrueFalse, text: 'x', answer: true }, 'film:578', { id: 't' })
-		expect(emojiPlots([emoji('a', 'film:578', '🦈🩸🏖️👥'), emoji('b', 'film:578', '🦈🚤🎣'), emoji('c', 'person:1', '🎬🎬🎬'), trivia, emoji('d', 'film:603', '💊🕶️🐇')])).toEqual([
-			{ id: 'a', film: 578, emojis: '🦈🩸🏖️👥' },
-			{ id: 'd', film: 603, emojis: '💊🕶️🐇' },
+		expect(
+			emojiPlots([
+				emoji('a', 'film:578', '🦈🩸🏖️👥'),
+				emoji('b', 'film:578', '🦈🚤🎣', { variant: EmojiVariant.Plot }),
+				emoji('t1', 'film:578', '🦈', { variant: EmojiVariant.Title, likes: 3, dislikes: 1, shown: 4 }),
+				emoji('c', 'person:1', '🎬🎬🎬'),
+				trivia,
+				emoji('d', 'film:603', '💊🕶️🐇'),
+			]),
+		).toEqual([
+			{ id: 'a', film: 578, emojis: '🦈🩸🏖️👥', variant: EmojiVariant.Plot, weight: 0.6, difficulty: Difficulty.Medium },
+			// Weighed by its votes, as every bank question: (3 + 1) / (3 + 1 + 2)
+			{ id: 't1', film: 578, emojis: '🦈', variant: EmojiVariant.Title, weight: 4 / 6, difficulty: Difficulty.Medium },
+			{ id: 'd', film: 603, emojis: '💊🕶️🐇', variant: EmojiVariant.Plot, weight: 0.6, difficulty: Difficulty.Medium },
 		])
 	})
 

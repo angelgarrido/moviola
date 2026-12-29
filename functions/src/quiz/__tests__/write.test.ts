@@ -398,8 +398,8 @@ describe('the write and check prompts', () => {
 	})
 
 	it('the check judges whether the kind fits and whether the wrong options are plausible', () => {
-		expect(TASKS[QuizTask.Check].prompt).toBe('check.v4.md')
-		const prompt = read('check.v4.md')
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v5.md')
+		const prompt = read('check.v5.md')
 		expect(prompt).toMatch(/Its kind fits the fact/)
 		expect(prompt).toMatch(/same magnitude/)
 		expect(prompt).toMatch(/lie sounds just as likely/)
@@ -407,7 +407,7 @@ describe('the write and check prompts', () => {
 	})
 
 	it('the check rejects content problems and fixes only the form, keeping the answer', () => {
-		const prompt = read('check.v4.md')
+		const prompt = read('check.v5.md')
 		for (const verdict of ['`pass`', '`fix`', '`reject`']) expect(prompt).toContain(verdict)
 		expect(prompt).toMatch(/more than one right answer/)
 		expect(prompt).toMatch(/Keep the same fact and the same answer/)
@@ -427,7 +427,9 @@ describe('what a write run spent, the emoji step included', () => {
 		const withEmoji = {
 			...provider,
 			complete: (request: LlmRequest) =>
-				request.user.startsWith('Film:') ? Promise.resolve({ json: { emojis: '🦈🏊🚤' }, stopReason: 'end_turn', inputTokens: 100, outputTokens: 50 }) : provider.complete(request),
+				request.user.startsWith('Film:')
+					? Promise.resolve({ json: { plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } }, stopReason: 'end_turn', inputTokens: 100, outputTokens: 50 })
+					: provider.complete(request),
 		}
 		return { store, deps: { ...deps, router: { ...deps.router, providers: { anthropic: withEmoji }, loadPrompt: (file: string) => templates[file.split('.')[0]] } } }
 	}
@@ -441,7 +443,7 @@ describe('what a write run spent, the emoji step included', () => {
 			searches: 0,
 		}
 		const cost = (200 * 4 + 100 * 20 + 200 * 2 + 100 * 10 + 100 * 0.1 + 50 * 0.5) / 1_000_000
-		expect(summary).toMatchObject({ outcome: 'done', passed: 1, emoji: 'done', usage })
+		expect(summary).toMatchObject({ outcome: 'done', passed: 1, emoji: 'checked', emojiVariants: { plot: { outcome: 'done' } }, usage })
 		expect(summary.outcome === 'done' && summary.costUsd).toBeCloseTo(cost)
 		expect(store.data.runs.get('film:578')?.lastCostUsd).toBeCloseTo(cost)
 		expect(store.data.runs.get('film:578')?.costUsd).toBeCloseTo(cost)

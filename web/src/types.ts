@@ -11,6 +11,17 @@ export type Tone = 'good' | 'bad' | 'info'
 
 /** How the film is shown for guessing: the classic frame or one of the quiz clues */
 export type PosterEffect = 'blur' | 'tiles' | 'spotlight' | 'zoom' | 'duotone'
+/** What an «Emojis» clue draws: the film's title (a rebus) or its plot */
+export type EmojiVariant = 'title' | 'plot'
+
+/** One of a film's emoji questions from the bank, as the screen gets it; `weight` is its votes so far */
+export interface BankEmoji {
+	id: string
+	emojis: string
+	variant: EmojiVariant
+	weight: number
+}
+
 export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities'
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
@@ -44,8 +55,8 @@ export type Clue =
 	| { kind: 'synopsis'; text: string; extra: string[] }
 	/** Played on the screen only. No store link: its address names the album, and so the film. */
 	| { kind: 'soundtrack'; audio: { url: string; by: string }; extra: string[] }
-	/** The plot in emojis, from the question bank */
-	| { kind: 'emoji'; emojis: string; extra: string[] }
+	/** The title or the plot in emojis, from the question bank; `variant` says which, for the kicker */
+	| { kind: 'emoji'; emojis: string; variant: EmojiVariant; extra: string[] }
 	/**
 	 * «Quiz»: a bank question about the film, answered with one of the options (A–D, or fewer). `answer`,
 	 * the right option's index, only once the team has answered (or, aloud, once a rival uncovers it).

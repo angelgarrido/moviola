@@ -1321,7 +1321,7 @@ describe('emoji turns («Emojis»)', () => {
 		const asked: number[] = []
 		const emojis: Deps['emojis'] = (film) => {
 			asked.push(film.id)
-			return answer().then((plot) => (plot ? { id: `e${film.id}`, emojis: plot } : null))
+			return answer().then((plot) => (plot ? [{ id: `e${film.id}`, emojis: plot, variant: 'plot', weight: 1 }] : null))
 		}
 		const game = await newGame({ clues: ['emoji'], ...options }, 2, { emojis, ...(random ? { random } : {}) })
 		return { ...game, asked }
@@ -1331,8 +1331,38 @@ describe('emoji turns («Emojis»)', () => {
 		const { game, s, asked } = await emojiGame(async () => PLOT)
 		expect(asked).toEqual([secret(game).id])
 		expect(s.phase).toBe('guess')
-		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, extra: [] })
+		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, variant: 'plot', extra: [] })
 		expect(s.frame).toBeUndefined()
+	})
+
+	describe("a film with its title and its plot in emojis: one is picked by the bank's weight", () => {
+		const both: Deps['emojis'] = async (film) => [
+			{ id: `t${film.id}`, emojis: '🦈', variant: 'title', weight: 1 },
+			{ id: `p${film.id}`, emojis: PLOT, variant: 'plot', weight: 3 },
+		]
+		it.each([
+			[0.1, 'title', '🦈'],
+			[0.3, 'plot', PLOT],
+			[0.99, 'plot', PLOT],
+		] as const)('a draw of %s shows the %s', async (draw, variant, emojis) => {
+			const { game, s } = await newGame({ clues: ['emoji'], rounds: 1 }, 2, { emojis: both, random: () => draw })
+			expect(s.phase).toBe('guess')
+			expect(s.clue).toEqual({ kind: 'emoji', emojis, variant, extra: [] })
+			// The title travels only as emojis: never its text, nor the year, while it can be guessed
+			const film = secret(game)
+			expect(JSON.stringify(s)).not.toContain(film.title)
+			expect(JSON.stringify(s.clue)).not.toContain(String(film.year))
+		})
+
+		it('a variant with no weight left is never picked, and an unknown variant is ignored', async () => {
+			const odd: Deps['emojis'] = async (film) => [
+				{ id: `t${film.id}`, emojis: '🦈', variant: 'title', weight: 0 },
+				{ id: `x${film.id}`, emojis: '🦈🦈🦈', variant: 'poster' as never, weight: 5 },
+				{ id: `p${film.id}`, emojis: PLOT, variant: 'plot', weight: 1 },
+			]
+			const { s } = await newGame({ clues: ['emoji'], rounds: 1 }, 2, { emojis: odd, random: () => 0.01 })
+			expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, variant: 'plot', extra: [] })
+		})
 	})
 
 	it('adds the genres with «Más pista» and the lead with the last clue, for 3, 2 and 1 points, guessed as any turn', async () => {
@@ -1402,7 +1432,7 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 		}
 		const emojis: Deps['emojis'] = async (film) => {
 			asked.push(film.id)
-			return film.id === listed ? { id: `e${film.id}`, emojis: PLOT } : null
+			return film.id === listed ? [{ id: `e${film.id}`, emojis: PLOT, variant: 'plot', weight: 1 }] : null
 		}
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.01, played: new Set(), onChange: () => {}, emojis, contentFilms }, 'TEST1')
 		ref = game as unknown as { pool: { id: number }[] }
@@ -1416,7 +1446,7 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 		const { game, s, asked, listed } = await listedGame()
 		expect(secret(game).id).toBe(listed())
 		expect(asked).toEqual([listed()])
-		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, extra: [] })
+		expect(s.clue).toEqual({ kind: 'emoji', emojis: PLOT, variant: 'plot', extra: [] })
 		expect((game as unknown as { pool: { id: number }[] }).pool.some((movie) => movie.id === listed())).toBe(false)
 	})
 
@@ -1463,7 +1493,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 	}
 
 	async function listedGame(listed: number[], options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
-		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? { id: `e${film.id}`, emojis: PLOT } : null)
+		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? [{ id: `e${film.id}`, emojis: PLOT, variant: 'plot', weight: 1 }] : null)
 		const contentFilms: Deps['contentFilms'] = async () => ({ emoji: listed, quiz: [], curiosities: [] })
 		return newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false, clues: ['emoji'], ...options }, 2, { tmdb: catalog(10), emojis, contentFilms, ...deps })
 	}
@@ -1517,7 +1547,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 			asked.push(cats)
 			return { emoji: [305, 410, 515, 601], quiz: [], curiosities: [] }
 		}
-		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => ({ id: 'e1', emojis: PLOT }) })
+		const { game, s } = await listedGame([], { cats: [0] }, { contentFilms, emojis: async () => [{ id: 'e1', emojis: PLOT, variant: 'plot', weight: 1 }] })
 		await playTurns(game, 8)
 		expect(s.phase).toBe('end')
 		await game.start()
@@ -1538,7 +1568,7 @@ describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)
 		}
 		const emojis: Deps['emojis'] = async () => {
 			asked.push('emoji')
-			return plot ? { id: 'e1', emojis: plot } : null
+			return plot ? [{ id: 'e1', emojis: plot, variant: 'plot', weight: 1 }] : null
 		}
 		const game = await newGame({ clues: ['soundtrack', 'emoji'] }, 2, { soundtrack, emojis, random: () => draw })
 		return { ...game, asked }
@@ -3461,7 +3491,7 @@ describe('the results screen lists the bank content of the turns too, to vote on
 	it("lists an «Emojis» turn's plot, with its film as the answer", async () => {
 		const sent: unknown[][] = []
 		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
-		const emojis: Deps['emojis'] = async (film) => ({ id: `e${film.id}`, emojis: '🦈🩸🏖️👥' })
+		const emojis: Deps['emojis'] = async (film) => [{ id: `e${film.id}`, emojis: '🦈🩸🏖️👥', variant: 'plot', weight: 1 }]
 		const { game, s } = await newGame({ clues: ['emoji'], rounds: 1 }, 1, { bank, emojis })
 		const films = await playTurnsToEnd(game, s)
 		expect(s.bankReview).toEqual(films.map((f) => ({ id: `e${f.id}`, text: '🦈🩸🏖️👥', answer: f.title, film: expect.objectContaining({ title: f.title }), votes: { like: 0, wrong: 0, dislike: 0 } })))
@@ -3668,7 +3698,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	const TRACK = { title: 'Tema principal', artist: 'Lola Compositora', album: 'Banda sonora original', artwork: 'https://is1-ssl.mzstatic.com/image/a/300x300bb.jpg' }
 	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes', track: TRACK }
 	const soundtrack: Deps['soundtrack'] = async () => CLIP
-	const emojis: Deps['emojis'] = async () => ({ id: 'e1', emojis: '🦈🌊🚤' })
+	const emojis: Deps['emojis'] = async () => [{ id: 'e1', emojis: '🦈🌊🚤', variant: 'plot', weight: 1 }]
 	const turnQuestions: Deps['turnQuestions'] = async (film) => ({
 		quiz: [{ id: `q${film.id}`, film: film.id, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } }],
 		curiosities: [],

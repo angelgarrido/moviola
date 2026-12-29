@@ -27,6 +27,8 @@ export interface AdminRow {
 	answer: string
 	film: string
 	difficulty: Difficulty
+	/** For an emoji question: what its emojis draw */
+	variant?: 'title' | 'plot'
 	shown: number
 	likes: number
 	dislikes: number
@@ -163,7 +165,7 @@ const demoQuestions: AdminQuestion[] = [
 	),
 	demoQuestion('q2', 'trivia', { kind: 'number', text: '¿Cuántas semanas duró el rodaje?', answer: 9 }, { shown: 7, wrong: 3 }),
 	demoQuestion('q3', 'quote', { kind: 'quote', quote: 'La luz siempre vuelve, <b>aunque tarde</b>.', answer: 'La sombra del faro', options: [] }, { shown: 3, likes: 2 }),
-	demoQuestion('q4', 'emoji-plot', { kind: 'emoji', emojis: '🌊🗼👻', answer: 'La sombra del faro', options: [] }, { status: 'hidden', dislikes: 6, shown: 9 }),
+	demoQuestion('q4', 'emoji-plot', { kind: 'emoji', emojis: '🌊🗼👻', answer: 'La sombra del faro', options: [], variant: 'title' }, { status: 'hidden', dislikes: 6, shown: 9 }),
 	demoQuestion('q5', 'soundtrack', {
 		kind: 'audio',
 		track: { provider: 'itunes', id: '1', title: 'Tema del faro', artist: 'Orquesta de prueba', preview: 'demo:tune' },
@@ -195,6 +197,7 @@ const demo: AdminApi = {
 				answer: shownAnswer(q.body),
 				film: 'La sombra del faro',
 				difficulty: q.difficulty,
+				...(q.body.kind === 'emoji' ? { variant: q.body.variant === 'title' ? ('title' as const) : ('plot' as const) } : {}),
 				shown: q.shown,
 				likes: q.likes,
 				dislikes: q.dislikes,
