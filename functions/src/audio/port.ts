@@ -21,6 +21,8 @@ export interface SoundtrackTrack {
 	link: string
 	/** The album's cover on the provider, shown once the film is guessed; missing for tracks kept before it */
 	artwork?: string
+	/** How the provider ranked it against the film's other tracks (higher is better); never stored */
+	score?: number
 }
 
 export interface AudioProvider {

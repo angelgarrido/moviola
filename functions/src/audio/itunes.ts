@@ -9,9 +9,10 @@ type Get = (url: string) => Promise<Response>
 /**
  * iTunes searched through `get`: songs by title first, then the film's albums and their tracks. An
  * answer that is not OK is an error, not "no soundtrack": the game treats both the same, but the
- * prefetch reports them apart and can try a failed film again.
+ * prefetch reports them apart and can try a failed film again. `max` is how many tracks to give: the
+ * re-rank asks for every candidate, to find the score of the one the bank plays now.
  */
-export function itunesWith(get: Get): AudioProvider {
+export function itunesWith(get: Get, { max = 3 }: { max?: number } = {}): AudioProvider {
 	async function results(url: string): Promise<ItunesSong[]> {
 		const response = await get(url)
 		if (!response.ok) throw new Error(`iTunes answered ${response.status}`)
@@ -21,12 +22,12 @@ export function itunesWith(get: Get): AudioProvider {
 	return {
 		async soundtracks(film) {
 			for (const term of itunesTerms(film)) {
-				const tracks = pickSoundtrackTracks(await results(itunesSearchUrl(term)), film)
+				const tracks = pickSoundtrackTracks(await results(itunesSearchUrl(term)), film, max)
 				if (tracks.length) return tracks
 			}
 			for (const term of itunesAlbumTerms(film)) {
 				for (const album of pickSoundtrackAlbums(await results(itunesAlbumSearchUrl(term)), film)) {
-					const tracks = pickSoundtrackTracks(await results(itunesLookupUrl(album)), film)
+					const tracks = pickSoundtrackTracks(await results(itunesLookupUrl(album)), film, max)
 					if (tracks.length) return tracks
 				}
 			}
