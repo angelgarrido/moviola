@@ -220,8 +220,11 @@ export const emojiVariant = (body: { variant?: EmojiVariant }): EmojiVariant => 
 
 /** How many emojis tell a plot: fewer is a guess, more is a rebus */
 export const EMOJI_COUNT = { min: 3, max: 6 }
-/** A title can be one word, so one emoji may draw it (⬆️ for «Up»); more than six is no longer a title */
-export const EMOJI_TITLE_COUNT = { min: 1, max: 6 }
+/**
+ * A title takes at least two pieces: one literal pictogram of its main word (🦇 for «Batman») is a
+ * giveaway, not a puzzle. Whether two are still too literal is the check's call; more than six is no longer a title.
+ */
+export const EMOJI_TITLE_COUNT = { min: 2, max: 6 }
 
 /** What may make up one emoji: pictographs and the joiners, selectors, skin tones and tags that build them */
 const EMOJI_PART = /^(?:\p{Extended_Pictographic}|\u200D|\uFE0E|\uFE0F|[\u{1F3FB}-\u{1F3FF}]|[\u{E0020}-\u{E007F}])+$/u

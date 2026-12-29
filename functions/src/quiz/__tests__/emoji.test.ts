@@ -33,7 +33,8 @@ describe('the plot in emojis: which strings pass', () => {
 
 	it.each([
 		['a plot needs three', { variant: EmojiVariant.Plot, emojis: '⬆️' }, ['emojis: 3 to 6']],
-		['a title may be one emoji', { variant: EmojiVariant.Title, emojis: '⬆️' }, []],
+		['a title needs two: one literal pictogram gives it away', { variant: EmojiVariant.Title, emojis: '🦇' }, ['emojis: 2 to 6']],
+		['a title of two pieces passes', { variant: EmojiVariant.Title, emojis: '⬆️🎈' }, []],
 		['an old body without a variant is a plot', { emojis: '⬆️' }, ['emojis: 3 to 6']],
 		['an unknown variant', { variant: 'poster', emojis: '🦈🏊🚤' }, ['variant: title or plot']],
 	])('an emoji body by variant: %s', (_, body, problems) => {
@@ -50,17 +51,18 @@ describe('the emoji task output', () => {
 	const clue = (emojis: string, difficulty = 'medium') => ({ emojis, difficulty })
 
 	it('keeps both valid variants, without the spaces, each with its difficulty', () => {
-		expect(parseEmoji({ title: clue('🦈', 'easy'), plot: clue('🦈 🏊 🚤', 'hard') })).toEqual({
-			title: { emojis: '🦈', difficulty: Difficulty.Easy },
+		expect(parseEmoji({ title: clue('⚔️🌌', 'easy'), plot: clue('🦈 🏊 🚤', 'hard') })).toEqual({
+			title: { emojis: '⚔️🌌', difficulty: Difficulty.Easy },
 			plot: { emojis: '🦈🏊🚤', difficulty: Difficulty.Hard },
 		})
 	})
 
 	it.each([
 		['a title with letters', { title: clue('JAWS'), plot: clue('🦈🏊🚤') }, 'plot'],
-		['a plot of two', { title: clue('🦈'), plot: clue('🦈🌊') }, 'title'],
+		['a plot of two', { title: clue('⚔️🌌'), plot: clue('🦈🌊') }, 'title'],
+		['a title of one emoji (🦇 for «Batman»)', { title: clue('🦇'), plot: clue('🦇🌃🃏') }, 'plot'],
 		['a title of seven', { title: clue('🦈🌊🚤🏊🎣🔫💥'), plot: clue('🦈🏊🚤') }, 'plot'],
-		['a plot without a difficulty', { title: clue('🦈'), plot: { emojis: '🦈🏊🚤' } }, 'title'],
+		['a plot without a difficulty', { title: clue('⚔️🌌'), plot: { emojis: '🦈🏊🚤' } }, 'title'],
 		['a missing title', { plot: clue('🦈🏊🚤') }, 'plot'],
 	])('drops only the broken variant: %s', (_, json, kept) => {
 		expect(Object.keys(parseEmoji(json) ?? {})).toEqual([kept])
@@ -85,6 +87,13 @@ describe('the emoji task output', () => {
 		expect(prompt).toContain('`plot`')
 		expect(prompt).toContain('`difficulty`')
 		expect(prompt).toMatch(/Never spell or picture the title/)
+	})
+
+	it('the prompt asks for a title that takes a moment of thought, never one literal pictogram of its main word', () => {
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'emoji.v2.md'), 'utf8')
+		expect(prompt).toContain('2 to 6')
+		expect(prompt).toMatch(/single literal pictogram/)
+		expect(prompt).toContain('🦇')
 	})
 })
 
@@ -119,6 +128,9 @@ describe('the check prompt judges emoji plots', () => {
 		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v5.md'), 'utf8')
 		expect(prompt).toContain('«Título en emojis»')
 		expect(prompt).toMatch(/picturing the title is the point/)
+		expect(prompt).toMatch(/reject a title clue that a single literal pictogram of its main word gives away/i)
+		expect(prompt).toContain('🦇')
+		expect(prompt).toMatch(/tells the story, not a picture of the title/)
 	})
 })
 
@@ -150,7 +162,7 @@ const storedEmoji = (id: string, emojis: string, variant?: EmojiVariant) =>
 
 describe('the emoji step for a film', () => {
 	it('stores the title and the plot as two guess-the-film questions, each with its id, variant and difficulty', async () => {
-		const { store, provider, deps } = await setup({ title: { emojis: '🦈', difficulty: 'easy' }, plot: { emojis: '🦈🏊‍♀️🚤🎣', difficulty: 'hard' } }, PASS_BOTH)
+		const { store, provider, deps } = await setup({ title: { emojis: '⚔️🌌', difficulty: 'easy' }, plot: { emojis: '🦈🏊‍♀️🚤🎣', difficulty: 'hard' } }, PASS_BOTH)
 		await store.putFact({
 			id: 'f1',
 			entity: 'film:578',
@@ -170,14 +182,14 @@ describe('the emoji step for a film', () => {
 		expect(summary).toEqual({
 			outcome: 'checked',
 			stored: 2,
-			variants: { title: { outcome: 'done', emojis: '🦈' }, plot: { outcome: 'done', emojis: '🦈🏊‍♀️🚤🎣' } },
+			variants: { title: { outcome: 'done', emojis: '⚔️🌌' }, plot: { outcome: 'done', emojis: '🦈🏊‍♀️🚤🎣' } },
 			usage: USAGE_BOTH,
 		})
 		expect(provider.requests[0].user).toContain('Tiburón (Jaws, 1975)')
 		expect(provider.requests[0].user).toContain('Un tiburón aterroriza una playa.')
 		// One check call for both, each labelled so the check judges it by its own criteria
 		expect(provider.requests).toHaveLength(2)
-		expect(provider.requests[1].user).toContain('0. Título en emojis: 🦈')
+		expect(provider.requests[1].user).toContain('0. Título en emojis: ⚔️🌌')
 		expect(provider.requests[1].user).toContain('1. Argumento en emojis: 🦈🏊‍♀️🚤🎣')
 		const common = {
 			about: 'film:578',
@@ -194,7 +206,7 @@ describe('the emoji step for a film', () => {
 			...common,
 			id: 'e1',
 			difficulty: Difficulty.Easy,
-			body: { kind: QuestionKind.Emoji, emojis: '🦈', answer: 'Tiburón', options: [], variant: EmojiVariant.Title },
+			body: { kind: QuestionKind.Emoji, emojis: '⚔️🌌', answer: 'Tiburón', options: [], variant: EmojiVariant.Title },
 		})
 		expect(store.data.questions[1]).toMatchObject({
 			...common,
@@ -207,7 +219,7 @@ describe('the emoji step for a film', () => {
 	})
 
 	it('never asks again for a film that has both', async () => {
-		const { provider, deps } = await setup({ title: { emojis: '🦈', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } }, PASS_BOTH)
+		const { provider, deps } = await setup({ title: { emojis: '⚔️🌌', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } }, PASS_BOTH)
 		await emojiEntity({ entity: 'film:578' }, deps)
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'exists' })
 		expect(provider.requests).toHaveLength(2) // the emojis and their check
@@ -225,8 +237,8 @@ describe('the emoji step for a film', () => {
 	})
 
 	it('a film with a title but no plot asks only for the plot', async () => {
-		const { store, provider, deps } = await setup({ title: { emojis: '🦈', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } })
-		await store.putQuestion(storedEmoji('t', '🦈', EmojiVariant.Title))
+		const { store, provider, deps } = await setup({ title: { emojis: '⚔️🌌', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } })
+		await store.putQuestion(storedEmoji('t', '⚔️🌌', EmojiVariant.Title))
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 1, variants: { plot: { outcome: 'done' } } })
 		expect(provider.requests[1].user).toContain('0. Argumento en emojis: 🦈🏊🚤')
 		expect(provider.requests[1].user).not.toContain('Título en emojis')
@@ -275,11 +287,11 @@ describe('the emoji step for a film', () => {
 		})
 	})
 
-	it('keeps a fixed title of one emoji: a title may be that short', async () => {
+	it('drops a fixed title of one emoji: a single literal pictogram gives the title away', async () => {
 		const fixed = { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '🦈', difficulty: 'easy' }
-		const { store, deps } = await setup({ title: { emojis: '🦈🦈', difficulty: 'easy' } }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: más claro', fixed }] })
-		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 1, variants: { title: { outcome: 'fixed', emojis: '🦈' } } })
-		expect(store.data.questions[0].body).toMatchObject({ emojis: '🦈', variant: EmojiVariant.Title })
+		const { store, deps } = await setup({ title: { emojis: '🦈🔊', difficulty: 'easy' } }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: más claro', fixed }] })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 0, variants: { title: { outcome: 'fixFailed' } } })
+		expect(store.data.questions).toEqual([])
 	})
 
 	it.each([

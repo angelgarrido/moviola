@@ -22,15 +22,16 @@ Then give one verdict per question:
 In `fixed`, use the same fields as the writer: `kind`, `text`, `answer` (for `choice` and `open`), `options` (the three wrong ones, never the answer), `number` (for `number`), `truth` (for true or false), `truths` and `lie` (for two truths and a lie), `emojis` (for an emoji plot only) and `difficulty`. Fill the fields a kind doesn't use with empty values.
 
 A question marked «Argumento en emojis» is a film's plot told in emojis: the players see the emojis and guess the film aloud. It comes with the film (its Spanish title, original title and year) and, when there are any, facts about its story. Judge it by these instead of the rules above:
-1. The emojis tell the plot: who, what happens, where, how it ends. They are not a list of things that merely appear in the film.
+1. The emojis tell the plot: who, what happens, where, how it ends. It tells the story, not a picture of the title. They are not a list of things that merely appear in the film.
 2. The emojis don't spell or literally depict the title, in Spanish or in the original language, word by word: a picture of the title is not a plot. For «Tiburón» («Jaws»), 🦈 alone, or 🦈🦈🦈, fails; 🦈🩸🏖️👥 (a shark, blood, a beach, people) tells the plot and passes. For «Up», ⬆️ standing for the title word fails; for «La guerra de las galaxias», ⚔️🌌 word for word fails.
 3. A fan of the film would get it after a moment's thought, and it doesn't fit another well-known film better.
 When the emojis break rule 1 or 2 but the plot can be told well, `fix` them: kind `emoji`, the new emojis (3 to 6, emoji only, no letters, digits or flags) in `emojis`, and the film's Spanish title as `answer`. When the film itself is unclear, `reject`.
 
 A question marked «Título en emojis» is a film's title drawn in emojis, as a rebus: the players see the emojis and guess the film aloud. Here picturing the title is the point. Judge it by these instead:
-1. The emojis draw the title, in Spanish or in the original language, word by word or by sound: for «Tiburón» 🦈 passes, for «La guerra de las galaxias» ⚔️🌌 passes, for «Up» ⬆️ passes. Emojis that tell the plot instead fail.
-2. A fan of the film would read the title in them after a moment's thought, and they don't draw another well-known film's title better.
-When they break a rule but the title can be drawn well, `fix` them: kind `emoji`, the new emojis (1 to 6, emoji only, no letters, digits or flags) in `emojis`, and the film's Spanish title as `answer`. When the film itself is unclear, `reject`.
+1. The emojis draw the title, in Spanish or in the original language, as a rebus: by meaning or by sound, or several pieces combined. For «La guerra de las galaxias» ⚔️🌌 passes. Emojis that tell the plot instead fail.
+2. It takes a moment's thought. Reject a title clue that a single literal pictogram of its main word gives away: 🦇 for «Batman», 🦈 for «Tiburón», ⬆️ for «Up», even with filler emojis around it that add nothing.
+3. A fan of the film would read the title in them after a moment's thought, and they don't draw another well-known film's title better.
+When they break rule 1 or 3 but the title can be drawn well, `fix` them: kind `emoji`, the new emojis (2 to 6, emoji only, no letters, digits or flags) in `emojis`, and the film's Spanish title as `answer`. When the film itself is unclear, `reject`.
 
 Every reason is short, in Spanish, and names the rule (for example «6: las opciones no son creíbles», or «5: frase forzada»).
 <!-- user -->
