@@ -3,17 +3,17 @@
 ## Empezar rápido
 
 1. Abrid Moviola en la tele y pulsad «Crear partida». La primera vez pide el código de anfitrión.
-2. Elegid los ajustes y pasad a los equipos.
-3. Escanead el QR con el móvil y elegid equipo.
-4. Pulsad «Empezar». ¿La sabéis? «¡Lo sé!» y decidla en voz alta.
+2. Escanead el QR con el móvil y elegid equipo (o jugad todos desde la tele).
+3. Pulsad «Jugar», que ya está marcado: se juega con los ajustes de siempre. Para cambiarlos, «Editar partida».
+4. ¿La sabéis? «¡Lo sé!» y decidla en voz alta.
 
 ## Reglas completas
 
 ### Sala de espera y partida
 
 - «¿Cómo se juega?», en la portada de la tele y en la sala de espera, abre seis páginas que explican el juego en un minuto. Se pasan con «Siguiente» o las flechas del mando, y se cierran con «Cerrar», «¡A jugar!» en la última o el botón de volver. Nunca se abre sola, ni siquiera en una partida nueva.
-- En la tele, todo se maneja con el mando a distancia: las flechas pasan de un botón al más cercano en esa dirección y «OK» lo pulsa. Cada pantalla empieza con el botón principal ya marcado («Crear partida», «Siguiente», «Empezar»). Los ajustes son botones, no listas desplegables.
-- La sala de espera va en dos pasos: primero los ajustes de la partida y después los equipos, con el QR para unirse.
+- En la tele, todo se maneja con el mando a distancia: las flechas pasan de un botón al más cercano en esa dirección y «OK» lo pulsa. Cada pantalla empieza con el botón principal ya marcado («Crear partida», «Siguiente», «Jugar»). Los ajustes son botones, no listas desplegables.
+- La sala de espera es una sola pantalla: el QR para unirse, un resumen de los ajustes, los equipos y el botón «Jugar», ya marcado, así que con un «OK» empieza la partida. «Editar partida» abre todos los ajustes en una pantalla que cabe en la tele sin desplazarse; «Listo» vuelve a la sala de espera.
 - Para unirse, se escanea el QR o se escribe en el móvil el código completo que enseña la tele (por ejemplo, «BCDFG-K7MPQX»). El código cambia cada pocos minutos, y el código de sala solo ya no basta. Un móvil que ya está dentro sigue en la partida aunque recargue la página. El QR y el código solo salen en la sala de espera.
 - Desde el móvil se elige equipo o mirar, y se puede añadir un equipo más. Cada mando puede cambiar el nombre de su equipo antes de empezar. Si alguien se equivoca de equipo, en la sala de espera basta con tocar el equipo correcto en su móvil; durante la partida está «Cambiar de equipo» arriba.
 - Durante la partida, el móvil de un equipo es solo un mando y cabe en una pantalla sin desplazarse: arriba el equipo que juega, los marcadores en una fila y los botones abajo. Si sobra sitio, también enseña el fotograma o la prueba; si no, eso se queda solo en la tele. El botón «i» de arriba enseña lo que no cabe: la sala, los ajustes de la partida, la conexión y la versión. En la línea de tiempo, «No lo sé» va encima de la línea y «Colocar aquí» debajo; si la línea es larga, se desplaza dentro de su caja.
@@ -49,7 +49,7 @@
 
 ### Pruebas
 
-- Pruebas: además del fotograma, el turno puede ser de póster oculto, reparto, personajes, sinopsis, banda sonora, emojis, quiz o curiosidades. En la sala de espera se elige cuáles entran y en cada turno sale una al azar, con más peso para unas que para otras: fotograma 4, póster oculto 2, banda sonora 2, emojis 2, sinopsis 1, reparto 1, personajes 1, quiz 1 y curiosidades 1 (con todas elegidas, más o menos un 27 % el fotograma, un 13 % cada una de póster, banda sonora y emojis, y un 7 % cada una de las otras cinco). Valen lo mismo, menos el quiz: 3 puntos sin ayuda, 2 con «Más pista» y 1 con «Última pista». Si la película no tiene material para una prueba, sale otra o el fotograma. La tele recuerda qué pruebas se eligieron la última vez; una prueba nueva, que aún no existía entonces, entra marcada.
+- Pruebas: además del fotograma, el turno puede ser de póster oculto, reparto, personajes, sinopsis, banda sonora, emojis, quiz o curiosidades. En cada turno sale una al azar según su peso, de 1 a 9. De salida: fotograma 6, póster oculto 3, emojis 3, quiz 2, curiosidades 2, reparto 1, personajes 1, sinopsis 1 y banda sonora 1 (un 30 % el fotograma, un 15 % cada una de póster y emojis, un 10 % cada una de quiz y curiosidades, y un 5 % cada una de las otras cuatro). En «Editar partida», cada prueba es una fila: con las flechas izquierda y derecha se cambia su peso y con «OK» se enciende o se apaga. Una prueba apagada no sale nunca; su número se queda a la vista, atenuado, y vuelve al encenderla. Siempre queda al menos una encendida. «Restablecer valores por defecto» vuelve a los pesos de salida. Valen lo mismo, menos el quiz: 3 puntos sin ayuda, 2 con «Más pista» y 1 con «Última pista». Si la película no tiene material para una prueba, sale otra o el fotograma. La tele recuerda los pesos de la última vez; una prueba nueva, que aún no existía entonces, entra con su peso de salida, y los ajustes guardados antes de que hubiera pesos empiezan con los de salida.
   - Póster oculto, contra reloj: el cartel sin texto se va descubriendo solo durante 15 segundos (desenfoque, casillas que se levantan, un foco que se mueve sobre el cartel a oscuras, un zoom que se aleja de un detalle o una silueta en blanco y negro que recupera los grises y el color; cambia cada turno). Solo se usan carteles sin idioma, que no llevan el título impreso. El descubrimiento va al ritmo del reloj: se nota desde el primer segundo y el cartel queda entero un poco antes de que se acabe el tiempo. Vale 3 los primeros 5 segundos, después 2 y después 1; no tiene «Más pista» ni «Última pista». «¡Lo sé! ¡Para!» (o «¡Para!» si se escribe) y el robo paran el reloj y fijan lo que vale. Después de pararlo, ya no se puede robar. Si se acaba el tiempo, cuenta como «No lo sé». El reloj espera a que se abra el telón.
   - Reparto: primero tres secundarios, después dos más y al final el protagonista. Si solo ponen la voz (películas de animación o papeles de voz), la foto lleva la marca «Voz».
   - Personajes: primero dos personajes secundarios; después los géneros y quién la dirige (nunca la década, que daría pistas para la línea de tiempo), y al final el personaje protagonista. Se saltan los vacíos y los que hacen de sí mismos.

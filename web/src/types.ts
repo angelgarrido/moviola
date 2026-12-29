@@ -74,8 +74,8 @@ export interface Team {
 
 export interface Options {
 	cats: number[]
-	/** Clue kinds in play; each turn uses one of them at random */
-	clues: ClueKind[]
+	/** How often each clue kind comes up, from 0 (never) to 9; each turn draws one of them by weight */
+	weights: Record<ClueKind, number>
 	rounds: number
 	zoom: boolean
 	aloud: boolean
