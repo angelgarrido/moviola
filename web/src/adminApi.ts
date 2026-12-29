@@ -14,6 +14,10 @@ export interface AdminFilter {
 	kind?: AdminKind | ''
 	status?: 'active' | 'retired' | ''
 	q?: string
+	/** Emoji clues only: what they draw */
+	variant?: 'title' | 'plot' | ''
+	/** Emoji clues only: scored at most this (1–5), or `none` for no score */
+	quality?: '1' | '2' | '3' | '4' | '5' | 'none' | ''
 	sort: AdminSort
 	page: number
 }
@@ -29,6 +33,10 @@ export interface AdminRow {
 	difficulty: Difficulty
 	/** For an emoji question: what its emojis draw */
 	variant?: 'title' | 'plot'
+	/** For an emoji question: the check's 1–5 score, when it gave one */
+	quality?: number
+	/** For an emoji question: the check changed its emojis before it was stored */
+	fixed?: boolean
 	shown: number
 	likes: number
 	dislikes: number
@@ -64,6 +72,8 @@ export interface AdminQuestion {
 	sources: { url: string; site: string }[]
 	createdAt: string
 	editedAt?: string
+	quality?: number
+	fixedByCheck?: { reason: string; prompt: string }
 	shown: number
 	likes: number
 	dislikes: number
@@ -116,6 +126,8 @@ function listQuery(filter: AdminFilter): string {
 	if (filter.kind) query.set('kind', filter.kind)
 	if (filter.status) query.set('status', filter.status)
 	if (filter.q?.trim()) query.set('q', filter.q.trim())
+	if (filter.variant) query.set('variant', filter.variant)
+	if (filter.quality) query.set('quality', filter.quality)
 	return query.toString()
 }
 
@@ -165,7 +177,14 @@ const demoQuestions: AdminQuestion[] = [
 	),
 	demoQuestion('q2', 'trivia', { kind: 'number', text: '¿Cuántas semanas duró el rodaje?', answer: 9 }, { shown: 7, wrong: 3 }),
 	demoQuestion('q3', 'quote', { kind: 'quote', quote: 'La luz siempre vuelve, <b>aunque tarde</b>.', answer: 'La sombra del faro', options: [] }, { shown: 3, likes: 2 }),
-	demoQuestion('q4', 'emoji-plot', { kind: 'emoji', emojis: '🌊🗼👻', answer: 'La sombra del faro', options: [], variant: 'title' }, { status: 'hidden', dislikes: 6, shown: 9 }),
+	demoQuestion('q4', 'emoji-plot', { kind: 'emoji', emojis: '🌊🗼👻', answer: 'La sombra del faro', options: [], variant: 'title' }, { status: 'hidden', dislikes: 6, shown: 9, quality: 2 }),
+	demoQuestion(
+		'q6',
+		'emoji-plot',
+		{ kind: 'emoji', emojis: '👨‍✈️🌫️🚢💡', answer: 'La sombra del faro', options: [], variant: 'plot' },
+		{ quality: 4, likes: 5, shown: 8, fixedByCheck: { reason: 'dibujaba el título', prompt: 'check.v5.md' } },
+	),
+	demoQuestion('q7', 'emoji-plot', { kind: 'emoji', emojis: '🏝️👻🔦', answer: 'La sombra del faro', options: [] }, { shown: 2 }),
 	demoQuestion('q5', 'soundtrack', {
 		kind: 'audio',
 		track: { provider: 'itunes', id: '1', title: 'Tema del faro', artist: 'Orquesta de prueba', preview: 'demo:tune' },
@@ -187,6 +206,8 @@ const demo: AdminApi = {
 			.filter((q) => !filter.kind || kindOf(q) === filter.kind)
 			.filter((q) => !filter.status || (q.status === 'active') === (filter.status === 'active'))
 			.filter((q) => !search || `${shownText(q.body)} ${shownAnswer(q.body)}`.toLowerCase().includes(search))
+			.filter((q) => !filter.variant || (q.body.kind === 'emoji' && (q.body.variant ?? 'plot') === filter.variant))
+			.filter((q) => !filter.quality || (filter.quality === 'none' ? q.body.kind === 'emoji' && q.quality === undefined : q.quality !== undefined && q.quality <= Number(filter.quality)))
 			.sort((a, b) => (filter.sort === 'newest' ? b.createdAt.localeCompare(a.createdAt) : b[filter.sort] - a[filter.sort]))
 			.map((q) => ({
 				about: q.about,
@@ -197,7 +218,9 @@ const demo: AdminApi = {
 				answer: shownAnswer(q.body),
 				film: 'La sombra del faro',
 				difficulty: q.difficulty,
-				...(q.body.kind === 'emoji' ? { variant: q.body.variant === 'title' ? ('title' as const) : ('plot' as const) } : {}),
+				...(q.body.kind === 'emoji'
+					? { variant: q.body.variant === 'title' ? ('title' as const) : ('plot' as const), ...(q.quality !== undefined ? { quality: q.quality } : {}), fixed: !!q.fixedByCheck }
+					: {}),
 				shown: q.shown,
 				likes: q.likes,
 				dislikes: q.dislikes,
@@ -216,6 +239,12 @@ const demo: AdminApi = {
 		const question = demoQuestions.find((q) => q.id === id)
 		if (!question) throw new AdminError('No existe esa pregunta', 404)
 		if (edit.text !== undefined && !edit.text.trim()) throw new AdminError('Cambio no válido', 400, ['text: required'])
+		// The server's count rule for emojis (validateBody), roughly: enough to try the error message
+		if (question.body.kind === 'emoji' && edit.text !== undefined) {
+			const count = [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(edit.text.replace(/\s+/g, ''))].length
+			const min = question.body.variant === 'title' ? 2 : 3
+			if (count < min || count > 6) throw new AdminError('Cambio no válido', 400, [`emojis: ${min} to 6`])
+		}
 		const field = question.body.kind === 'quote' ? 'quote' : question.body.kind === 'emoji' ? 'emojis' : 'text'
 		if (edit.text !== undefined) question.body[field] = edit.text
 		if (edit.answer !== undefined) question.body.answer = edit.answer

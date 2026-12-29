@@ -6,7 +6,7 @@
 // still recognise it. Status changes leave the content, and so the fingerprint, alone.
 
 import { questionHash } from './fingerprint.js'
-import { Difficulty, type EmojiVariant, emojiVariant, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, validateBody } from './model.js'
+import { Difficulty, EmojiVariant, emojiVariant, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, validateBody } from './model.js'
 import type { EntityItem, FactItem } from './store.js'
 import { normalise } from './text.js'
 
@@ -35,13 +35,17 @@ export interface AdminFilter {
 	kind?: AdminKind
 	status?: AdminStatus
 	search?: string
+	/** Only emoji clues that draw this (older ones without a variant are plots) */
+	variant?: EmojiVariant
+	/** Only emoji clues the check scored at most this (1–5), or with no score (`none`: older clues) */
+	quality?: number | 'none'
 	sort: AdminSort
 	page: number
 }
 
 export const ADMIN_PAGE_SIZE = 50
 const MAX_SEARCH = 200
-const LIST_PARAMS = ['film', 'kind', 'status', 'q', 'sort', 'page']
+const LIST_PARAMS = ['film', 'kind', 'status', 'q', 'sort', 'page', 'variant', 'quality']
 
 /** One row of the list */
 export interface AdminRow {
@@ -55,6 +59,10 @@ export interface AdminRow {
 	difficulty: Difficulty
 	/** For an emoji question: what its emojis draw (older ones are plots) */
 	variant?: EmojiVariant
+	/** For an emoji question: the check's 1–5 score, when it gave one */
+	quality?: number
+	/** For an emoji question: whether the check changed its emojis before it was stored */
+	fixed?: boolean
 	shown: number
 	likes: number
 	dislikes: number
@@ -132,6 +140,16 @@ export function parseListQuery(query: URLSearchParams): AdminFilter | null {
 		if (!isOneOf(sort, AdminSort)) return null
 		filter.sort = sort
 	}
+	const variant = query.get('variant')
+	if (variant) {
+		if (!isOneOf(variant, EmojiVariant)) return null
+		filter.variant = variant
+	}
+	const quality = query.get('quality')
+	if (quality) {
+		if (quality !== 'none' && !/^[1-5]$/.test(quality)) return null
+		filter.quality = quality === 'none' ? 'none' : Number(quality)
+	}
 	const page = query.get('page')
 	if (page) {
 		if (!/^[1-9]\d{0,5}$/.test(page)) return null
@@ -191,6 +209,12 @@ const SORTS: Record<AdminSort, (a: Question, b: Question) => number> = {
 
 function matches(question: Question, names: Record<string, string>, filter: AdminFilter): boolean {
 	if (filter.kind && adminKind(question) !== filter.kind) return false
+	if (filter.variant || filter.quality) {
+		if (question.body.kind !== QuestionKind.Emoji) return false
+		if (filter.variant && emojiVariant(question.body) !== filter.variant) return false
+		if (filter.quality === 'none' && question.quality !== undefined) return false
+		if (typeof filter.quality === 'number' && (question.quality === undefined || question.quality > filter.quality)) return false
+	}
 	if (filter.status && (question.status === QuestionStatus.Active) !== (filter.status === 'active')) return false
 	if (filter.film) {
 		const byId = /^\d+$/.test(filter.film)
@@ -212,7 +236,7 @@ export function listQuestions(questions: Question[], names: Record<string, strin
 		answer: shownAnswer(q.body),
 		film: names[q.about] ?? q.about,
 		difficulty: q.difficulty,
-		...(q.body.kind === QuestionKind.Emoji ? { variant: emojiVariant(q.body) } : {}),
+		...(q.body.kind === QuestionKind.Emoji ? { variant: emojiVariant(q.body), ...(q.quality !== undefined ? { quality: q.quality } : {}), fixed: !!q.fixedByCheck } : {}),
 		shown: q.shown,
 		likes: q.likes,
 		dislikes: q.dislikes,

@@ -137,8 +137,28 @@ function showLogin(message = '') {
 // ─── The bank ────────────────────────────────────────────────────────────────────────────────────
 
 const filter: AdminFilter = { sort: 'dislikes', page: 1, kind: '', status: '', film: '', q: '' }
+/** The «Emojis» screen's own filters: always emoji clues, newest first unless asked */
+const emojiFilter: AdminFilter = { sort: 'newest', page: 1, kind: 'emoji-plot', status: '', film: '', q: '', variant: '', quality: '' }
+/** Which screen the list, its pager and an edit's refresh belong to */
+let view: 'questions' | 'emojis' = 'questions'
+const currentFilter = () => (view === 'emojis' ? emojiFilter : filter)
+
+/** The two screens, as tabs under the header */
+function tabs(): HTMLElement {
+	const nav = el('nav', { class: 'tabs' })
+	for (const [to, label, show] of [
+		['questions', 'Preguntas', showBank],
+		['emojis', 'Emojis', showEmojis],
+	] as const) {
+		const button = el('button', { class: view === to ? '' : 'ghost', type: 'button', text: label })
+		button.onclick = show
+		nav.append(button)
+	}
+	return nav
+}
 
 function showBank() {
+	view = 'questions'
 	const list = el('section', { class: 'list' })
 	const detail = el('section', { class: 'detail' }, el('p', { class: 'muted', text: 'Elige una pregunta para verla y editarla.' }))
 	const feedback = el('section', { class: 'feedback' })
@@ -159,7 +179,34 @@ function showBank() {
 	}
 	const feedbackButton = el('button', { class: 'ghost', type: 'button', text: 'Votos en turnos de TMDB' })
 	feedbackButton.onclick = () => void loadFeedback(feedback)
-	root.replaceChildren(header(), form, el('main', { class: 'panes' }, list, detail), el('div', { class: 'below' }, feedbackButton, feedback))
+	root.replaceChildren(header(), tabs(), form, el('main', { class: 'panes' }, list, detail), el('div', { class: 'below' }, feedbackButton, feedback))
+	void loadList(list, detail)
+}
+
+const QUALITY_LABELS = { '1': 'Calidad 1', '2': 'Calidad ≤ 2', '3': 'Calidad ≤ 3', '4': 'Calidad ≤ 4', '5': 'Calidad ≤ 5', none: 'Sin calidad' }
+
+/** Every emoji clue, to see them at a glance and edit or retire them: the same detail and edit as any question */
+function showEmojis() {
+	view = 'emojis'
+	stopClip()
+	const list = el('section', { class: 'list' })
+	const detail = el('section', { class: 'detail' }, el('p', { class: 'muted', text: 'Elige una pista para verla y editarla.' }))
+	const film = el('input', { type: 'search', placeholder: 'Película o id de TMDB', value: emojiFilter.film })
+	const variant = select({ title: 'Título', plot: 'Argumento' }, emojiFilter.variant ?? '', 'Título y argumento')
+	const status = select({ active: 'Activas', retired: 'Retiradas' }, emojiFilter.status ?? '', 'Activas y retiradas')
+	const quality = select(QUALITY_LABELS, emojiFilter.quality ?? '', 'Cualquier calidad')
+	const sort = select(SORT_LABELS, emojiFilter.sort)
+	const apply = () => {
+		Object.assign(emojiFilter, { film: film.value, variant: variant.value, status: status.value, quality: quality.value, sort: sort.value as AdminSort, page: 1 })
+		void loadList(list, detail)
+	}
+	for (const control of [variant, status, quality, sort]) control.onchange = apply
+	const form = el('form', { class: 'filters' }, film, variant, status, quality, sort, el('button', { type: 'submit', text: 'Filtrar' }))
+	form.onsubmit = (event) => {
+		event.preventDefault()
+		apply()
+	}
+	root.replaceChildren(header(), tabs(), form, el('main', { class: 'panes' }, list, detail))
 	void loadList(list, detail)
 }
 
@@ -167,12 +214,14 @@ async function loadList(list: HTMLElement, detail: HTMLElement) {
 	if (!token) return showLogin()
 	list.replaceChildren(el('p', { class: 'muted', text: 'Cargando…' }))
 	try {
-		const page = await adminApi.list(token, filter)
-		const table = el('table', {}, el('thead', {}, el('tr', {}, ...['Pregunta', 'Respuesta', 'Tipo', 'Película', '👍', '👎', '✗', 'Vista'].map((h) => el('th', { text: h })))))
+		const shown = currentFilter()
+		const page = await adminApi.list(token, shown)
+		const headings = view === 'emojis' ? ['Emojis', 'Película', 'Variante', 'Detalles', '👍', '👎', '✗', 'Vista'] : ['Pregunta', 'Respuesta', 'Tipo', 'Película', '👍', '👎', '✗', 'Vista']
+		const table = el('table', {}, el('thead', {}, el('tr', {}, ...headings.map((h) => el('th', { text: h })))))
 		const body = el('tbody')
-		for (const row of page.rows) body.append(listRow(row, detail, list))
+		for (const row of page.rows) body.append(view === 'emojis' ? emojiRow(row, detail, list) : listRow(row, detail, list))
 		table.append(body)
-		const pager = el('nav', { class: 'pager' }, el('span', { text: `${page.total} preguntas · página ${page.page} de ${page.pages}` }))
+		const pager = el('nav', { class: 'pager' }, el('span', { text: `${page.total} ${view === 'emojis' ? 'pistas' : 'preguntas'} · página ${page.page} de ${page.pages}` }))
 		for (const [label, to] of [
 			['‹ Anterior', page.page - 1],
 			['Siguiente ›', page.page + 1],
@@ -180,12 +229,12 @@ async function loadList(list: HTMLElement, detail: HTMLElement) {
 			const button = el('button', { class: 'ghost', type: 'button', text: label })
 			button.disabled = to < 1 || to > page.pages
 			button.onclick = () => {
-				filter.page = to
+				shown.page = to
 				void loadList(list, detail)
 			}
 			pager.append(button)
 		}
-		list.replaceChildren(page.rows.length ? table : el('p', { class: 'muted', text: 'Ninguna pregunta con estos filtros.' }), pager)
+		list.replaceChildren(page.rows.length ? table : el('p', { class: 'muted', text: `Ninguna ${view === 'emojis' ? 'pista' : 'pregunta'} con estos filtros.` }), pager)
 	} catch (error) {
 		handle(error, list)
 	}
@@ -211,6 +260,11 @@ function listRow(row: AdminRow, detail: HTMLElement, list: HTMLElement): HTMLTab
 		el('td', { class: 'n', text: String(row.wrong) }),
 		el('td', { class: 'n', text: String(row.shown) }),
 	)
+	return openable(tr, row, detail, list)
+}
+
+/** Clicking a row, or Enter on it, opens it in the detail pane */
+function openable(tr: HTMLTableRowElement, row: AdminRow, detail: HTMLElement, list: HTMLElement): HTMLTableRowElement {
 	tr.tabIndex = 0
 	const open = () => {
 		for (const other of list.querySelectorAll('tr.open')) other.classList.remove('open')
@@ -222,6 +276,35 @@ function listRow(row: AdminRow, detail: HTMLElement, list: HTMLElement): HTMLTab
 		if (event.key === 'Enter') open()
 	}
 	return tr
+}
+
+/** One emoji clue: the emojis big, its film (a link to TMDB), what it draws, and the check's score and fix */
+function emojiRow(row: AdminRow, detail: HTMLElement, list: HTMLElement): HTMLTableRowElement {
+	const tmdb = /^film:(\d+)$/.exec(row.about)?.[1]
+	const filmCell = el('td', {}, tmdb ? el('a', { href: `https://www.themoviedb.org/movie/${tmdb}`, text: row.film }) : row.film)
+	// The link opens TMDB, not the row
+	filmCell.querySelector('a')?.addEventListener('click', (event) => event.stopPropagation())
+	const details = [DIFFICULTY_LABELS[row.difficulty] ?? row.difficulty, row.quality !== undefined ? `calidad ${row.quality}` : 'sin calidad'].join(' · ')
+	const tr = el(
+		'tr',
+		{ class: row.status === 'active' ? '' : 'retired' },
+		el(
+			'td',
+			{ class: 'text' },
+			el('span', { class: 'emojis', text: row.text }),
+			row.fixed ? el('span', { class: 'tag', text: 'arreglada', title: 'La revisión cambió los emojis antes de guardarla' }) : null,
+			row.edited ? el('span', { class: 'tag', text: 'editada' }) : null,
+			row.status !== 'active' ? el('span', { class: 'tag off', text: 'retirada' }) : null,
+		),
+		filmCell,
+		el('td', { text: row.variant === 'title' ? 'Título' : 'Argumento' }),
+		el('td', { text: details }),
+		el('td', { class: 'n', text: String(row.likes) }),
+		el('td', { class: 'n', text: String(row.dislikes) }),
+		el('td', { class: 'n', text: String(row.wrong) }),
+		el('td', { class: 'n', text: String(row.shown) }),
+	)
+	return openable(tr, row, detail, list)
 }
 
 async function loadDetail(about: string, id: string, detail: HTMLElement, list: HTMLElement) {
@@ -257,6 +340,11 @@ function detailView({ question, film, facts }: AdminDetail, detail: HTMLElement,
 			question.editedAt ? el('span', { class: 'tag', text: `editada ${question.editedAt.slice(0, 10)}` }) : null,
 		),
 	]
+	if (body.kind === 'emoji') {
+		nodes.push(el('p', { class: 'emojis big', text: String(body.emojis) }))
+		nodes.push(el('p', { class: 'meta', text: question.quality !== undefined ? `Calidad según la revisión: ${question.quality} de 5` : 'Sin calidad (anterior a la puntuación)' }))
+		if (question.fixedByCheck) nodes.push(el('p', { class: 'meta', text: `La revisión la arregló: ${question.fixedByCheck.reason}` }))
+	}
 
 	if (body.kind === 'audio') {
 		const track = body.track as { title: string; artist: string; preview?: string; link?: string }
