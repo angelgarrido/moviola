@@ -17,6 +17,8 @@ export interface ItunesSong {
 	releaseDate?: string
 	/** The track's place on its album: a score usually opens with its main theme */
 	trackNumber?: number
+	/** Which disc of a multi-disc album the track is on */
+	discNumber?: number
 }
 
 const ALBUM_WORDS = ['soundtrack', 'motion picture', 'original score', 'banda sonora', 'film score', 'music from the film']
@@ -258,24 +260,46 @@ export const samePiece = (a: string, b: string) => piece(a) === piece(b)
  */
 export function pickFamousSong(results: ItunesSong[], film: SoundtrackFilm, song: { title: string }): SoundtrackTrack | null {
 	for (const result of results) {
-		if (result.wrapperType !== 'track' || result.kind !== 'song' || !result.trackId || !result.trackName || !result.collectionName || !result.previewUrl?.startsWith(PREVIEW_HOST)) continue
 		const released = yearOf(result)
 		if (film.year && released !== film.year && released !== film.year + 1) continue
-		if (!isFilmAlbum(result.collectionName, released, film)) continue
-		if (!samePiece(result.trackName, song.title) || isLesserTake(result.trackName)) continue
-		if (has(`${result.trackName} ${result.collectionName} ${result.artistName ?? ''}`, NOT_ORIGINAL)) continue
-		const name = result.trackName.replace(FROM_NOTE, '').replace(FILM_NOTE, '').trim()
-		if (!name || givesTitleAway(name, result.collectionName, film)) continue
-		return {
-			provider: 'itunes',
-			id: String(result.trackId),
-			title: name,
-			artist: result.artistName ?? '',
-			album: result.collectionName,
-			previewUrl: result.previewUrl,
-			link: result.trackViewUrl ?? '',
-			...(artworkOf(result) ? { artwork: artworkOf(result) } : {}),
-		}
+		const track = filmSong(result, film)
+		if (track && samePiece(result.trackName as string, song.title)) return track
 	}
 	return null
+}
+
+/**
+ * The playable pieces of the film's album, from its lookup, in the album's order: the list the model picks
+ * the famous ones from. The same rules as `pickFamousSong`, but not its year: the album was chosen as the
+ * film's own (`pickSoundtrackAlbums`), even when only a later reissue is in the store. A second version
+ * of a piece is left out.
+ */
+export function albumTracklist(results: ItunesSong[], film: SoundtrackFilm): SoundtrackTrack[] {
+	const tracks: SoundtrackTrack[] = []
+	const ordered = results.filter((result) => result.wrapperType === 'track').sort((a, b) => (a.discNumber ?? 1) - (b.discNumber ?? 1) || (a.trackNumber ?? 0) - (b.trackNumber ?? 0))
+	for (const result of ordered) {
+		const track = filmSong(result, film)
+		if (track && !tracks.some((other) => samePiece(other.title, track.title))) tracks.push(track)
+	}
+	return tracks
+}
+
+/** One store result as the film's own playable song, or null: see `pickFamousSong` for the rules */
+function filmSong(result: ItunesSong, film: SoundtrackFilm): SoundtrackTrack | null {
+	if (result.wrapperType !== 'track' || result.kind !== 'song' || !result.trackId || !result.trackName || !result.collectionName || !result.previewUrl?.startsWith(PREVIEW_HOST)) return null
+	if (!isFilmAlbum(result.collectionName, yearOf(result), film)) return null
+	if (isLesserTake(result.trackName)) return null
+	if (has(`${result.trackName} ${result.collectionName} ${result.artistName ?? ''}`, NOT_ORIGINAL)) return null
+	const name = result.trackName.replace(FROM_NOTE, '').replace(FILM_NOTE, '').trim()
+	if (!name || givesTitleAway(name, result.collectionName, film)) return null
+	return {
+		provider: 'itunes',
+		id: String(result.trackId),
+		title: name,
+		artist: result.artistName ?? '',
+		album: result.collectionName,
+		previewUrl: result.previewUrl,
+		link: result.trackViewUrl ?? '',
+		...(artworkOf(result) ? { artwork: artworkOf(result) } : {}),
+	}
 }

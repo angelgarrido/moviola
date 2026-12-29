@@ -40,7 +40,7 @@ export enum QuizTask {
 	YearEvents = 'yearEvents',
 	/** How recognisable each of a film's kept soundtrack tracks is (0–3), for the soundtrack turn's draw */
 	SoundtrackPick = 'soundtrack-pick',
-	/** A film's best-known songs or themes, by name, to look up on iTunes when its kept tracks miss them */
+	/** A film's best-known songs or themes: picked from its album's tracklist, or named when the album lacks them */
 	SoundtrackFamous = 'soundtrack-famous',
 }
 
@@ -168,17 +168,18 @@ export const TASKS = {
 		schema: SOUNDTRACK_FAME_SCHEMA,
 		parse: (json, trackCount: number) => parseSoundtrackFame(json, trackCount),
 	}),
-	// Haiku: it only names up to three songs it knows the film for, and nothing is kept unless iTunes has
-	// each on the film's own album (famousSongs.ts). One short call per film with tracks, once.
+	// Haiku: it picks the famous pieces from the film's album by number, which the code checks are on the
+	// list, and may name up to two others, kept only if iTunes has each on the film's own album
+	// (famousSongs.ts). One short call per film with tracks, once.
 	[QuizTask.SoundtrackFamous]: profile({
 		provider: LlmProviderCode.Anthropic,
 		model: HAIKU,
 		effort: 'low',
-		maxOutputTokens: 400,
+		maxOutputTokens: 800,
 		timeoutMs: 60_000,
-		prompt: 'soundtrack-famous.v1.md',
+		prompt: 'soundtrack-famous.v2.md',
 		schema: FAMOUS_SONGS_SCHEMA,
-		parse: (json, _context: null) => parseFamousSongs(json),
+		parse: (json, trackCount: number) => parseFamousSongs(json, trackCount),
 	}),
 }
 

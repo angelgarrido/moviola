@@ -1,6 +1,8 @@
-// Asks Haiku for the best-known songs a film's kept soundtrack tracks miss (up to 3), searches each on
-// iTunes by song and artist, and keeps the ones on the film's own album as new soundtrack questions; the
-// film's tracks are then judged again for fame, old and new together (functions/src/audio/famousSongs.ts).
+// Adds the best-known songs a film's kept soundtrack tracks miss: it looks up the film's own album on
+// iTunes, Haiku picks the album's famous pieces by number and may name up to 2 famous songs the album
+// lacks, which are searched on iTunes by song and artist and kept only when on the film's own album (with
+// no album found, only those). What is found is kept as new soundtrack questions; the film's tracks are
+// then judged again for fame, old and new together (functions/src/audio/famousSongs.ts).
 // It covers every film with kept tracks (or the TMDB ids given). A film keeps at most 6 tracks; a track an
 // admin set by hand is never touched. A searched film is marked with the prompt and the date and skipped
 // on a rerun (--redo searches it again), so a run that stops is run again. It prints an estimated cost
@@ -103,9 +105,11 @@ const mode = dryRun ? ' (dry run: no model call, nothing written)' : sample ? ' 
 console.log(
 	`${stage}${mode}: ${targets.length} films to search with ${famousPrompt()} (${films.size} films with tracks, ${skipped} skipped as searched, full or without tracks${redo ? '' : '; --redo searches them again'})`,
 )
-// Up to 3 iTunes searches a film at one every 3.5 s
-const minutes = Math.ceil((targets.length * 3 * ITUNES_PACE.gapMs) / 60_000)
-console.log(`Estimated cost: at most ${targets.length * 2} Haiku calls, about $${estimateFamousCostUsd(targets.length).toFixed(2)}; up to ${targets.length * 3} iTunes searches, about ${minutes} min`)
+// Up to 5 iTunes requests a film (an album search by each title, the album's lookup, 2 song searches), at one every 3.5 s
+const minutes = Math.ceil((targets.length * 5 * ITUNES_PACE.gapMs) / 60_000)
+console.log(
+	`Estimated cost: at most ${targets.length * 2} Haiku calls, about $${estimateFamousCostUsd(targets.length).toFixed(2)}; up to ${targets.length * 5} iTunes requests, at most about ${minutes} min`,
+)
 if (dryRun) process.exit(0)
 if (!(await store.settings()).aiEnabled) {
 	console.error('The kill switch is off (aiEnabled: false): nothing done.')
@@ -136,7 +140,8 @@ for (const result of summary.results) {
 	console.log(`${name}: ${result.outcome}`)
 	if (result.outcome === 'invalid') failures.push(`${name}: the answer did not follow the schema`)
 	if (result.outcome === 'failed') failures.push(`${name}: ${result.error ?? 'the model call failed'}`)
-	for (const song of result.songs ?? []) console.log(`  ${song.found.padEnd(9)} «${song.title}» — ${song.artist}${song.track ? ` (${song.track.album})` : ''}`)
+	for (const song of result.songs ?? [])
+		console.log(`  ${song.found.padEnd(9)} ${song.from.padEnd(6)} fame ${song.fame}  «${song.title}» — ${song.artist}${song.track ? ` (${song.track.album})` : ''}: ${song.reason}`)
 	for (const verdict of result.verdicts ?? []) console.log(`  fame ${verdict.fame}${verdict.fame === 0 ? ' (not played)' : ''}  «${verdict.title}» — ${verdict.artist}: ${verdict.reason}`)
 }
 const count = (outcome: string) => summary.results.filter((result) => result.outcome === outcome).length

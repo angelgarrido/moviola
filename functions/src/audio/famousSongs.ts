@@ -1,12 +1,15 @@
 // The famous songs a film's kept tracks miss. The ranking in itunesSelect.ts picks from what a search for
 // the film's soundtrack returns, so a score album can keep three cues and no hit: Titanic kept James
-// Horner's and no «My Heart Will Go On», Rocky no «Gonna Fly Now». Haiku names up to three of the film's
-// best-known songs; each is searched on iTunes by song and artist and kept only when the film's own album
-// has it (`pickFamousSong`), as a new soundtrack question. The film's tracks are then judged again
+// Horner's and no «My Heart Will Go On», Rocky no «Gonna Fly Now». So the film's own album is looked up on
+// iTunes first (`filmAlbumTracks`) and Haiku picks its famous pieces by number from that tracklist: a
+// pick is a real track of the album, never a name to search. Haiku may also name up to two famous songs
+// the album lacks (a hit released on its own single); only those are searched by song and artist and kept
+// when the film's own album has them (`pickFamousSong`). With no album found, only that second path is
+// left. What is found is kept as new soundtrack questions, and the film's tracks are then judged again
 // together (iconicPick.ts), so the new ones get a fame against the old. A track an admin set by hand is
 // never touched. Run once over the bank by `npm run quiz:soundtracks-famous`.
 
-import type { FamousSong } from '../quiz/outputs.js'
+import type { FamousPicks, FamousSong } from '../quiz/outputs.js'
 import { type RouterDeps, runTask } from '../quiz/router.js'
 import { dayOf, handlePause, type StopReason } from '../quiz/spend.js'
 import type { BankStore } from '../quiz/store.js'
@@ -14,7 +17,7 @@ import { QuizTask, TASKS } from '../quiz/tasks.js'
 import { addUsage, emptyUsage, estimateCostUsd, mergeUsage, type Usage } from '../quiz/usage.js'
 import { type BankFilm, soundtrackQuestion, storedTracks } from './bank.js'
 import { estimateFameCostUsd, type FameVerdict, judgeTrackFame } from './iconicPick.js'
-import { type Get, itunesResults } from './itunes.js'
+import { filmAlbumTracks, type Get, itunesResults } from './itunes.js'
 import { itunesSearchUrl, pickFamousSong, samePiece } from './itunesSelect.js'
 import type { SoundtrackTrack } from './port.js'
 
@@ -24,15 +27,24 @@ export const MAX_FILM_TRACKS = 6
 /**
  * added: songs stored; sampled: songs found but only printed; none: nothing new found; already: searched
  * with today's prompt; full: the film keeps the most tracks already, so nothing is asked; invalid: the
- * answer broke the schema, so nothing was looked up; failed: the model call or an iTunes search failed
+ * answer broke the schema, so nothing was looked up; failed: the model call or an iTunes request failed
  */
 export type FamousOutcome = 'added' | 'sampled' | 'none' | 'already' | 'no-tracks' | 'full' | 'invalid' | 'failed'
 
-/** What became of a named song: not on the film's album, already stored, or past the cap */
+/**
+ * What became of a famous song: picked from the album's list (`album`) or named off it and searched
+ * (`search`); then added, not on the film's album, already stored, or past the cap
+ */
 export interface NamedSong extends FamousSong {
+	from: 'album' | 'search'
+	fame: number
+	reason: string
 	found: 'added' | 'not-found' | 'duplicate' | 'over-cap'
 	track?: SoundtrackTrack
 }
+
+/** Pieces of the album shown to the model: a long album (a musical, a double score) is cut, its famous pieces are seldom last */
+export const ALBUM_LIST_MAX = 40
 
 export interface FamousResult {
 	film: number
@@ -97,10 +109,26 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 			summary.results.push({ film: film.id, outcome: 'full' })
 			continue
 		}
-		const vars = { title: film.title, original: film.original ?? film.title, year: String(film.year), tracks: tracks.map((track) => `- ${track.track.title}`).join('\n') }
+		// The album first: free, and what the model picks from. A failure here costs no call.
+		let album: SoundtrackTrack[]
+		try {
+			album = await filmAlbumTracks(deps.get, film)
+		} catch (error) {
+			summary.results.push({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
+			continue
+		}
+		const known = knownPieces(questions)
+		const listed = album.filter((track) => !isKnown(known, track)).slice(0, ALBUM_LIST_MAX)
+		const vars = {
+			title: film.title,
+			original: film.original ?? film.title,
+			year: String(film.year),
+			tracks: tracks.map((track) => `- ${track.track.title}`).join('\n'),
+			listed: listed.length ? listed.map((track, i) => `${i + 1}. «${track.title}» — ${track.artist}`).join('\n') : '(no album of the film in the store)',
+		}
 		let result: Awaited<ReturnType<typeof runTask<QuizTask.SoundtrackFamous>>>
 		try {
-			result = await runTask(QuizTask.SoundtrackFamous, vars, deps.router, null)
+			result = await runTask(QuizTask.SoundtrackFamous, vars, deps.router, listed.length)
 		} catch (error) {
 			const stopped = await handlePause(error, deps.store, deps.now())
 			if (!stopped) throw error
@@ -120,7 +148,7 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 
 		let songs: NamedSong[]
 		try {
-			songs = await findSongs(film, result.output, questions, tracks.length, deps.get)
+			songs = await findSongs(film, result.output, listed, known, tracks.length, deps.get)
 		} catch (error) {
 			summary.results.push({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
 			continue
@@ -146,39 +174,57 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 	return summary
 }
 
-/**
- * What iTunes says of each named song, in order. A song past the cap is not searched; one that iTunes has
- * on no album of the film is not found; one stored already, by its iTunes id or as the same piece (any
- * status: a track an admin hid stays hidden), or named twice, is a duplicate.
- */
-async function findSongs(film: BankFilm, named: FamousSong[], questions: Awaited<ReturnType<BankStore['questions']>>, kept: number, get: Get): Promise<NamedSong[]> {
-	const known: { id: string; title: string }[] = []
+type Known = { id: string; title: string }[]
+
+/** Every soundtrack track stored for the film, any status: a track an admin hid stays hidden, not added again */
+function knownPieces(questions: Awaited<ReturnType<BankStore['questions']>>): Known {
+	const known: Known = []
 	for (const question of questions) if (question.body.kind === 'audio') known.push({ id: question.body.track.id, title: question.body.track.title })
+	return known
+}
+
+const isKnown = (known: Known, track: { id: string; title: string }) => known.some((other) => other.id === track.id || samePiece(other.title, track.title))
+
+/**
+ * What becomes of each famous song, the album's picks first (best known first), then the ones named off
+ * the list. A pick is the album's own track, so it needs no search. A named one past the cap is not
+ * searched; one iTunes has on no album of the film is not found; one stored already, by its iTunes id or
+ * as the same piece, or found twice, is a duplicate.
+ */
+async function findSongs(film: BankFilm, picks: FamousPicks, listed: SoundtrackTrack[], known: Known, kept: number, get: Get): Promise<NamedSong[]> {
 	const songs: NamedSong[] = []
 	let count = kept
-	for (const song of named) {
-		if (count >= MAX_FILM_TRACKS) {
-			songs.push({ ...song, found: 'over-cap' })
-			continue
-		}
-		const track = pickFamousSong(await itunesResults(get, itunesSearchUrl(`${song.title} ${song.artist}`)), film, song)
-		if (!track) {
-			songs.push({ ...song, found: 'not-found' })
-			continue
-		}
-		if (known.some((other) => other.id === track.id || samePiece(other.title, track.title))) {
-			songs.push({ ...song, found: 'duplicate' })
-			continue
-		}
+	const take = (song: Omit<NamedSong, 'found' | 'track'>, track: SoundtrackTrack) => {
+		if (isKnown(known, track)) return songs.push({ ...song, found: 'duplicate' })
 		known.push({ id: track.id, title: track.title })
 		count++
 		songs.push({ ...song, found: 'added', track })
 	}
+	// A stable sort: equally famous picks keep the model's order
+	for (const pick of [...picks.listed].sort((a, b) => b.fame - a.fame)) {
+		const track = listed[pick.index]
+		const song = { from: 'album' as const, title: track.title, artist: track.artist, fame: pick.fame, reason: pick.reason }
+		if (count >= MAX_FILM_TRACKS) songs.push({ ...song, found: 'over-cap' })
+		else take(song, track)
+	}
+	for (const other of picks.others) {
+		const song = { from: 'search' as const, ...other }
+		if (count >= MAX_FILM_TRACKS) {
+			songs.push({ ...song, found: 'over-cap' })
+			continue
+		}
+		const track = pickFamousSong(await itunesResults(get, itunesSearchUrl(`${other.title} ${other.artist}`)), film, other)
+		if (track) take(song, track)
+		else songs.push({ ...song, found: 'not-found' })
+	}
 	return songs
 }
 
-/** A guess before a run, per film: the songs call (about 600 tokens in, 150 out) and the fame call after it (as `estimateFameCostUsd`) */
+/**
+ * A guess before a run, per film: the songs call (the prompt and an album of about 20 pieces, about 1,100
+ * tokens in; a few picks with reasons, about 250 out) and the fame call after it (as `estimateFameCostUsd`)
+ */
 export function estimateFamousCostUsd(films: number): number {
 	const { model } = TASKS[QuizTask.SoundtrackFamous]
-	return estimateCostUsd({ models: { [model]: { inputTokens: films * 600, outputTokens: films * 150 } }, searches: 0 }) + estimateFameCostUsd(films)
+	return estimateCostUsd({ models: { [model]: { inputTokens: films * 1_100, outputTokens: films * 250 } }, searches: 0 }) + estimateFameCostUsd(films)
 }
