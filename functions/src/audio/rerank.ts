@@ -17,8 +17,9 @@ export const RERANK_MARGIN = 2
 /**
  * The question to write so the film plays `fresh[0]` (the provider's best under today's rules, with
  * its score), or null when it already does, when it does not beat the track played now by `margin`, or
- * when there is nothing to fix. `fresh` should hold every candidate, so the track played now is scored
- * too; one it does not hold is replaced only when its name gives the title away under today's rules.
+ * when the track played now is the model's pick, or when there is nothing to fix. `fresh` should hold
+ * every candidate, so the track played now is scored too; one it does not hold is replaced only when
+ * its name gives the title away under today's rules.
  * A kept track is moved ahead by giving it a time just before the earliest kept one; one never kept is
  * added with that time.
  */
@@ -32,7 +33,8 @@ export function rerankStored(
 	const tracks = storedTracks(questions)
 	const best = fresh[0]
 	const playing = pickStoredTrack(tracks)
-	if (!best || !playing || playing.track.id === best.id) return null
+	// The model's pick beats the heuristics; only the players' votes demote it (pickStoredTrack)
+	if (!best || !playing || playing.picked || playing.track.id === best.id) return null
 	const current = fresh.find((track) => track.id === playing.track.id)
 	if (current && (best.score ?? 0) - (current.score ?? 0) < margin) return null
 	// Missing from today's 25 results is no reason by itself: only a name that gives the title away is

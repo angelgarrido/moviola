@@ -204,6 +204,7 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 			previewUrl: song.previewUrl,
 			link: song.trackViewUrl ?? '',
 			...(artworkOf(song) ? { artwork: artworkOf(song) } : {}),
+			...(song.trackNumber ? { trackNumber: song.trackNumber } : {}),
 			score,
 		})
 	}

@@ -129,7 +129,7 @@ describe("finding a film's soundtrack", () => {
 	})
 
 	describe('picking the iconic stored track', () => {
-		const t = (id: string, title: string, createdAt: string, shown = 0, likes = 0, dislikes = 0) => ({ id, shown, likes, dislikes, createdAt, track: { ...TRACK, title } })
+		const t = (id: string, title: string, createdAt: string, shown = 0, likes = 0, dislikes = 0, picked = false) => ({ id, shown, likes, dislikes, createdAt, picked, track: { ...TRACK, title } })
 		it.each([
 			['a theme over earlier, less played pieces', [t('a', 'Out to Sea', '2026-12-28T08:00:00.001Z'), t('b', 'Main Title and First Victim', '2026-12-28T08:00:00.050Z', 9)], 'b'],
 			['a Spanish main theme', [t('a', 'El Juego del Tesoro', '2026-12-28T08:00:00.001Z'), t('b', 'Tema Principal (Coro)', '2026-12-28T08:00:00.050Z')], 'b'],
@@ -139,6 +139,8 @@ describe("finding a film's soundtrack", () => {
 			['a piece over a theme the players voted down', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z', 5, 0, 3), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'b'],
 			['a theme with one dislike still: one vote is not enough', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z', 5, 0, 1), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'a'],
 			['a theme liked as much as disliked still', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z', 5, 3, 3), t('b', 'Shallow', '2026-12-28T08:00:00.050Z')], 'a'],
+			["the model's pick over a theme kept earlier", [t('a', 'Main Title', '2026-12-28T08:00:00.001Z'), t('b', 'Married Life', '2026-12-28T08:00:00.050Z', 0, 0, 0, true)], 'b'],
+			['a theme over a pick the players voted down', [t('a', 'Main Title', '2026-12-28T08:00:00.001Z'), t('b', 'Married Life', '2026-12-28T08:00:00.050Z', 5, 0, 2, true)], 'a'],
 			['the same time: the lower id, so every screen plays the same one', [t('b', 'Kay', '2026-12-28T08:00:00.001Z'), t('a', 'May', '2026-12-28T08:00:00.001Z')], 'a'],
 		])('prefers %s', (_, tracks, id) => {
 			expect(pickStoredTrack(tracks)?.id).toBe(id)
