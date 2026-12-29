@@ -20,7 +20,7 @@ import {
 } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
-import { CLUE_KINDS, savedClues, turnClip } from './clues'
+import { turnClip } from './clues'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies, type QuestionBank } from './game'
 import { openGuide } from './guideView'
@@ -392,9 +392,8 @@ function keepInviteFresh(session: Session, show: (invite: string) => void) {
 
 function loadOptions(): Partial<Options> {
 	try {
-		const { cluesKnown, ...options } = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? '{}')
-		const clues = savedClues({ clues: options.clues, cluesKnown })
-		return clues ? { ...options, clues } : options
+		// The game drops what older versions saved for the kinds (`clues`) and cleans the weights
+		return JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? '{}')
 	} catch {
 		return {}
 	}
@@ -555,8 +554,7 @@ function savedHost() {
 
 function saveOptions(options: Options) {
 	try {
-		// With the kinds this version knows, so a kind added later is turned on for these settings (`savedClues`)
-		localStorage.setItem(OPTIONS_KEY, JSON.stringify({ ...options, cluesKnown: CLUE_KINDS.map((kind) => kind.id) }))
+		localStorage.setItem(OPTIONS_KEY, JSON.stringify(options))
 	} catch {
 		// sin almacenamiento, simplemente no se recuerdan
 	}

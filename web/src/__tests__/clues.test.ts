@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, curiosityClue, emojiClue, firstSentence, givesYearAway, maskTitle, maskYear, POSTER_EFFECTS, pickWeighted, savedClues, soundtrackClue } from '../clues'
+import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, firstSentence, givesYearAway, maskTitle, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -243,53 +243,56 @@ describe('soundtrackClue', () => {
 describe('how often each kind comes up', () => {
 	const all = ['frame', 'poster', 'cast', 'characters', 'synopsis'] as const
 
-	it('weighs the frame most, then the poster, the soundtrack and the emojis, then the rest', () => {
-		expect(CLUE_WEIGHTS).toEqual({ frame: 4, poster: 2, cast: 1, characters: 1, synopsis: 1, soundtrack: 2, emoji: 2, quiz: 1, curiosities: 1 })
+	it('weighs the frame most, then the poster and the emojis, then the quiz and the curiosities, then the rest', () => {
+		expect(CLUE_WEIGHTS).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2 })
 	})
 
 	it.each([
 		[0, 'frame'],
-		[0.44, 'frame'], // 4 of 9
-		[0.45, 'poster'],
-		[0.66, 'poster'], // 2 of 9
-		[0.67, 'cast'],
-		[0.77, 'cast'], // 1 of 9
-		[0.78, 'characters'],
-		[0.88, 'characters'], // 1 of 9
-		[0.89, 'synopsis'],
-		[0.999, 'synopsis'], // 1 of 9
+		[0.49, 'frame'], // 6 of 12
+		[0.5, 'poster'],
+		[0.74, 'poster'], // 3 of 12
+		[0.76, 'cast'],
+		[0.83, 'cast'], // 1 of 12
+		[0.84, 'characters'],
+		[0.91, 'characters'], // 1 of 12
+		[0.92, 'synopsis'],
+		[0.999, 'synopsis'], // 1 of 12
 	])('with every kind on, a draw of %f picks %s', (r, kind) => {
 		expect(pickWeighted([...all], (k) => CLUE_WEIGHTS[k], r)).toBe(kind)
 	})
 
 	it('shares the weight among the kinds left, such as when a film has no poster', () => {
 		const left = ['frame', 'cast'] as const
-		expect([0.79, 0.81].map((r) => pickWeighted([...left], (k) => CLUE_WEIGHTS[k], r))).toEqual(['frame', 'cast'])
+		expect([0.85, 0.86].map((r) => pickWeighted([...left], (k) => CLUE_WEIGHTS[k], r))).toEqual(['frame', 'cast'])
 	})
 })
 
-describe('clue kinds in the lobby settings a screen saved', () => {
-	const all = CLUE_KINDS.map((kind) => kind.id)
-
-	it('settings saved before «Banda sonora» and «Emojis» existed get both turned on, keeping what was chosen', () => {
-		// What a TV saved before this fix: no record of which kinds it knew
-		expect(savedClues({ clues: ['frame', 'poster', 'cast'] })).toEqual(['frame', 'poster', 'cast', 'soundtrack', 'emoji', 'quiz', 'curiosities'])
+describe('clue weights from the options (saved, possibly by an older version)', () => {
+	it.each([
+		['nothing saved', undefined],
+		['not an object', 'frame'],
+		['an empty object', {}],
+	])('%s gives the defaults', (_, saved) => {
+		expect(clueWeights(saved)).toEqual(CLUE_WEIGHTS)
 	})
 
-	it('a kind the saved settings knew about and left off stays off', () => {
-		expect(savedClues({ clues: ['frame', 'emoji'], cluesKnown: all })).toEqual(['frame', 'emoji'])
-	})
-
-	it('a kind newer than the saved settings is turned on', () => {
-		const known = all.filter((kind) => kind !== 'emoji')
-		expect(savedClues({ clues: ['frame'], cluesKnown: known })).toEqual(['frame', 'emoji'])
+	it('keeps the weights given, 0 included, and fills the kinds left out with their default', () => {
+		expect(clueWeights({ frame: 0, emoji: 9 })).toEqual({ ...CLUE_WEIGHTS, frame: 0, emoji: 9 })
 	})
 
 	it.each([
-		['no saved settings', {}],
-		['saved settings without clues', { cluesKnown: all }],
-	])('%s leave the clues to the game defaults', (_, saved) => {
-		expect(savedClues(saved)).toBeUndefined()
+		[-2, 0],
+		[12, 9],
+		[2.6, 3],
+		[Number.NaN, CLUE_WEIGHTS.poster],
+		['5', CLUE_WEIGHTS.poster],
+	])('turns a weight of %j into %j', (given, weight) => {
+		expect(clueWeights({ poster: given }).poster).toBe(weight)
+	})
+
+	it('drops kinds the game does not know', () => {
+		expect(clueWeights({ riddle: 4, tagline: 2 })).toEqual(CLUE_WEIGHTS)
 	})
 })
 

@@ -16,27 +16,26 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'curiosities', name: 'Curiosidades' },
 ]
 
-/**
- * The kinds that existed before saved settings recorded which ones they knew (`cluesKnown`). «Personajes»
- * counts as known: it only renamed the tagline, which the game maps on its own.
- */
-const KINDS_BEFORE_RECORD: ClueKind[] = ['frame', 'poster', 'cast', 'characters', 'synopsis']
+/** The default for how often each kind comes up; 0 leaves it out. The pictures are the heart of the game */
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2 }
+
+/** The highest weight a kind can have: one digit, so a remote's − / + steps through it quickly */
+export const MAX_WEIGHT = 9
 
 /**
- * The clue kinds to start the lobby with from the settings a screen saved: what was chosen, plus every
- * kind added since they were saved, which the host never had the chance to turn on. Without it, a TV
- * that saved its settings before «Banda sonora» and «Emojis» would never draw them. Undefined when
- * nothing was saved, so the game's defaults stand.
+ * Every kind's weight from a (possibly saved, possibly older) change: a whole number from 0 to
+ * `MAX_WEIGHT`. A kind it leaves out gets its default, so a kind added after the options were saved
+ * comes up as often as for everyone else; a kind the game doesn't know is dropped.
  */
-export function savedClues(saved: { clues?: ClueKind[]; cluesKnown?: ClueKind[] }): ClueKind[] | undefined {
-	if (!Array.isArray(saved.clues)) return undefined
-	const known = Array.isArray(saved.cluesKnown) ? saved.cluesKnown : KINDS_BEFORE_RECORD
-	const added = CLUE_KINDS.map((kind) => kind.id).filter((kind) => !known.includes(kind) && !saved.clues!.includes(kind))
-	return [...saved.clues, ...added]
+export function clueWeights(change: unknown): Record<ClueKind, number> {
+	const given = (change && typeof change === 'object' ? change : {}) as Record<string, unknown>
+	const weights = { ...CLUE_WEIGHTS }
+	for (const { id } of CLUE_KINDS) {
+		const value = given[id]
+		if (typeof value === 'number' && Number.isFinite(value)) weights[id] = Math.min(MAX_WEIGHT, Math.max(0, Math.round(value)))
+	}
+	return weights
 }
-
-/** How often each kind comes up when chosen: the pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 4, poster: 2, cast: 1, characters: 1, synopsis: 1, soundtrack: 2, emoji: 2, quiz: 1, curiosities: 1 }
 
 /** One of `items` by weight, for a draw `r` in [0, 1) */
 export function pickWeighted<T>(items: T[], weight: (item: T) => number, r: number): T {

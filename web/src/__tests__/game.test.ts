@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { turnClip } from '../clues'
+import { CLUE_WEIGHTS, turnClip } from '../clues'
 import { demoTmdb } from '../demo'
 import { AUTO_PRESS_MS, type Deps, defaultOptions, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, lineItems, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS } from '../game'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
 import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
+/** These kinds at their default weight and every other kind off (weight 0) */
+function only(...kinds: ClueKind[]): Options['weights'] {
+	return Object.fromEntries(Object.entries(CLUE_WEIGHTS).map(([kind, weight]) => [kind, kinds.includes(kind as ClueKind) ? weight : 0])) as Options['weights']
+}
+
 function seeded(seed: number) {
 	return () => {
 		seed = (seed * 1664525 + 1013904223) % 4294967296
@@ -63,7 +68,7 @@ async function newGame(options: Partial<Options> = {}, teams = 2, deps: Partial<
 	while (game.snap.teams.length < teams) game.addTeam()
 	// The frame is the clue unless a test asks for another: these tests are about the turn rules
 	// No lightning round unless a test asks for one: these tests are about the turns
-	game.setOptions({ rounds: 3, aloud: false, clues: ['frame'], answerTime: 0, lightning: 0, ...options })
+	game.setOptions({ rounds: 3, aloud: false, weights: only('frame'), answerTime: 0, lightning: 0, ...options })
 	await game.start()
 	return { game, snapshots, s: game.snap }
 }
@@ -108,7 +113,7 @@ describe('default options', () => {
 	it('start with the zoomed-in crop, so the first look at a frame is the hard one', async () => {
 		expect(defaultOptions().zoom).toBe(true)
 		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
-		game.setOptions({ clues: ['frame'] })
+		game.setOptions({ weights: only('frame') })
 		await game.start()
 		expect(game.snap.frame?.zoomed).toBe(true)
 		expect([game.snap.phase, game.snap.guess?.canOpen]).toEqual(['guess', true])
@@ -570,7 +575,7 @@ describe('ending the game from a controller', () => {
 
 describe('what the answer is worth right now', () => {
 	it('starts at 3, drops to 2 with the wider shot and 1 with the moviola', async () => {
-		const { game, s } = await newGame({ steal: false, zoom: true, clues: ['frame'] })
+		const { game, s } = await newGame({ steal: false, zoom: true, weights: only('frame') })
 		expect(s.guess?.worth).toBe(POINTS.clean)
 		await game.command(0, { a: 'open' })
 		expect(s.guess?.worth).toBe(POINTS.opened)
@@ -619,14 +624,14 @@ function manualClock() {
 describe('timed hidden poster', () => {
 	const timed = async (options: Partial<Options> = {}) => {
 		const clock = manualClock()
-		const game = await newGame({ clues: ['poster'], ...options }, 2, { sleep: clock.sleep, now: clock.now })
+		const game = await newGame({ weights: only('poster'), ...options }, 2, { sleep: clock.sleep, now: clock.now })
 		await clock.advance(POSTER_LEAD_MS) // the curtain and countdown
 		return { ...game, clock }
 	}
 
 	it('waits for the curtain and countdown before the clock starts', async () => {
 		const clock = manualClock()
-		const { s } = await newGame({ clues: ['poster'] }, 2, { sleep: clock.sleep, now: clock.now })
+		const { s } = await newGame({ weights: only('poster') }, 2, { sleep: clock.sleep, now: clock.now })
 		expect([s.timer?.running, s.timer?.elapsed, s.guess?.worth]).toEqual([false, 0, 3])
 		await clock.advance(POSTER_LEAD_MS)
 		expect(s.timer?.running).toBe(true)
@@ -634,7 +639,7 @@ describe('timed hidden poster', () => {
 
 	it('a «¡Lo sé!» during the countdown keeps the clock from starting', async () => {
 		const clock = manualClock()
-		const { game, s } = await newGame({ clues: ['poster'], aloud: true }, 2, { sleep: clock.sleep, now: clock.now })
+		const { game, s } = await newGame({ weights: only('poster'), aloud: true }, 2, { sleep: clock.sleep, now: clock.now })
 		await game.command(0, { a: 'know' })
 		await clock.advance(POSTER_LEAD_MS + 20000)
 		expect([s.phase, s.timer?.running, s.guess?.worth]).toEqual(['guess', false, 3])
@@ -712,7 +717,7 @@ describe('timed hidden poster', () => {
 
 	it('a steal that fails during the countdown leaves the clock to start when the curtain is open', async () => {
 		const clock = manualClock()
-		const { game, s } = await newGame({ clues: ['poster'] }, 2, { sleep: clock.sleep, now: clock.now })
+		const { game, s } = await newGame({ weights: only('poster') }, 2, { sleep: clock.sleep, now: clock.now })
 		await clock.advance(500)
 		await game.command(1, { a: 'steal' })
 		await game.command(1, wrongGuess(game))
@@ -738,7 +743,7 @@ describe('timed hidden poster', () => {
 		})
 		// The saga check of a typed title takes a while: answer it only when the test says so
 		const slow: Tmdb = async (path, params) => (path === '/movie/9999' ? held.then(() => ({ belongs_to_collection: null })) : demoTmdb(path, params))
-		const { game, s } = await newGame({ clues: ['poster'], steal: false }, 2, { sleep: clock.sleep, now: clock.now, tmdb: slow })
+		const { game, s } = await newGame({ weights: only('poster'), steal: false }, 2, { sleep: clock.sleep, now: clock.now, tmdb: slow })
 		;(game as any).current.movie.saga = { id: 1, name: 'Saga' } // so a wrong title is checked against it
 		await clock.advance(POSTER_LEAD_MS + 14000)
 		const answering = game.command(0, wrongGuess(game))
@@ -822,7 +827,7 @@ describe('keeping the game when the screen reloads', () => {
 
 	it('a running poster clock carries on from where it was', async () => {
 		const clock = manualClock()
-		const { game } = await newGame({ clues: ['poster'] }, 2, { sleep: clock.sleep, now: clock.now })
+		const { game } = await newGame({ weights: only('poster') }, 2, { sleep: clock.sleep, now: clock.now })
 		await clock.advance(POSTER_LEAD_MS + 6000)
 		const later = manualClock() // the new page's clock starts again from zero
 		const { s } = await reload(game, { sleep: later.sleep, now: later.now })
@@ -988,12 +993,12 @@ describe('time to answer', () => {
 	it('«Sin límite» leaves the frame untimed, while the hidden poster keeps its 15 seconds', async () => {
 		const { s } = await timedGame({ answerTime: 0 })
 		expect(s.timer).toBeUndefined()
-		const poster = await timedGame({ answerTime: 0, clues: ['poster'] })
+		const poster = await timedGame({ answerTime: 0, weights: only('poster') })
 		expect(poster.s.timer?.total).toBe(15000)
 	})
 
 	it('after the hidden poster runs out, the rebound gets half the chosen time and still sees the whole poster', async () => {
-		const { s, clock } = await timedGame({ clues: ['poster'], steal: false })
+		const { s, clock } = await timedGame({ weights: only('poster'), steal: false })
 		await clock.advance(15000)
 		expect([s.kind, s.timer?.total, s.timer?.running]).toEqual(['rebound', 15000, true])
 		expect([s.unveil?.elapsed, s.unveil?.running]).toEqual([15000, false])
@@ -1249,7 +1254,7 @@ describe('soundtrack turns («Banda sonora»)', () => {
 			asked.push(film)
 			return answer()
 		}
-		const game = await newGame({ clues: ['soundtrack'], ...options }, 2, { soundtrack, ...(random ? { random } : {}) })
+		const game = await newGame({ weights: only('soundtrack'), ...options }, 2, { soundtrack, ...(random ? { random } : {}) })
 		return { ...game, asked }
 	}
 
@@ -1294,8 +1299,8 @@ describe('soundtrack turns («Banda sonora»)', () => {
 			},
 		],
 	])('picks another kind when the lookup %s', async (_, answer) => {
-		// A draw this low picks the soundtrack, the first kind listed
-		const { s, asked } = await soundtrackGame(answer, { clues: ['soundtrack', 'synopsis'] }, () => 0.01)
+		// A draw this high picks the soundtrack, the last of the two kinds in the game's order
+		const { s, asked } = await soundtrackGame(answer, { weights: only('soundtrack', 'synopsis') }, () => 0.99)
 		expect(asked).toHaveLength(1)
 		expect(s.phase).toBe('guess')
 		expect(s.clue?.kind).toBe('synopsis')
@@ -1308,7 +1313,7 @@ describe('soundtrack turns («Banda sonora»)', () => {
 	})
 
 	it('is never chosen on a screen without a lookup', async () => {
-		const { s } = await newGame({ clues: ['soundtrack'] })
+		const { s } = await newGame({ weights: only('soundtrack') })
 		expect(s.clue).toBeUndefined()
 		expect(s.frame?.path).toBeTruthy()
 	})
@@ -1323,7 +1328,7 @@ describe('emoji turns («Emojis»)', () => {
 			asked.push(film.id)
 			return answer().then((plot) => (plot ? { id: `e${film.id}`, emojis: plot } : null))
 		}
-		const game = await newGame({ clues: ['emoji'], ...options }, 2, { emojis, ...(random ? { random } : {}) })
+		const game = await newGame({ weights: only('emoji'), ...options }, 2, { emojis, ...(random ? { random } : {}) })
 		return { ...game, asked }
 	}
 
@@ -1370,13 +1375,13 @@ describe('emoji turns («Emojis»)', () => {
 			},
 		],
 	])('picks another kind when the bank %s', async (_, answer) => {
-		const { s, asked } = await emojiGame(answer, { clues: ['emoji', 'synopsis'] }, () => 0.01)
+		const { s, asked } = await emojiGame(answer, { weights: only('emoji', 'synopsis') }, () => 0.99)
 		expect(asked).toHaveLength(1)
 		expect(s.clue?.kind).toBe('synopsis')
 	})
 
 	it('is never chosen on a screen without the bank', async () => {
-		const { s } = await newGame({ clues: ['emoji'] })
+		const { s } = await newGame({ weights: only('emoji') })
 		expect(s.clue).toBeUndefined()
 		expect(s.frame?.path).toBeTruthy()
 	})
@@ -1404,10 +1409,10 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 			asked.push(film.id)
 			return film.id === listed ? { id: `e${film.id}`, emojis: PLOT } : null
 		}
-		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.01, played: new Set(), onChange: () => {}, emojis, contentFilms }, 'TEST1')
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: () => options.draw ?? 0.99, played: new Set(), onChange: () => {}, emojis, contentFilms }, 'TEST1')
 		ref = game as unknown as { pool: { id: number }[] }
 		while (game.snap.teams.length < 2) game.addTeam()
-		game.setOptions({ rounds: 3, aloud: false, clues: ['emoji', 'frame'], answerTime: 0, lightning: 0 })
+		game.setOptions({ rounds: 3, aloud: false, weights: only('emoji', 'frame'), answerTime: 0, lightning: 0 })
 		await game.start()
 		return { game, s: game.snap, asked, listed: () => listed, lists: () => lists }
 	}
@@ -1431,7 +1436,7 @@ describe('drawing a film the bank has emojis for («Emojis»)', () => {
 	})
 
 	it('draws as usual when the turn rolls another kind, without asking for the emojis', async () => {
-		const { game, listed, asked } = await listedGame({ draw: 0.99 })
+		const { game, listed, asked } = await listedGame({ draw: 0.01 })
 		expect(secret(game).id).not.toBe(listed())
 		expect(asked).toEqual([])
 	})
@@ -1465,7 +1470,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 	async function listedGame(listed: number[], options: Partial<Options> = {}, deps: Partial<Deps> = {}) {
 		const emojis: Deps['emojis'] = async (film) => (listed.includes(film.id) ? { id: `e${film.id}`, emojis: PLOT } : null)
 		const contentFilms: Deps['contentFilms'] = async () => ({ emoji: listed, quiz: [], curiosities: [] })
-		return newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false, clues: ['emoji'], ...options }, 2, { tmdb: catalog(10), emojis, contentFilms, ...deps })
+		return newGame({ rounds: 4, steal: false, rebound: false, lineRebound: false, weights: only('emoji'), ...options }, 2, { tmdb: catalog(10), emojis, contentFilms, ...deps })
 	}
 
 	async function playTurns(game: Game, turns: number) {
@@ -1493,7 +1498,7 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 
 	it('never draws a listed film outside the chosen categories, and plays the turn with a film that fits', async () => {
 		// «Acción» (genre 28): the catalog's details carry the demo genres, never 28, and the listed film is on no page read
-		const { game, s } = await listedGame([905], { cats: [8], clues: ['emoji', 'frame'] }, { random: () => 0.01 })
+		const { game, s } = await listedGame([905], { cats: [8], weights: only('emoji', 'frame') }, { random: () => 0.01 })
 		expect(secret(game).id).not.toBe(905)
 		expect(s.clue).toBeUndefined()
 		expect(s.frame?.path).toBeTruthy()
@@ -1540,7 +1545,7 @@ describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)
 			asked.push('emoji')
 			return plot ? { id: 'e1', emojis: plot } : null
 		}
-		const game = await newGame({ clues: ['soundtrack', 'emoji'] }, 2, { soundtrack, emojis, random: () => draw })
+		const game = await newGame({ weights: only('soundtrack', 'emoji') }, 2, { soundtrack, emojis, random: () => draw })
 		return { ...game, asked }
 	}
 
@@ -1582,7 +1587,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 			asked.push(film.id)
 			return { quiz: make(film.id), curiosities: [] }
 		}
-		const game = await newGame({ clues: ['quiz'], ...options }, 2, { turnQuestions })
+		const game = await newGame({ weights: only('quiz'), ...options }, 2, { turnQuestions })
 		const quiz = () => game.s.clue as Extract<Clue, { kind: 'quiz' }>
 		const answer = () => quiz().options.indexOf('Un gato')
 		return { ...game, asked, quiz, answer }
@@ -1679,7 +1684,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 			const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [cat(film.id)], curiosities: [] })
 			const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {}, turnQuestions }, 'TEST1')
 			game.playSolo()
-			game.setOptions({ rounds: 2, aloud: true, clues: ['quiz'], answerTime: 0, lightning: 0 })
+			game.setOptions({ rounds: 2, aloud: true, weights: only('quiz'), answerTime: 0, lightning: 0 })
 			await game.start()
 			const clue = game.snap.clue as Extract<Clue, { kind: 'quiz' }>
 			await game.command(0, { a: 'pick', i: clue.options.indexOf('Un gato') })
@@ -1713,12 +1718,12 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 			},
 		],
 	] as [string, Deps['turnQuestions']][])('falls back to another kind when the bank %s', async (_, turnQuestions) => {
-		const { s } = await newGame({ clues: ['quiz', 'synopsis'] }, 2, { turnQuestions, random: () => 0.99 })
+		const { s } = await newGame({ weights: only('quiz', 'synopsis') }, 2, { turnQuestions, random: () => 0.99 })
 		expect(s.clue?.kind).toBe('synopsis')
 	})
 
 	it('is never chosen on a screen without the bank', async () => {
-		const { s } = await newGame({ clues: ['quiz'] })
+		const { s } = await newGame({ weights: only('quiz') })
 		expect(s.clue).toBeUndefined()
 		expect(s.frame?.path).toBeTruthy()
 	})
@@ -1769,7 +1774,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 			{
 				tmdb: demoTmdb,
 				...instantTime(),
-				random: () => 0.01,
+				random: () => 0.99,
 				played: new Set(),
 				onChange: () => {},
 				turnQuestions,
@@ -1780,7 +1785,7 @@ describe('quiz turns («Quiz»): one bank question about a film everybody sees',
 			},
 			'TEST1',
 		)
-		game.setOptions({ rounds: 3, aloud: false, clues: ['quiz', 'frame'], answerTime: 0, lightning: 0 })
+		game.setOptions({ rounds: 3, aloud: false, weights: only('quiz', 'frame'), answerTime: 0, lightning: 0 })
 		await game.start()
 		expect(secret(game).id).toBe(listed)
 		expect(game.snap.clue?.kind).toBe('quiz')
@@ -1795,7 +1800,7 @@ describe('curiosity turns («Curiosidades»): guess the film from bank curiositi
 
 	async function curiosityGame(count = 3, options: Partial<Options> = {}) {
 		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [], curiosities: Array.from({ length: count }, (_, n) => curiosity(film.id, n + 1)) })
-		const game = await newGame({ clues: ['curiosities'], ...options }, 2, { turnQuestions })
+		const game = await newGame({ weights: only('curiosities'), ...options }, 2, { turnQuestions })
 		const clue = () => game.s.clue as Extract<Clue, { kind: 'curiosities' }>
 		return { ...game, clue }
 	}
@@ -1836,7 +1841,7 @@ describe('curiosity turns («Curiosidades»): guess the film from bank curiositi
 
 	it('falls back to another kind with fewer than two curiosities', async () => {
 		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: [], curiosities: [curiosity(film.id, 1)] })
-		const { s } = await newGame({ clues: ['curiosities', 'synopsis'] }, 2, { turnQuestions, random: () => 0.99 })
+		const { s } = await newGame({ weights: only('curiosities', 'synopsis') }, 2, { turnQuestions, random: () => 0.99 })
 		expect(s.clue?.kind).toBe('synopsis')
 	})
 
@@ -1861,14 +1866,14 @@ describe('quiz clues', () => {
 	const QUIZ_KINDS: ClueKind[] = ['poster', 'cast', 'characters', 'synopsis']
 
 	it.each(QUIZ_KINDS)('a %s turn shows that clue instead of the frame', async (kind) => {
-		const { s } = await newGame({ clues: [kind] })
+		const { s } = await newGame({ weights: only(kind) })
 		expect(s.phase).toBe('guess')
 		expect(s.clue?.kind).toBe(kind)
 		expect(s.frame).toBeUndefined()
 	})
 
 	it.each(QUIZ_KINDS)('a %s clue never publishes the title before the reveal', async (kind) => {
-		const { game, snapshots } = await newGame({ clues: [kind] })
+		const { game, snapshots } = await newGame({ weights: only(kind) })
 		const { title } = secret(game)
 		await game.command(0, { a: 'open' })
 		await game.command(0, { a: 'hint' })
@@ -1877,7 +1882,7 @@ describe('quiz clues', () => {
 	})
 
 	it('each extra clue lowers what the film is worth: 3, then 2, then 1', async () => {
-		const { game, s } = await newGame({ clues: ['cast'] })
+		const { game, s } = await newGame({ weights: only('cast') })
 		const people = () => (s.clue as { people: unknown[] }).people.length
 		expect([people(), s.guess!.canOpen, s.guess!.canHint]).toEqual([3, true, true])
 		await game.command(0, { a: 'open' })
@@ -1895,7 +1900,7 @@ describe('quiz clues', () => {
 		['one extra clue', ['open'], POINTS.opened],
 		['the last clue straight away', ['hint'], POINTS.hinted],
 	] as const)('guessing with %s is worth the matching points', async (_name, helps, points) => {
-		const { game, s } = await newGame({ clues: ['synopsis'] })
+		const { game, s } = await newGame({ weights: only('synopsis') })
 		for (const help of helps) await game.command(0, { a: help })
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
@@ -1903,14 +1908,14 @@ describe('quiz clues', () => {
 	})
 
 	it('only the team whose turn it is can ask for more clues', async () => {
-		const { game, s } = await newGame({ clues: ['characters'] })
+		const { game, s } = await newGame({ weights: only('characters') })
 		await game.command(1, { a: 'open' })
 		await game.command(1, { a: 'hint' })
 		expect((s.clue as { extra: string[] }).extra).toEqual([])
 	})
 
 	it('the reveal shows the frame and the title, and the clue goes away', async () => {
-		const { game, s } = await newGame({ clues: ['poster'], lineRebound: false }, 2, stillTime()) // the poster's clock stands still: this is about the clue
+		const { game, s } = await newGame({ weights: only('poster'), lineRebound: false }, 2, stillTime()) // the poster's clock stands still: this is about the clue
 		const { title } = secret(game)
 		await game.command(0, rightGuess(game))
 		expect(s.clue?.kind).toBe('poster') // still on screen while the film is placed
@@ -1922,7 +1927,7 @@ describe('quiz clues', () => {
 	})
 
 	it('the next turn starts without the previous clue', async () => {
-		const { game, s, snapshots } = await newGame({ clues: ['poster'], lineRebound: false }, 2, stillTime()) // the poster's clock stands still: this is about the clue
+		const { game, s, snapshots } = await newGame({ weights: only('poster'), lineRebound: false }, 2, stillTime()) // the poster's clock stands still: this is about the clue
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
 		await game.command(0, { a: 'next' })
@@ -1934,7 +1939,7 @@ describe('quiz clues', () => {
 	})
 
 	it('mixes the chosen kinds over a game, the frame and the poster most of all', async () => {
-		const { game, s } = await newGame({ clues: ['frame', 'poster', 'cast', 'characters', 'synopsis'], rounds: 12, lineRebound: false, rebound: false }, 2, stillTime())
+		const { game, s } = await newGame({ weights: only('frame', 'poster', 'cast', 'characters', 'synopsis'), rounds: 12, lineRebound: false, rebound: false }, 2, stillTime())
 		const seen: string[] = []
 		for (let turn = 0; turn < 24; turn++) {
 			const team = s.owner
@@ -1961,33 +1966,56 @@ describe('quiz clues', () => {
 			return /^\/movie\/\d+$/.test(path) ? { ...data, overview: '', credits: undefined, images: { backdrops: data.images.backdrops } } : data
 		}
 		const game = new Game({ tmdb: bare, ...instantTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
-		game.setOptions({ clues: ['poster', 'cast', 'characters', 'synopsis'] })
+		game.setOptions({ weights: only('poster', 'cast', 'characters', 'synopsis') })
 		await game.start()
 		expect(game.snap.clue).toBeUndefined()
 		expect(game.snap.frame?.path).toBeTruthy()
 	})
 
-	it.each([[[]], [undefined]])('plays with frames when the saved options have no clue kinds (%j)', async (clues) => {
-		const { s } = await newGame({ clues: clues as unknown as ClueKind[] })
+	it('plays with frames when every weight is 0', async () => {
+		const { s } = await newGame({ weights: only() })
 		expect(s.clue).toBeUndefined()
 		expect(s.frame?.path).toBeTruthy()
 	})
 
-	it('turns a saved «Eslogan» into «Personajes», which replaced it', async () => {
-		const { s } = await newGame({ clues: ['tagline', 'cast'] as unknown as ClueKind[] })
-		expect(s.opts.clues).toEqual(['characters', 'cast'])
-	})
-
-	it('drops clue kinds the game has never had, and plays with frames when none is left', async () => {
-		const { s } = await newGame({ clues: ['riddle'] as unknown as ClueKind[] })
-		expect(s.opts.clues).toEqual([])
-		expect(s.clue).toBeUndefined()
-		expect(s.frame?.path).toBeTruthy()
-	})
-
-	it('offers every kind by default', async () => {
+	it('weighs the kinds with the defaults', () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.clues).toEqual(['frame', 'poster', 'cast', 'characters', 'synopsis', 'soundtrack', 'emoji', 'quiz', 'curiosities'])
+		expect(game.snap.opts.weights).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2 })
+	})
+
+	it('options saved before the weights existed load with the default weights', () => {
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
+		game.setOptions({ rounds: 5, clues: ['frame'], cluesKnown: ['frame'] } as unknown as Partial<Options>)
+		expect(game.snap.opts.weights).toEqual(CLUE_WEIGHTS)
+		expect(game.snap.opts.rounds).toBe(5)
+		expect(game.snap.opts).not.toHaveProperty('clues')
+		expect(game.snap.opts).not.toHaveProperty('cluesKnown')
+	})
+
+	it('a change to some weights keeps the others and cleans what it is given', () => {
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
+		game.setOptions({ weights: { frame: 0, emoji: 42 } as Options['weights'] })
+		expect(game.snap.opts.weights).toEqual({ ...CLUE_WEIGHTS, frame: 0, emoji: 9 })
+		game.setOptions({ weights: { cast: 4 } as Options['weights'] })
+		expect(game.snap.opts.weights).toEqual({ ...CLUE_WEIGHTS, frame: 0, emoji: 9, cast: 4 })
+	})
+
+	it.each(['poster', 'cast', 'characters', 'synopsis'] as const)('a weight of 0 leaves %s out of every turn, while the others still come up', async (off) => {
+		const seen = new Set<ClueKind>()
+		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+			const { s } = await newGame({ weights: { ...only('frame', 'poster', 'cast', 'characters', 'synopsis'), [off]: 0 } }, 2, { random: seeded(seed) })
+			seen.add(s.clue?.kind ?? 'frame')
+		}
+		expect(seen.has(off)).toBe(false)
+		expect(seen.size).toBeGreaterThan(1)
+	})
+
+	it('custom weights change the draw: the same roll lands on another kind', async () => {
+		// Frame 6 and cast 1 put a roll of 0.8 on the frame; frame 1 and cast 9 put it on the cast
+		const plain = await newGame({ weights: only('frame', 'cast') }, 2, { random: () => 0.8 })
+		const heavy = await newGame({ weights: { ...only(), frame: 1, cast: 9 } }, 2, { random: () => 0.8 })
+		expect(plain.s.clue).toBeUndefined()
+		expect(heavy.s.clue?.kind).toBe('cast')
 	})
 })
 
@@ -2382,7 +2410,7 @@ describe('old browsers', () => {
 		delete (globalThis as any).structuredClone
 		delete (Array.prototype as any).at
 		try {
-			const { game, snapshots, s } = await newGame({ clues: ['characters'] })
+			const { game, snapshots, s } = await newGame({ weights: only('characters') })
 			await game.command(0, rightGuess(game))
 			expect(s.phase).toBe('place')
 			expect(s.place?.msg).toContain('acierta la película')
@@ -2622,7 +2650,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 		async function soloRound(tmdb: Deps['tmdb'], options: Partial<Options> = {}) {
 			const game = pressingContinue(new Game({ tmdb, ...steppedTime(), random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1'))
 			game.playSolo()
-			game.setOptions({ rounds: 3, aloud: true, clues: ['frame'], answerTime: 0, lightning: 1, ...options })
+			game.setOptions({ rounds: 3, aloud: true, weights: only('frame'), answerTime: 0, lightning: 1, ...options })
 			await game.start()
 			const s = game.snap
 			const finishTurn = async () => {
@@ -2684,7 +2712,7 @@ describe('the lightning round («ronda relámpago»)', () => {
 			const time = steppedTime()
 			const game = pressingContinue(new Game({ tmdb: wideTmdb(), ...time, random: seeded(11), played: new Set(), onChange: () => {} }, 'TEST1'))
 			game.playSolo()
-			game.setOptions({ rounds: 4, aloud: true, clues: ['frame'], answerTime: 0, lightning: 1 })
+			game.setOptions({ rounds: 4, aloud: true, weights: only('frame'), answerTime: 0, lightning: 1 })
 			await game.start()
 			const s = game.snap
 			const titles = () => new Set([...(game as any).films, ...(game as any).extraFilms].map((f: LightningFilm) => f.title))
@@ -3268,7 +3296,7 @@ describe('solo mode («Modo solitario»)', () => {
 		game.addTeam()
 		game.addTeam()
 		game.playSolo()
-		game.setOptions({ rounds: 2, aloud: true, clues: ['frame'], answerTime: 0, lightning: 0, ...options })
+		game.setOptions({ rounds: 2, aloud: true, weights: only('frame'), answerTime: 0, lightning: 0, ...options })
 		await game.start()
 		/** «No lo sé», no placing, then «Siguiente turno» */
 		const finishTurn = async () => {
@@ -3437,7 +3465,7 @@ describe('the results screen lists the bank content of the turns too, to vote on
 
 	it("lists a «Quiz» turn's question with its right option and film, and sends its votes when the results close", async () => {
 		const { sent, deps } = turnBank(cat, () => [])
-		const { game, s } = await newGame({ clues: ['quiz'], rounds: 1 }, 2, deps)
+		const { game, s } = await newGame({ weights: only('quiz'), rounds: 1 }, 2, deps)
 		const films = await playTurnsToEnd(game, s)
 		expect(s.bankReview).toEqual(
 			films.map((f) => ({ id: `q${f.id}`, text: '¿Qué animal sale?', answer: 'Un gato', film: expect.objectContaining({ title: f.title }), votes: { like: 0, wrong: 0, dislike: 0 } })),
@@ -3449,7 +3477,7 @@ describe('the results screen lists the bank content of the turns too, to vote on
 
 	it('lists each curiosity a «Curiosidades» turn showed, with its film as the answer', async () => {
 		const { deps } = turnBank(() => [], threeCuriosities)
-		const { game, s } = await newGame({ clues: ['curiosities'], rounds: 1 }, 1, deps)
+		const { game, s } = await newGame({ weights: only('curiosities'), rounds: 1 }, 1, deps)
 		const films = await playTurnsToEnd(game, s)
 		expect(s.bankReview?.map((q) => q.id).sort()).toEqual(films.flatMap((f) => [1, 2, 3].map((n) => `c${f.id}-${n}`)).sort())
 		for (const q of s.bankReview!) {
@@ -3462,7 +3490,7 @@ describe('the results screen lists the bank content of the turns too, to vote on
 		const sent: unknown[][] = []
 		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
 		const emojis: Deps['emojis'] = async (film) => ({ id: `e${film.id}`, emojis: '🦈🩸🏖️👥' })
-		const { game, s } = await newGame({ clues: ['emoji'], rounds: 1 }, 1, { bank, emojis })
+		const { game, s } = await newGame({ weights: only('emoji'), rounds: 1 }, 1, { bank, emojis })
 		const films = await playTurnsToEnd(game, s)
 		expect(s.bankReview).toEqual(films.map((f) => ({ id: `e${f.id}`, text: '🦈🩸🏖️👥', answer: f.title, film: expect.objectContaining({ title: f.title }), votes: { like: 0, wrong: 0, dislike: 0 } })))
 		await game.command(0, { a: 'again' })
@@ -3477,7 +3505,7 @@ describe('the results screen lists the bank content of the turns too, to vote on
 
 	it('sends the counts in batches of at most 20, the most the API takes in one request', async () => {
 		const { sent, deps } = turnBank(() => [], threeCuriosities)
-		const { game, s } = await newGame({ clues: ['curiosities'], rounds: 4 }, 2, deps)
+		const { game, s } = await newGame({ weights: only('curiosities'), rounds: 4 }, 2, deps)
 		await playTurnsToEnd(game, s)
 		expect(s.bankReview).toHaveLength(24)
 		await game.command(0, { a: 'again' })
@@ -3526,7 +3554,7 @@ describe('the verdict on the TV after an answer is judged («verdict» effect)',
 			['a right pick, aloud', true, true, `+${POINTS.clean}`],
 			['a wrong pick, aloud', false, true, '0'],
 		])('%s shows the verdict for the team in turn, and only once it is picked', async (_, ok, aloud, points) => {
-			const { game, s, snapshots } = await newGame({ clues: ['quiz'], aloud }, 2, { turnQuestions })
+			const { game, s, snapshots } = await newGame({ weights: only('quiz'), aloud }, 2, { turnQuestions })
 			expect(verdicts(snapshots)).toEqual([])
 			const i = ok ? right(s) : (right(s) + 1) % 4
 			await game.command(0, { a: 'pick', i })
@@ -3534,7 +3562,7 @@ describe('the verdict on the TV after an answer is judged («verdict» effect)',
 		})
 
 		it('«No lo sé» is no answer: no verdict', async () => {
-			const { game, snapshots } = await newGame({ clues: ['quiz'] }, 2, { turnQuestions })
+			const { game, snapshots } = await newGame({ weights: only('quiz') }, 2, { turnQuestions })
 			await game.command(0, { a: 'giveup' })
 			expect(verdicts(snapshots)).toEqual([])
 		})
@@ -3626,7 +3654,7 @@ describe('the results list every question of the game in play order, with its an
 		const sent: unknown[][] = []
 		const bank: Deps['bank'] = { questions: async () => [], votes: (counts) => void sent.push(counts), recent: new Set() }
 		const soundtrack: Deps['soundtrack'] = async (film) => ({ url: 'demo:tune', by: 'iTunes', composer: 'Alguien', question: `t${film.id}` })
-		const { game, s } = await newGame({ clues: ['soundtrack'], rounds: 1 }, 2, { bank, soundtrack })
+		const { game, s } = await newGame({ weights: only('soundtrack'), rounds: 1 }, 2, { bank, soundtrack })
 		const films = await playOut(game, s)
 		expect(s.played?.map((q) => [q.kind, q.votes])).toEqual(films.map((f) => ['Banda sonora', [`t${f.id}`]]))
 		game.vote('pad-1', `t${films[0].id}`, 'wrong') // too hard
@@ -3636,7 +3664,7 @@ describe('the results list every question of the game in play order, with its an
 
 	it('a soundtrack track the bank could not keep is voted on as a TMDB turn', async () => {
 		const soundtrack: Deps['soundtrack'] = async () => ({ url: 'demo:tune', by: 'iTunes' })
-		const { game, s } = await newGame({ clues: ['soundtrack'], rounds: 1 }, 2, { soundtrack })
+		const { game, s } = await newGame({ weights: only('soundtrack'), rounds: 1 }, 2, { soundtrack })
 		const films = await playOut(game, s)
 		expect(s.played?.map((q) => q.votes)).toEqual(films.map((f) => [`tmdb-soundtrack-${f.id}`]))
 	})
@@ -3646,7 +3674,7 @@ describe('the results list every question of the game in play order, with its an
 			{ id: `q${film}`, film, text: '¿Qué animal sale?', weight: 1, answer: { kind: 'choice', right: 'Un gato', wrong: ['Un perro', 'Un loro', 'Un caballo'] } },
 		]
 		const turnQuestions: Deps['turnQuestions'] = async (film) => ({ quiz: quiz(film.id), curiosities: [] })
-		const { game, s } = await newGame({ clues: ['quiz'], rounds: 1 }, 2, { turnQuestions })
+		const { game, s } = await newGame({ weights: only('quiz'), rounds: 1 }, 2, { turnQuestions })
 		const films = await playOut(game, s, async (team) => {
 			await game.command(team, { a: 'pick', i: (s.clue as Extract<Clue, { kind: 'quiz' }>).options.indexOf('Un gato') })
 			return true
@@ -3682,7 +3710,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 		const game = new Game({ tmdb: demoTmdb, ...time, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s), soundtrack, emojis, turnQuestions, ...deps }, 'TEST1')
 		while (game.snap.teams.length < Math.max(teams, 2)) game.addTeam()
 		if (teams === 1) game.playSolo()
-		game.setOptions({ rounds: 3, aloud: false, clues: ['frame'], answerTime: 30, lightning: 0, steal: false, ...options })
+		game.setOptions({ rounds: 3, aloud: false, weights: only('frame'), answerTime: 30, lightning: 0, steal: false, ...options })
 		await game.start()
 		await time.advance(POSTER_LEAD_MS)
 		return { game, s: game.snap, snapshots, time }
@@ -3690,7 +3718,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	const quizAnswer = (s: Snapshot) => (s.clue as Extract<Clue, { kind: 'quiz' }>).options.indexOf('Un gato')
 
 	it('solo «Emojis»: «No lo sé» stops the clock at once, shows «Era esta película», then places with a fresh clock', async () => {
-		const { game, s, snapshots, time } = await timedGame({ clues: ['emoji'], aloud: true }, 1)
+		const { game, s, snapshots, time } = await timedGame({ weights: only('emoji'), aloud: true }, 1)
 		expect([s.clue?.kind, s.timer?.running]).toEqual(['emoji', true])
 		await time.advance(5000)
 		await game.command(0, { a: 'giveup' })
@@ -3711,7 +3739,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	})
 
 	it.each([
-		['a «Quiz» pick', { clues: ['quiz'] }, (game: Game) => game.command(0, { a: 'pick', i: quizAnswer(game.snap) })],
+		['a «Quiz» pick', { weights: only('quiz') }, (game: Game) => game.command(0, { a: 'pick', i: quizAnswer(game.snap) })],
 		['a typed title', {}, (game: Game) => game.command(0, rightGuess(game))],
 		[
 			'«No lo sé», once the answer card goes',
@@ -3744,7 +3772,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 		['the time running out', (_: Game, time: Time) => time.advance(30000)],
 		['the end of the game from the screen', async (game: Game) => game.backToLobby()],
 	] as [string, (game: Game, time: Time) => Promise<void>][])('«Banda sonora»: the clip stops when the question ends by %s', async (_, end) => {
-		const { game, s, time } = await timedGame({ clues: ['soundtrack'], rebound: false })
+		const { game, s, time } = await timedGame({ weights: only('soundtrack'), rebound: false })
 		expect(turnClip(s)).toBe(CLIP.url)
 		expect(s.solution).toBeUndefined()
 		await end(game, time)
@@ -3753,7 +3781,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	})
 
 	it('«Banda sonora»: the track, its artist and its cover come out with the film once the question is over, never before', async () => {
-		const { game, s, snapshots } = await timedGame({ clues: ['soundtrack'], rebound: false })
+		const { game, s, snapshots } = await timedGame({ weights: only('soundtrack'), rebound: false })
 		expect(snapshots.some((snap) => JSON.stringify(snap).includes(TRACK.title) || JSON.stringify(snap).includes(TRACK.artwork))).toBe(false)
 		await game.command(0, rightGuess(game))
 		expect(s.phase).toBe('place')
@@ -3762,7 +3790,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	})
 
 	it('the clip keeps playing while a rebound is on offer and taken: the film can still be guessed', async () => {
-		const { game, s } = await timedGame({ clues: ['soundtrack'], rebound: true }, 3)
+		const { game, s } = await timedGame({ weights: only('soundtrack'), rebound: true }, 3)
 		await game.command(0, { a: 'giveup' })
 		expect(s.phase).toBe('rebound')
 		expect(turnClip(s)).toBe(CLIP.url)
@@ -3815,7 +3843,7 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 		['a wrong pick', (game: Game) => game.command(0, { a: 'pick', i: (quizAnswer(game.snap) + 1) % 4 })],
 		['«No lo sé»', (game: Game) => game.command(0, { a: 'giveup' })],
 	] as [string, (game: Game) => Promise<void>][])('a «Quiz» turn after %s goes straight to placing: its clue showed the film all along', async (_, end) => {
-		const { game, s, snapshots } = await timedGame({ clues: ['quiz'] })
+		const { game, s, snapshots } = await timedGame({ weights: only('quiz') })
 		await end(game)
 		expect(snapshots.some((snap) => snap.phase === 'answer')).toBe(false)
 		expect([s.phase, s.actor, s.solution?.title, (s.clue as Extract<Clue, { kind: 'quiz' }>).answer]).toEqual(['place', 0, secret(game).title, quizAnswer(s)])
