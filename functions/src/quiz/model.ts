@@ -176,6 +176,8 @@ export interface Question {
 	pickReason?: string
 	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
 	fixedByCheck?: { reason: string; prompt: string }
+	/** For an emoji clue: the check's 1–5 score (guessable but not obvious, fits its variant, fun) */
+	quality?: number
 	createdAt: string
 	/** When its status last changed (hidden on the admin page or by votes), so a newer copy wins an import */
 	updatedAt?: string

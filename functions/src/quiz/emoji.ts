@@ -79,6 +79,7 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 	const sources: Source[] = [{ url: `https://www.themoviedb.org/movie/${film.tmdbId}`, site: 'themoviedb.org' }]
 	for (const source of story.flatMap((fact) => fact.sources)) if (!sources.some((s) => s.url === source.url)) sources.push(source)
 	const variants: Partial<Record<EmojiVariant, EmojiVariantOutcome>> = {}
+	const minQuality = (await deps.store.settings()).emojiMinQuality
 	let stored = 0
 	for (const [i, variant] of wanted.entries()) {
 		const written = output[variant]
@@ -86,6 +87,11 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 		if (!written) continue
 		if (verdict.verdict === 'reject') {
 			variants[variant] = { outcome: 'rejected', reason: verdict.reason }
+			continue
+		}
+		// A weak clue is worse than none: the turn falls back to another kind. No score is a weak clue.
+		if (verdict.quality === undefined || verdict.quality < minQuality) {
+			variants[variant] = { outcome: 'rejected', reason: verdict.quality === undefined ? 'quality missing' : `quality ${verdict.quality} < ${minQuality}` }
 			continue
 		}
 		let body = { kind: QuestionKind.Emoji as const, emojis: written.emojis, answer: film.name, options: [], variant }
@@ -122,6 +128,7 @@ export async function emojiEntity(job: { entity: string }, deps: WriteDeps): Pro
 			...(story.length ? { facts: story.map((fact) => fact.id) } : {}),
 			purpose: QuestionPurpose.GuessFilm,
 			...(verdict.verdict === 'fix' ? { fixedByCheck: { reason: verdict.reason, prompt: checked.prompt } } : {}),
+			quality: verdict.quality,
 			createdAt: deps.now().toISOString(),
 			shown: 0,
 			asked: 0,

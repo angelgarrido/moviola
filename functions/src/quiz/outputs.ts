@@ -215,16 +215,29 @@ const FIXED_SCHEMA = obj({
 	difficulty: { type: 'string', enum: Object.values(Difficulty) },
 })
 
-/** `fixed` is null unless the verdict is `fix` */
+/** `fixed` is null unless the verdict is `fix`; `quality` (1–5) is for emoji clues only, null for the rest */
 export const CHECK_SCHEMA = obj({
-	verdicts: list(obj({ question: { type: 'integer' }, verdict: { type: 'string', enum: ['pass', 'fix', 'reject'] }, reason: str, fixed: { anyOf: [FIXED_SCHEMA, { type: 'null' }] } })),
+	verdicts: list(
+		obj({
+			question: { type: 'integer' },
+			verdict: { type: 'string', enum: ['pass', 'fix', 'reject'] },
+			reason: str,
+			fixed: { anyOf: [FIXED_SCHEMA, { type: 'null' }] },
+			quality: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+		}),
+	),
 })
 
 /**
  * A check's verdict on one question. A `fix` carries the corrected question, or null when the model's
  * correction is malformed or breaks a body rule; the caller still has to hold it to the content rules.
  */
-export type CheckVerdict = { verdict: 'pass' | 'reject'; reason: string } | { verdict: 'fix'; reason: string; fixed: { body: QuestionBody; difficulty: Difficulty } | null }
+export type CheckVerdict = ({ verdict: 'pass' | 'reject'; reason: string } | { verdict: 'fix'; reason: string; fixed: { body: QuestionBody; difficulty: Difficulty } | null }) & {
+	/** An emoji clue's score, when the check gave a whole number from 1 to 5 */
+	quality?: number
+}
+
+const qualityOf = (value: unknown): { quality?: number } => (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 5 ? { quality: value as number } : {})
 
 function fixedOf(q: unknown): { body: QuestionBody; difficulty: Difficulty } | null {
 	if (!isRecord(q) || !(Object.values(Difficulty) as unknown[]).includes(q.difficulty)) return null
@@ -243,8 +256,8 @@ export function parseCheck(output: unknown, questionCount: number): CheckVerdict
 	return Array.from({ length: questionCount }, (_, i): CheckVerdict => {
 		const v = verdicts.find((v) => v.question === i)
 		const reason = typeof v?.reason === 'string' ? v.reason : ''
-		if (v?.verdict === 'pass' || v?.verdict === 'reject') return { verdict: v.verdict, reason }
-		if (v?.verdict === 'fix') return { verdict: 'fix', reason, fixed: fixedOf(v.fixed) }
+		if (v?.verdict === 'pass' || v?.verdict === 'reject') return { verdict: v.verdict, reason, ...qualityOf(v.quality) }
+		if (v?.verdict === 'fix') return { verdict: 'fix', reason, fixed: fixedOf(v.fixed), ...qualityOf(v.quality) }
 		return { verdict: 'reject', reason: 'no verdict' }
 	})
 }

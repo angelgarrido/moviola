@@ -31,6 +31,8 @@ A question marked «Título en emojis» is a film's title drawn in emojis, as a 
 1. The emojis draw the title, in Spanish or in the original language, as a rebus: by meaning or by sound, or several pieces combined. For «La guerra de las galaxias» ⚔️🌌 passes. Emojis that tell the plot instead fail.
 2. It takes a moment's thought. Reject a title clue that a single literal pictogram of its main word gives away: 🦇 for «Batman», 🦈 for «Tiburón», ⬆️ for «Up», even with filler emojis around it that add nothing.
 3. A fan of the film would read the title in them after a moment's thought, and they don't draw another well-known film's title better.
+Give every emoji clue, title or plot, a `quality` from 1 to 5, whatever the verdict: 5 is guessable after a moment's thought but not obvious, fits its variant well and is fun to solve; 1 is a giveaway, a riddle nobody solves, or the wrong variant. For a `fix`, score the fixed emojis. Every other question gets null.
+
 When they break rule 1 or 3 but the title can be drawn well, `fix` them: kind `emoji`, the new emojis (2 to 6, emoji only, no letters, digits or flags) in `emojis`, and the film's Spanish title as `answer`. When the film itself is unclear, `reject`.
 
 Every reason is short, in Spanish, and names the rule (for example «6: las opciones no son creíbles», or «5: frase forzada»).

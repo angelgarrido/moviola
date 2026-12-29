@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { emojiEntity, estimateEmojiCostUsd } from '../emoji'
 import { CreatedBy, Difficulty, EmojiVariant, EntityKind, emojiProblem, QuestionKind, QuestionPurpose, QuestionStatus, QuestionType, readQuestion, Topic, validateBody } from '../model'
-import { parseEmoji } from '../outputs'
+import { parseCheck, parseEmoji } from '../outputs'
+import { type BankSettings, DEFAULT_SETTINGS } from '../store'
 import { QuizTask, TASKS } from '../tasks'
 import { clock, counter, memoryStore, scriptedProvider } from './fakes'
 
@@ -97,12 +98,12 @@ describe('the emoji task output', () => {
 	})
 })
 
-const PASS = { verdicts: [{ question: 0, verdict: 'pass', reason: '' }] }
-const PASS_BOTH = { verdicts: [0, 1].map((question) => ({ question, verdict: 'pass', reason: '' })) }
+const PASS = { verdicts: [{ question: 0, verdict: 'pass', reason: '', quality: 4 }] }
+const PASS_BOTH = { verdicts: [0, 1].map((question) => ({ question, verdict: 'pass', reason: '', quality: 4 })) }
 const plotOnly = (emojis: string, difficulty = 'medium') => ({ plot: { emojis, difficulty } })
 
-async function setup(answer: unknown, verdict: unknown = PASS) {
-	const store = memoryStore()
+async function setup(answer: unknown, verdict: unknown = PASS, settings: Partial<BankSettings> = {}) {
+	const store = memoryStore(settings)
 	await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] })
 	const provider = scriptedProvider({ byPrompt: (request) => (request.user.startsWith('Check:') ? (verdict === 'unreachable' ? undefined : verdict) : answer) })
 	const templates: Record<string, string> = { emoji: 'x\n<!-- user -->\nFilm: {{film}}\nFacts:\n{{facts}}', check: 'x\n<!-- user -->\nCheck:\n{{questions}}' }
@@ -254,7 +255,7 @@ describe('the emoji step for a film', () => {
 		const verdicts = {
 			verdicts: [
 				{ question: 0, verdict: 'reject', reason: '1: no dibuja el título' },
-				{ question: 1, verdict: 'pass', reason: '' },
+				{ question: 1, verdict: 'pass', reason: '', quality: 4 },
 			],
 		}
 		const { store, deps } = await setup({ title: { emojis: '🌊🌊🌊', difficulty: 'easy' }, plot: { emojis: '🦈🏊🚤', difficulty: 'medium' } }, verdicts)
@@ -277,7 +278,7 @@ describe('the emoji step for a film', () => {
 
 	it('stores the emojis the check fixed, with the difficulty the check gave, marked as fixed, when they still answer the film', async () => {
 		const fixed = { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '🦈🩸🏖️👥', difficulty: 'hard' }
-		const { store, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed }] })
+		const { store, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed, quality: 4 }] })
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'checked', stored: 1, variants: { plot: { outcome: 'fixed', emojis: '🦈🩸🏖️👥' } }, usage: USAGE_BOTH })
 		expect(store.data.questions).toHaveLength(1)
 		expect(store.data.questions[0]).toMatchObject({
@@ -289,7 +290,7 @@ describe('the emoji step for a film', () => {
 
 	it('drops a fixed title of one emoji: a single literal pictogram gives the title away', async () => {
 		const fixed = { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '🦈', difficulty: 'easy' }
-		const { store, deps } = await setup({ title: { emojis: '🦈🔊', difficulty: 'easy' } }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: más claro', fixed }] })
+		const { store, deps } = await setup({ title: { emojis: '🦈🔊', difficulty: 'easy' } }, { verdicts: [{ question: 0, verdict: 'fix', reason: '2: más claro', fixed, quality: 4 }] })
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 0, variants: { title: { outcome: 'fixFailed' } } })
 		expect(store.data.questions).toEqual([])
 	})
@@ -301,7 +302,7 @@ describe('the emoji step for a film', () => {
 		['is not an emoji question', { kind: 'choice', text: '¿Qué película?', answer: 'Tiburón', options: ['Orca', 'Alien', 'Up'] }],
 	])('drops a fix that %s and stores nothing', async (_, change) => {
 		const fixed = { kind: 'emoji', text: '', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '', difficulty: 'medium', ...change }
-		const { store, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed }] })
+		const { store, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'fix', reason: '2: dibuja el título', fixed, quality: 4 }] })
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', stored: 0, variants: { plot: { outcome: 'fixFailed' } } })
 		expect(store.data.questions).toEqual([])
 	})
@@ -336,6 +337,59 @@ describe('the emoji step for a film', () => {
 	it('a failed provider is reported, so the caller can log it', async () => {
 		const { deps } = await setup(undefined)
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'failed' })
+	})
+})
+
+describe('the quality threshold on emoji clues', () => {
+	const verdict = (quality: unknown) => ({ verdicts: [{ question: 0, verdict: 'pass', reason: '', quality }] })
+
+	it.each([
+		['below the threshold is rejected', 2, {}, { outcome: 'rejected', reason: 'quality 2 < 3' }],
+		['at the threshold is kept', 3, {}, { outcome: 'done', emojis: '🦈🏊🚤' }],
+		['above it is kept', 5, {}, { outcome: 'done', emojis: '🦈🏊🚤' }],
+		['a missing score is rejected', undefined, {}, { outcome: 'rejected', reason: 'quality missing' }],
+		['a score out of range is rejected', 6, {}, { outcome: 'rejected', reason: 'quality missing' }],
+		['a score that is not a whole number is rejected', 3.5, {}, { outcome: 'rejected', reason: 'quality missing' }],
+		['a score as text is rejected', '4', {}, { outcome: 'rejected', reason: 'quality missing' }],
+		['the setting raises the threshold', 3, { emojiMinQuality: 4 }, { outcome: 'rejected', reason: 'quality 3 < 4' }],
+		['the setting lowers the threshold', 2, { emojiMinQuality: 2 }, { outcome: 'done', emojis: '🦈🏊🚤' }],
+	])('a quality score %s', async (_, quality, settings, outcome) => {
+		const { store, deps } = await setup(plotOnly('🦈🏊🚤'), verdict(quality), settings)
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ outcome: 'checked', variants: { plot: outcome } })
+		const kept = outcome.outcome === 'done'
+		expect(store.data.questions).toHaveLength(kept ? 1 : 0)
+		// The score is stored on the question it let through
+		if (kept) expect(store.data.questions[0].quality).toBe(quality)
+	})
+
+	it('a fix below the threshold is rejected too, not stored', async () => {
+		const fixed = { kind: 'emoji', text: '', answer: 'Tiburón', options: [], number: 0, truth: false, truths: [], lie: '', emojis: '🦈🩸🏖️👥', difficulty: 'hard' }
+		const { store, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'fix', reason: '2', fixed, quality: 1 }] })
+		expect(await emojiEntity({ entity: 'film:578' }, deps)).toMatchObject({ variants: { plot: { outcome: 'rejected', reason: 'quality 1 < 3' } } })
+		expect(store.data.questions).toEqual([])
+	})
+
+	it.each([
+		[4, 4],
+		[1, 1],
+		[0, undefined],
+		[6, undefined],
+		[2.5, undefined],
+		['3', undefined],
+		[null, undefined],
+	])('the check parser keeps a quality of %s as %s', (quality, kept) => {
+		const [parsed] = parseCheck({ verdicts: [{ question: 0, verdict: 'pass', reason: '', quality }] }, 1)
+		expect(parsed.quality).toBe(kept)
+	})
+
+	it('the check prompt asks for a 1–5 quality on emoji clues', () => {
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v5.md'), 'utf8')
+		expect(prompt).toContain('`quality`')
+		expect(prompt).toMatch(/1 to 5/)
+	})
+
+	it('defaults to 3', () => {
+		expect(DEFAULT_SETTINGS.emojiMinQuality).toBe(3)
 	})
 })
 

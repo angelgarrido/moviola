@@ -416,7 +416,7 @@ describe('the write and check prompts', () => {
 
 describe('what a write run spent, the emoji step included', () => {
 	async function setupWithEmoji() {
-		const { store, provider, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { questions: [choice] })
+		const { store, provider, deps } = await setup([{ question: 0, verdict: 'pass', reason: '', quality: 4 }], { questions: [choice] })
 		await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] })
 		const templates: Record<string, string> = {
 			plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}',
