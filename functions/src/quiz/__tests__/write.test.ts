@@ -233,7 +233,9 @@ describe('planning each fact before writing', () => {
 		expect(summary).toMatchObject({
 			planned: 2,
 			skipped: 1,
-			usage: { models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } },
+			usage: {
+				models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-sonnet-5-5': { inputTokens: 100, outputTokens: 50 } },
+			},
 		})
 		// What was written from is used; what wasn't worth it stays planned, and neither is planned again
 		expect(stored.find((f) => f.id === 'f1')?.used).toBe(true)
@@ -433,9 +435,12 @@ describe('what a write run spent, the emoji step included', () => {
 	it('adds the emoji calls to the summary and the cost, and books the cost on the film and the day', async () => {
 		const { store, deps } = await setupWithEmoji()
 		const summary = await writeWithEmoji({ entity: 'film:578', facts: ['f1'] }, deps)
-		// Plan on Haiku; write, check, emoji and the emoji's check on Opus, 100 in and 50 out each
-		const usage = { models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 400, outputTokens: 200 } }, searches: 0 }
-		const cost = (400 * 4 + 200 * 20 + 100 * 0.1 + 50 * 0.5) / 1_000_000
+		// Plan on Haiku; write and emoji on Opus; both checks on Sonnet; 100 in and 50 out each
+		const usage = {
+			models: { 'claude-haiku-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 }, 'claude-sonnet-5-5': { inputTokens: 200, outputTokens: 100 } },
+			searches: 0,
+		}
+		const cost = (200 * 4 + 100 * 20 + 200 * 2 + 100 * 10 + 100 * 0.1 + 50 * 0.5) / 1_000_000
 		expect(summary).toMatchObject({ outcome: 'done', passed: 1, emoji: 'done', usage })
 		expect(summary.outcome === 'done' && summary.costUsd).toBeCloseTo(cost)
 		expect(store.data.runs.get('film:578')?.lastCostUsd).toBeCloseTo(cost)

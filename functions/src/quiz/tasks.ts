@@ -57,11 +57,14 @@ const profile = <C, O>(p: TaskProfile<C, O>) => p
 const OPUS = 'claude-opus-5-5'
 /** Classifying short facts: a fortieth of Opus's price. To compare with Opus before trusting it (docs/design/question-bank.md). */
 const HAIKU = 'claude-haiku-5-5'
+/** Half Opus's price, for steps that read and judge rather than create (extract, check) */
+const SONNET = 'claude-sonnet-5-5'
 
 export const TASKS = {
+	// Sonnet: it pulls facts already on the page, and the code checks each against its sources
 	[QuizTask.Extract]: profile({
 		provider: LlmProviderCode.Anthropic,
-		model: OPUS,
+		model: SONNET,
 		effort: 'medium',
 		maxOutputTokens: 16000,
 		timeoutMs: 120_000,
@@ -81,17 +84,19 @@ export const TASKS = {
 	}),
 	[QuizTask.Write]: profile({
 		provider: LlmProviderCode.Anthropic,
+		// Medium, not high: on 2026-12-28 a hundred films cost about $170, most of it here and in check
 		model: OPUS,
-		effort: 'high',
+		effort: 'medium',
 		maxOutputTokens: 16000,
 		timeoutMs: 180_000,
 		prompt: 'write.v6.md',
 		schema: WRITE_SCHEMA,
 		parse: (json, factCount: number) => parseWrite(json, factCount),
 	}),
+	// Sonnet: judging a written question against its fact is a reading task
 	[QuizTask.Check]: profile({
 		provider: LlmProviderCode.Anthropic,
-		model: OPUS,
+		model: SONNET,
 		effort: 'medium',
 		maxOutputTokens: 8000,
 		timeoutMs: 120_000,

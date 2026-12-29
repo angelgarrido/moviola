@@ -119,7 +119,8 @@ export interface BankSettings {
 
 export const DEFAULT_SETTINGS: BankSettings = {
 	aiEnabled: true,
-	dailyCap: 100,
+	// 20, not 100: one batch of 100 films spent about $170 in a day (2026-12-28)
+	dailyCap: 20,
 	perGame: 5,
 	targets: { [EntityKind.Film]: 5, [EntityKind.Saga]: 10, [EntityKind.Person]: 20 },
 	monthlyBudgetUsd: 150,

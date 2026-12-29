@@ -243,7 +243,7 @@ describe('how a run spends its pages and its budget', () => {
 	it('reports what the run spent: tokens per model and searches', async () => {
 		const { deps } = setup()
 		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
-		expect(summary).toMatchObject({ usage: { searches: 7, models: { 'claude-opus-5-5': { inputTokens: 200, outputTokens: 100 } } } })
+		expect(summary).toMatchObject({ usage: { searches: 7, models: { 'claude-opus-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-sonnet-5-5': { inputTokens: 100, outputTokens: 50 } } } })
 	})
 })
 
