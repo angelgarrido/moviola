@@ -8,7 +8,7 @@ import { promptLoader } from '../../quiz/prompts'
 import type { RouterDeps } from '../../quiz/router'
 import { stopGate } from '../../quiz/spend'
 import { soundtrackQuestion, storedTracks } from '../bank'
-import { addFamousSongs, estimateFamousCostUsd, MAX_FILM_TRACKS } from '../famousSongs'
+import { addFamousSongs, estimateFamousCostUsd, MAX_FILM_TRACKS, MIN_FAMOUS_FAME } from '../famousSongs'
 import type { SoundtrackTrack } from '../port'
 
 // Real iTunes answers (country=ES, 2026-12-29), trimmed to the fields the code reads: song searches by
@@ -167,6 +167,37 @@ describe("the film's album is looked up and the model picks its famous pieces by
 		expect(titles(store.data.questions)).toEqual(['Hymn to the Sea', 'Southampton', 'Rose', 'My Heart Will Go On'])
 	})
 
+	it(`adds only picks of fame ${MIN_FAMOUS_FAME} or more, and neither stores nor searches the rest`, async () => {
+		const answer = picking(
+			[
+				['My Heart Will Go On', 3],
+				['The Sinking', 1],
+			],
+			[{ title: 'Eye of the Tiger', artist: 'Survivor', fame: 1, reason: 'A hit, but not this film’s.' }],
+		)
+		const { store, asked, deps } = await setup(TITANIC, HORNER, answer)
+		const summary = await addFamousSongs([TITANIC], deps, { write: true })
+		expect(found(summary.results[0].songs)).toEqual([
+			['My Heart Will Go On', 'album', 'added'],
+			['The Sinking', 'album', 'skipped'],
+			['Eye of the Tiger', 'search', 'skipped'],
+		])
+		expect(summary.results[0].songs?.map((song) => song.fame)).toEqual([3, 1, 1])
+		expect(asked).toEqual([])
+		expect(titles(store.data.questions)).toEqual(['Hymn to the Sea', 'Southampton', 'Rose', 'My Heart Will Go On'])
+	})
+
+	it('adds nothing, and still marks the film searched, when every pick is below the minimum fame', async () => {
+		const tracks = [cue('1', 'Going the Distance', 'Bill Conti', 'Rocky (Original Motion Picture Score)')]
+		const { store, provider, deps } = await setup(ROCKY, tracks, picking([['Gonna Fly Now', 1]]))
+		const summary = await addFamousSongs([ROCKY], deps, { write: true })
+		expect(summary.results[0]).toMatchObject({ outcome: 'none', songs: [{ title: 'Gonna Fly Now', fame: 1, found: 'skipped' }] })
+		expect(titles(store.data.questions)).toEqual(['Going the Distance'])
+		// Nothing added, so no fame call
+		expect(provider.requests).toHaveLength(1)
+		expect(store.data.entities.get('film:1366')?.famousSearch?.prompt).toBe('soundtrack-famous.v2.md')
+	})
+
 	it('adds nothing and searches nothing when the model finds no famous piece', async () => {
 		const { store, asked, deps } = await setup(TITANIC, HORNER, { listed: [], others: [] })
 		const before = structuredClone(store.data.questions)
@@ -210,7 +241,7 @@ describe("the film's album is looked up and the model picks its famous pieces by
 		const summary = await addFamousSongs([TITANIC], deps, { write: true })
 		expect(found(summary.results[0].songs)).toEqual([
 			['My Heart Will Go On', 'album', 'added'],
-			['The Sinking', 'album', 'over-cap'],
+			['The Sinking', 'album', 'skipped'],
 			['Gonna Fly Now', 'search', 'over-cap'],
 		])
 		// Nothing is searched past the cap

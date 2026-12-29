@@ -25,6 +25,13 @@ import type { SoundtrackTrack } from './port.js'
 export const MAX_FILM_TRACKS = 6
 
 /**
+ * The least fame a famous song needs to be added, picked from the album or named off it. A prod sample on
+ * 2026-12-29 added fame-1 album picks (Titanic «The Sinking», The Dark Knight «I Am the Batman») that the
+ * fame call right after judged 0, so they took places of the film's few under the cap and were never played.
+ */
+export const MIN_FAMOUS_FAME = 2
+
+/**
  * added: songs stored; sampled: songs found but only printed; none: nothing new found; already: searched
  * with today's prompt; full: the film keeps the most tracks already, so nothing is asked; invalid: the
  * answer broke the schema, so nothing was looked up; failed: the model call or an iTunes request failed
@@ -33,13 +40,14 @@ export type FamousOutcome = 'added' | 'sampled' | 'none' | 'already' | 'no-track
 
 /**
  * What became of a famous song: picked from the album's list (`album`) or named off it and searched
- * (`search`); then added, not on the film's album, already stored, or past the cap
+ * (`search`); then added, not on the film's album, already stored, past the cap, or skipped for a fame
+ * under `MIN_FAMOUS_FAME` (reported, never stored nor searched)
  */
 export interface NamedSong extends FamousSong {
 	from: 'album' | 'search'
 	fame: number
 	reason: string
-	found: 'added' | 'not-found' | 'duplicate' | 'over-cap'
+	found: 'added' | 'not-found' | 'duplicate' | 'over-cap' | 'skipped'
 	track?: SoundtrackTrack
 }
 
@@ -187,7 +195,8 @@ const isKnown = (known: Known, track: { id: string; title: string }) => known.so
 
 /**
  * What becomes of each famous song, the album's picks first (best known first), then the ones named off
- * the list. A pick is the album's own track, so it needs no search. A named one past the cap is not
+ * the list. A song under the minimum fame is skipped and doesn't count towards the cap. A pick is the
+ * album's own track, so it needs no search. A named one past the cap is not
  * searched; one iTunes has on no album of the film is not found; one stored already, by its iTunes id or
  * as the same piece, or found twice, is a duplicate.
  */
@@ -204,11 +213,16 @@ async function findSongs(film: BankFilm, picks: FamousPicks, listed: SoundtrackT
 	for (const pick of [...picks.listed].sort((a, b) => b.fame - a.fame)) {
 		const track = listed[pick.index]
 		const song = { from: 'album' as const, title: track.title, artist: track.artist, fame: pick.fame, reason: pick.reason }
-		if (count >= MAX_FILM_TRACKS) songs.push({ ...song, found: 'over-cap' })
+		if (song.fame < MIN_FAMOUS_FAME) songs.push({ ...song, found: 'skipped' })
+		else if (count >= MAX_FILM_TRACKS) songs.push({ ...song, found: 'over-cap' })
 		else take(song, track)
 	}
 	for (const other of picks.others) {
 		const song = { from: 'search' as const, ...other }
+		if (song.fame < MIN_FAMOUS_FAME) {
+			songs.push({ ...song, found: 'skipped' })
+			continue
+		}
 		if (count >= MAX_FILM_TRACKS) {
 			songs.push({ ...song, found: 'over-cap' })
 			continue
