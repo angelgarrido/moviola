@@ -57,7 +57,8 @@ collectQueue.subscribe(
 writeQueue.subscribe(
 	{
 		handler: 'functions/src/quiz/workers.write',
-		link: [table, anthropicKey],
+		// TMDB for the saga's films the emoji step names (emoji.ts)
+		link: [table, anthropicKey, tmdbToken],
 		timeout: '10 minutes',
 		memory: '512 MB',
 		copyFiles: prompts,
@@ -73,6 +74,14 @@ new sst.aws.CronV2('QuizNightly', {
 	schedule: 'cron(0 4 * * ? *)',
 	timezone: 'Europe/Madrid',
 	function: { handler: 'functions/src/quiz/workers.nightly', link: [table, collectQueue], timeout: '1 minute' },
+})
+
+// Films whose kept soundtrack tracks have no fame yet get their album's famous songs and a fame for every
+// track; until then a turn plays none of them. After the nightly job; iTunes is paced (about 30 s a film).
+new sst.aws.CronV2('QuizNewSoundtracks', {
+	schedule: 'cron(30 4 * * ? *)',
+	timezone: 'Europe/Madrid',
+	function: { handler: 'functions/src/quiz/workers.newSoundtracks', link: [table, anthropicKey, tmdbToken], copyFiles: prompts, timeout: '14 minutes' },
 })
 
 // The seed lists again, so new releases and new leads get in; queues only what the bank has never run

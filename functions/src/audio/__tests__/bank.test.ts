@@ -102,7 +102,7 @@ describe('a soundtrack track kept in the question bank', () => {
 })
 
 describe("finding a film's soundtrack", () => {
-	it('asks the provider when the bank has none, keeps every track it finds as its own question, and plays the first', async () => {
+	it('asks the provider when the bank has none and keeps every track it finds as its own question, but plays none before they are judged', async () => {
 		const store = memoryStore()
 		const { audio, calls } = provider([THEME, TRACK, FUGUE])
 		const ids = counted()
@@ -110,16 +110,17 @@ describe("finding a film's soundtrack", () => {
 		expect(calls).toEqual([JAWS])
 		const again = counted()
 		expect(store.data.questions).toEqual([soundtrackQuestion(JAWS, THEME, again), soundtrackQuestion(JAWS, TRACK, again), soundtrackQuestion(JAWS, FUGUE, again)])
-		// The bank question it is now, so the game's votes on the turn reach it
-		expect(found).toEqual({ track: THEME, question: store.data.questions[0].id })
+		// The nightly judging (newSoundtracks.ts) gives them a fame first: an iTunes ranking alone kept obscure cues
+		expect(found).toBeNull()
+		expect(store.data.questions.map((q) => q.fame)).toEqual([undefined, undefined, undefined])
 	})
 
-	it('always plays the most iconic kept track, never the harder ones, and counts that it was shown', async () => {
+	it('always plays the only famous kept track, never the cues judged 0, and counts that it was shown', async () => {
 		const store = memoryStore()
 		const ids = counted()
-		await store.putQuestion({ ...soundtrackQuestion(JAWS, TRACK, ids), shown: 1 })
-		await store.putQuestion({ ...soundtrackQuestion(JAWS, THEME, ids), shown: 4 })
-		await store.putQuestion({ ...soundtrackQuestion(JAWS, FUGUE, ids), shown: 0 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, TRACK, ids), shown: 1, fame: 0 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, THEME, ids), shown: 4, fame: 3 })
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, FUGUE, ids), shown: 0, fame: 0 })
 		const { audio, calls } = provider([])
 		const theme = store.data.questions[1].id
 		expect(await findSoundtrack(JAWS, { store, audio, ...ids })).toEqual({ track: THEME, question: theme })
@@ -150,9 +151,9 @@ describe("finding a film's soundtrack", () => {
 		})
 	})
 
-	it('reuses a kept track without asking the provider again', async () => {
+	it('reuses a kept, judged track without asking the provider again', async () => {
 		const store = memoryStore()
-		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, TRACK, deps), fame: 2 })
 		const { audio, calls } = provider([])
 		expect(await findSoundtrack(JAWS, { store, audio, ...deps })).toEqual({ track: TRACK, question: store.data.questions[0].id })
 		expect(calls).toEqual([])
@@ -168,7 +169,7 @@ describe("finding a film's soundtrack", () => {
 		expect(store.data.questions).toEqual([])
 	})
 
-	it("still plays the track when the bank can't be read or written", async () => {
+	it("plays nothing when the bank can't be read or written: an unjudged track never plays", async () => {
 		const broken = {
 			questions: async () => {
 				throw new Error('no table')
@@ -177,8 +178,7 @@ describe("finding a film's soundtrack", () => {
 				throw new Error('no table')
 			},
 		}
-		// Not kept, so there is no bank question to vote on
-		expect(await findSoundtrack(JAWS, { store: { ...broken, addVotes: broken.questions }, audio: provider([TRACK]).audio, ...deps })).toEqual({ track: TRACK, question: null })
+		expect(await findSoundtrack(JAWS, { store: { ...broken, addVotes: broken.questions }, audio: provider([TRACK]).audio, ...deps })).toBeNull()
 	})
 
 	it.each([
@@ -188,7 +188,7 @@ describe("finding a film's soundtrack", () => {
 		['a provider failure, with its reason', 'error', [], new Error('iTunes answered 403')],
 	] as const)('reports where the track came from: %s', async (_, outcome, kept, answer) => {
 		const store = memoryStore()
-		for (const track of kept) await store.putQuestion(soundtrackQuestion(JAWS, track, deps))
+		for (const track of kept) await store.putQuestion({ ...soundtrackQuestion(JAWS, track, deps), fame: 2 })
 		const reports: unknown[] = []
 		await findSoundtrack(JAWS, { store, audio: provider(answer as never).audio, ...deps, report: (r) => reports.push(r) })
 		expect(reports).toEqual([outcome === 'error' ? { outcome, error: 'iTunes answered 403' } : { outcome }])
@@ -196,7 +196,7 @@ describe("finding a film's soundtrack", () => {
 
 	it("still plays a kept track when its shown count can't be written", async () => {
 		const store = memoryStore()
-		await store.putQuestion(soundtrackQuestion(JAWS, TRACK, deps))
+		await store.putQuestion({ ...soundtrackQuestion(JAWS, TRACK, deps), fame: 2 })
 		const failing = { ...store, addVotes: async () => Promise.reject(new Error('throttled')) }
 		expect(await findSoundtrack(JAWS, { store: failing, audio: provider([]).audio, ...deps })).toEqual({ track: TRACK, question: store.data.questions[0].id })
 	})
@@ -242,14 +242,25 @@ describe("drawing a film's track by its fame", () => {
 		expect(new Set(draws(await rocky(marks)))).toEqual(new Set(played))
 	})
 
-	it("plays the kept order, as before, while none of the film's tracks is judged", async () => {
+	it("plays nothing while none of the film's tracks is judged, and asks no provider for others", async () => {
 		const store = await rocky([{}, {}, {}])
+		expect(draws(store)).toEqual(Array(6).fill(null))
+		const { audio, calls } = provider([TIGER])
+		const reports: unknown[] = []
+		expect(await findSoundtrack(ROCKY, { store, audio, ...counted(), report: (r) => reports.push(r) })).toBeNull()
+		expect(calls).toEqual([])
+		expect(reports).toEqual([{ outcome: 'unjudged' }])
+		expect(store.data.questions.map((q) => q.shown)).toEqual([0, 0, 0])
+	})
+
+	it('never draws a track kept after the judging until it is judged itself', async () => {
+		const store = await rocky([{ fame: 2 }, { fame: 0 }, {}])
 		expect(draws(store)).toEqual(Array(6).fill('Going the Distance'))
 	})
 
-	it('draws a track kept after the judging as fame 1, so it can still play', async () => {
-		const store = await rocky([{ fame: 0 }, { fame: 0 }, {}])
-		expect(draws(store)).toEqual(Array(6).fill('Burning Heart'))
+	it('plays a track an admin switched on even without a fame', async () => {
+		const store = await rocky([{}, { manual: true, playable: true }, {}])
+		expect(draws(store)).toEqual(Array(6).fill('Eye of the Tiger'))
 	})
 
 	it("lowers a track's weight with the players' dislikes, as every bank question's votes do", async () => {

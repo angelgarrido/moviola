@@ -416,11 +416,11 @@ describe('the soundtrack screen', () => {
 		const page = listSoundtracks(questions, names, { page: 1 })
 		expect(page).toMatchObject({ total: 2, page: 1, pages: 1 })
 		expect(page.films.map((film) => [film.film, film.tracks.map((t) => [t.title, t.fame, t.plays, t.manual])])).toEqual([
-			// Matrix's tracks are not judged: only the one the kept order plays
+			// Matrix's tracks are not judged yet: none plays
 			[
 				'Matrix',
 				[
-					['Main Title', undefined, true, false],
+					['Main Title', undefined, false, false],
 					['Clubbed to Death', undefined, false, false],
 				],
 			],

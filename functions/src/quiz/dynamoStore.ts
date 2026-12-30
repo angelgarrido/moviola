@@ -290,6 +290,30 @@ export async function scanTurnContent(table: string, client = defaultClient()): 
 type TurnContent = Pick<Question, 'about' | 'status' | 'type' | 'purpose' | 'body'>
 
 /**
+ * Every active soundtrack track's film, fame and admin mark, by a filtered scan, for the nightly judging of
+ * new tracks (audio/newSoundtracks.ts, `filmsAwaitingFame`). Once a night, on a small table. Not part of BankStore, like scanBank.
+ */
+export async function scanSoundtrackRows(table: string, client = defaultClient()): Promise<Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual'>[]> {
+	const items: Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual'>[] = []
+	let start: Record<string, unknown> | undefined
+	do {
+		const page = await client.send(
+			new ScanCommand({
+				TableName: table,
+				FilterExpression: 'begins_with(pk, :entity) AND begins_with(sk, :q) AND #status = :active AND #type = :soundtrack',
+				ProjectionExpression: 'about, #status, #type, fame, manual',
+				ExpressionAttributeNames: { '#type': 'type', '#status': 'status' },
+				ExpressionAttributeValues: { ':entity': 'entity#', ':q': 'q#', ':active': 'active', ':soundtrack': 'soundtrack' },
+				ExclusiveStartKey: start,
+			}),
+		)
+		items.push(...((page.Items ?? []) as Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual'>[]))
+		start = page.LastEvaluatedKey
+	} while (start)
+	return items
+}
+
+/**
  * Writes the `hash#` owner item of every fact and question stored before fingerprints existed
  * (`npm run quiz:backfill-hash`). Idempotent. When two old items share content, the first keeps it and
  * the other is reported, not deleted: the admin decides.

@@ -36,6 +36,8 @@ export enum QuizTask {
 	Dub = 'dub',
 	/** A film's title and its plot, each in a few emojis */
 	Emoji = 'emoji',
+	/** The emoji clues' own check: the trivia check's rules don't apply to them, and its prompt versions move on their own */
+	EmojiCheck = 'emoji-check',
 	/** A year's notable events, picked from its Wikipedia page, for the hint under a year question */
 	YearEvents = 'yearEvents',
 	/** How recognisable each of a film's kept soundtrack tracks is (0–3), for the soundtrack turn's draw */
@@ -139,9 +141,21 @@ export const TASKS = {
 		effort: 'medium',
 		maxOutputTokens: 2000,
 		timeoutMs: 60_000,
-		prompt: 'emoji.v2.md',
+		prompt: 'emoji.v3.md',
 		schema: EMOJI_SCHEMA,
 		parse: (json, _context: null) => parseEmoji(json),
+	}),
+	// Sonnet, like the trivia check: judging a few emojis against the film is a reading task. The same
+	// verdicts (pass, fix, reject, a 1–5 quality), so the emoji step reads them as before.
+	[QuizTask.EmojiCheck]: profile({
+		provider: LlmProviderCode.Anthropic,
+		model: SONNET,
+		effort: 'medium',
+		maxOutputTokens: 4000,
+		timeoutMs: 120_000,
+		prompt: 'emoji-check.v1.md',
+		schema: CHECK_SCHEMA,
+		parse: (json, questionCount: number) => parseCheck(json, questionCount),
 	}),
 	// Haiku: it picks and shortens lines that are already on the page, and the code checks them (no year,
 	// no cinema, key words on the page, a fame of 1–3), so a slip is dropped, not kept. About 127 calls in all, once.
