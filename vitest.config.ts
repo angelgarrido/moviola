@@ -63,6 +63,7 @@ export default defineConfig({
 				'functions/src/quiz/router.ts',
 				'functions/src/quiz/sites.ts',
 				'functions/src/quiz/collect.ts',
+				'functions/src/quiz/quotes.ts',
 				'functions/src/quiz/write.ts',
 				'functions/src/quiz/emoji.ts',
 				'functions/src/quiz/yearEvents.ts',
