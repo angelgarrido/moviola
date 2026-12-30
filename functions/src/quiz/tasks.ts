@@ -211,7 +211,7 @@ export const TASKS = {
 		effort: 'low',
 		maxOutputTokens: 1500,
 		timeoutMs: 60_000,
-		prompt: 'soundtrack-album-check.v1.md',
+		prompt: 'soundtrack-album-check.v2.md',
 		schema: ALBUM_CHECK_SCHEMA,
 		parse: (json, albumCount: number) => parseAlbumCheck(json, albumCount),
 	}),

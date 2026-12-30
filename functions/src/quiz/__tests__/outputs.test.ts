@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerType, QuestionKind, QuestionPurpose, Topic } from '../model'
-import { parseAlbumCheck, parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackFame, parseWrite, quoteIsOnPage } from '../outputs'
+import { ALBUM_CHECK_SCHEMA, parseAlbumCheck, parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackFame, parseWrite, quoteIsOnPage } from '../outputs'
 
 const entities = ['film-1', 'person-2']
 
@@ -290,5 +290,12 @@ describe('the soundtrack album check: one verdict per listed album, or nothing',
 		['no object', 'belongs'],
 	])('drops the whole answer with %s', (_, answer) => {
 		expect(parseAlbumCheck(answer, 2)).toBeNull()
+	})
+	// The model writes the fields in the schema's order: with the verdict first it committed to it before
+	// reasoning (prod: La mujer pantera's 1982 remake album, «belongs: true» with a reason saying it was not)
+	it('asks for the reason before the verdict', () => {
+		const verdict = (ALBUM_CHECK_SCHEMA.properties.albums as { items: { properties: object; required: string[] } }).items
+		expect(Object.keys(verdict.properties)).toEqual(['album', 'reason', 'belongs'])
+		expect(verdict.required).toEqual(['album', 'reason', 'belongs'])
 	})
 })

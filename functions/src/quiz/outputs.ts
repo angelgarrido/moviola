@@ -513,7 +513,9 @@ export function parseFamousSongs(output: unknown, trackCount: number): FamousPic
 
 // ── Soundtrack album check: whether each album found for a film is that film's own ─
 
-export const ALBUM_CHECK_SCHEMA = obj({ albums: list(obj({ album: { type: 'integer' }, belongs: { type: 'boolean' }, reason: str })) })
+// The reason comes before the verdict: the model writes the fields in this order, and with the verdict
+// first it committed to it before reasoning (prod: «belongs: true» with a reason saying it was the remake's)
+export const ALBUM_CHECK_SCHEMA = obj({ albums: list(obj({ album: { type: 'integer' }, reason: str, belongs: { type: 'boolean' } })) })
 
 export interface AlbumBelongs {
 	/** False: the album is another film's (a remake, a sequel, a namesake) or a game's, so its tracks are not played */

@@ -151,6 +151,16 @@ describe('the model call on the albums the rules leave open', () => {
 		expect(check).toMatchObject({ verdicts: [null], problem: 'disabled' })
 	})
 
+	// v1 asked for the verdict first and to answer true when unsure: Haiku said true for La mujer pantera's
+	// 1982 remake album while its reason said it was the remake's (prod, 2026-12-30)
+	it('uses the prompt that asks for the reason first and a verdict that agrees with it', () => {
+		expect(TASKS[QuizTask.SoundtrackAlbumCheck].prompt).toBe('soundtrack-album-check.v2.md')
+		const [system] = PROMPTS('soundtrack-album-check.v2.md').split('<!-- user -->')
+		expect(system.indexOf('`reason`')).toBeLessThan(system.indexOf('`belongs`'))
+		expect(system).toMatch(/must agree with your reason/)
+		expect(system).toMatch(/only when your reason itself is unsure/)
+	})
+
 	it(`has room to answer for each of a film's ${MAX_FILM_TRACKS} tracks on its own album, with a full-length reason`, () => {
 		const perVerdict = Math.ceil(FAME_REASON_LENGTH / 3) + 20
 		expect(TASKS[QuizTask.SoundtrackAlbumCheck].maxOutputTokens).toBeGreaterThanOrEqual(MAX_FILM_TRACKS * perVerdict)
@@ -196,7 +206,7 @@ describe("checking the albums of a film's stored tracks", () => {
 		expect(user.match(/«[^»]+»/g)?.length).toBe(1 + ALBUM_TRACKS_SHOWN + 1 + 1)
 		expect(user).toContain(`2. «${OWN}» — Adolf Tandler — released 2011`)
 		const [push, theme, main] = ['q1', 'q2', 'q3'].map((id) => byId(store.data.questions, id))
-		const check = { belongs: false, reason: 'Giorgio Moroder scored the 1983 remake.', by: 'model', prompt: 'soundtrack-album-check.v1.md', at: '2026-12-30T10:00:00.000Z' }
+		const check = { belongs: false, reason: 'Giorgio Moroder scored the 1983 remake.', by: 'model', prompt: 'soundtrack-album-check.v2.md', at: '2026-12-30T10:00:00.000Z' }
 		expect(push).toMatchObject({ playable: false, albumCheck: check, updatedAt: '2026-12-30T10:00:00.000Z' })
 		expect(theme).toMatchObject({ playable: false, albumCheck: check })
 		expect(main.playable).toBeUndefined()
@@ -236,7 +246,7 @@ describe("checking the albums of a film's stored tracks", () => {
 	})
 
 	it('skips tracks checked with today’s prompt, and checks them again with --redo, switching a track back on when its album now belongs', async () => {
-		const checked = { albumCheck: { belongs: false, reason: 'Old.', by: 'model' as const, prompt: 'soundtrack-album-check.v1.md', at: 'x' }, playable: false }
+		const checked = { albumCheck: { belongs: false, reason: 'Old.', by: 'model' as const, prompt: 'soundtrack-album-check.v2.md', at: 'x' }, playable: false }
 		const skipped = await setup(SCARFACE_TRACKS.slice(0, 1), REMAKE, { marks: [checked] })
 		expect((await checkStoredAlbums([SCARFACE], skipped.deps, { write: true })).results[0].outcome).toBe('already')
 		expect(skipped.provider.requests).toEqual([])
@@ -248,8 +258,8 @@ describe("checking the albums of a film's stored tracks", () => {
 	})
 
 	it('checks again a track checked with an older prompt', () => {
-		expect(needsAlbumCheck({ albumCheck: { prompt: 'soundtrack-album-check.v0.md' } })).toBe(true)
-		expect(needsAlbumCheck({ albumCheck: { prompt: 'soundtrack-album-check.v1.md' } })).toBe(false)
+		expect(needsAlbumCheck({ albumCheck: { prompt: 'soundtrack-album-check.v1.md' } })).toBe(true)
+		expect(needsAlbumCheck({ albumCheck: { prompt: 'soundtrack-album-check.v2.md' } })).toBe(false)
 		expect(needsAlbumCheck({})).toBe(true)
 		expect(needsAlbumCheck({ manual: true }, { redo: true })).toBe(false)
 	})
@@ -314,7 +324,7 @@ describe('grouping stored tracks by album', () => {
 
 describe("the script's plan: the albums each film has to check, from a scan of the bank", () => {
 	const row = (about: string, album: string, extra: Record<string, unknown> = {}) => ({ about, manual: undefined, body: { kind: 'audio', track: { album, artist: 'A', preview: 'p' } }, ...extra })
-	const checked = { albumCheck: { prompt: 'soundtrack-album-check.v1.md' } }
+	const checked = { albumCheck: { prompt: 'soundtrack-album-check.v2.md' } }
 
 	it('groups each film’s unchecked tracks by album, in film id order, leaving out manual and checked ones', () => {
 		const rows = [
