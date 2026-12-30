@@ -193,9 +193,14 @@ export interface Question {
 	createdAt: string
 	/** When its status last changed (hidden on the admin page or by votes), so a newer copy wins an import */
 	updatedAt?: string
-	/** Set when its content was changed by hand on the admin page (admin.ts), never by the pipeline */
+	/** Set when its content was changed by hand: on the admin page (admin.ts) or by an approved review (review.ts), never by the pipeline */
 	editedAt?: string
-	editedBy?: 'admin'
+	editedBy?: 'admin' | 'review'
+	/** Set by `quiz:review-apply` (review.ts): when the owner's review changed or hid it, and why */
+	reviewedAt?: string
+	reviewReason?: string
+	/** What the review replaced, so it can be undone */
+	previous?: { body: QuestionBody; difficulty: Difficulty; status: QuestionStatus }
 	/** Content fingerprint (fingerprint.ts), set by the store on every put; older items get it on read */
 	hash?: string
 	shown: number

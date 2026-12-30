@@ -422,6 +422,7 @@ describe('what a write run spent, the emoji step included', () => {
 			plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}',
 			write: 'x\n<!-- user -->\nEntity: {{entity}}\n{{facts}} {{lang}}',
 			check: 'x\n<!-- user -->\n{{questions}}',
+			'emoji-check': 'x\n<!-- user -->\n{{questions}}',
 			emoji: 'x\n<!-- user -->\nFilm: {{film}}\n{{facts}}',
 		}
 		const withEmoji = {

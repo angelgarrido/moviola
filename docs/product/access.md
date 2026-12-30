@@ -26,7 +26,7 @@ Only the screen's token reaches the bank's routes: `POST /quiz/questions` (up to
 
 ## Real time
 
-The screen is the only one that can publish the game state; controllers only send commands; viewers only listen. Each token reaches its own room's topics and nothing else.
+The screen is the only one that can publish the game state; controllers only send commands; viewers only listen. Each token reaches its own room's topics and nothing else. A «Dibújala» drawing needs no other grant: the performer's strokes are commands on the `cmd` topic, and the screen puts them in the snapshot. Only the screen reads `cmd`, which is why a phone's id, sent only there, can key the performer's title (see [`hidden-answers.md`](hidden-answers.md)).
 
 ## The admin page
 

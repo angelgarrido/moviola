@@ -776,3 +776,28 @@ button.blitz-pick b { font-family: var(--display); color: var(--amber); font-siz
 .code-row { display: flex; gap: 8px; align-items: center; }
 .code-row input { flex: 1; min-width: 0; }
 #showCode[aria-pressed='true'] { opacity: .6; }
+
+/* «Dibújala» and «Mímica»: the drawing on the TV (and the phones' copies), and the performer's phone */
+.ink-box { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.ink-view { display: block; border-radius: 8px; box-shadow: 0 0 0 3px #05070c, 0 0 0 5px var(--line); background: #fbf8f1; }
+.clue-act { margin: 0; font-size: clamp(64px, 26cqh, 240px); line-height: 1; }
+/* The performer draws with a finger: nothing under it may scroll, bounce or zoom */
+html.performing, html.performing body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.act { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 6px; padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+	background: var(--ink); touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.act-head { flex: none; text-align: center; }
+.act-kicker { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.act-title { font-family: var(--display); font-size: clamp(26px, 8vw, 44px); line-height: 1.05; letter-spacing: .03em; color: var(--amber); overflow-wrap: anywhere; }
+.act-original { font-size: 13px; color: var(--muted); }
+.act-clock { font-family: var(--display); font-size: 20px; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+.act-paper { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.act-paper canvas { display: block; border-radius: 8px; background: #fbf8f1; touch-action: none; transition: opacity .2s; }
+.act.paused .act-paper canvas { opacity: .55; }
+.act-tools { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.act-tools button { min-height: 44px; padding: 6px 12px; }
+.ink-color { width: 44px; padding: 0; border-radius: 50%; background: var(--pen); border: 3px solid var(--line); }
+.ink-color[aria-pressed="true"], .ink-width[aria-pressed="true"] { border-color: var(--amber); }
+.act-rules { flex: 1 1 auto; display: flex; align-items: center; text-align: center; font-size: 18px; color: var(--muted); padding: 0 12px; }
+.act-controls { flex: none; display: flex; flex-direction: column; gap: 6px; text-align: center; }
+.act-status { font-size: 14px; color: var(--muted); }
+.act-controls .row { justify-content: center; }
