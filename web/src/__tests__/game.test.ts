@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { CLUE_WEIGHTS, turnClip } from '../clues'
 import { demoTmdb } from '../demo'
-import { MAX_BATCH, MAX_INK } from '../drawing'
-import { ACT_MS, AUTO_PRESS_MS, type Deps, defaultOptions, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, lineItems, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS } from '../game'
+import { MAX_BATCH, MAX_INK, MAX_STROKES } from '../drawing'
+import {
+	ACT_MS,
+	AUTO_PRESS_MS,
+	type Deps,
+	defaultOptions,
+	Game,
+	INK_EMIT_MS,
+	LIGHTNING_ASK_MS,
+	LIGHTNING_END_MS,
+	LIGHTNING_SHOW_MS,
+	lineItems,
+	POINTS,
+	POSTER_LEAD_MS,
+	REBOUND_OFFER_MS,
+} from '../game'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
 import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
@@ -4142,6 +4156,35 @@ describe('«Dibújala» and «Mímica» turns', () => {
 		await game.command(0, { a: 'clear' }, 'padA')
 		await game.command(0, stroke(999, [1, 1]), 'padA')
 		expect(strokesOf(s)).toEqual([{ id: 999, c: 0, w: 0, p: [1, 1] }])
+	})
+
+	it('a drawing of many dots runs out of strokes too, since each stroke costs bytes of its own', async () => {
+		const { game, s, clock } = await performing('draw')
+		for (let id = 0; id < MAX_STROKES + 1; id++) await game.command(0, stroke(id, [1, 1]), 'padA')
+		expect(strokesOf(s)).toHaveLength(MAX_STROKES)
+		await clock.advance(INK_EMIT_MS)
+		// The biggest drawing allowed fits IoT Core's 128 KB message, with the rest of the snapshot
+		const longest = {
+			...s,
+			clue: {
+				kind: 'draw',
+				acting: true,
+				ratio: 0.75,
+				strokes: Array.from({ length: MAX_STROKES }, (_, id) => ({ id: 99999 - id, c: 2, w: 1, p: Array.from({ length: Math.floor(MAX_INK / MAX_STROKES / 2) * 2 }, () => 1000) })),
+			},
+		}
+		expect(JSON.stringify(longest).length).toBeLessThan(100_000)
+	})
+
+	it('strokes coming fast go out together, one snapshot at most every 100 ms', async () => {
+		const { game, s, snapshots, clock } = await performing('draw')
+		const before = snapshots.length
+		for (const id of [0, 1, 2]) await game.command(0, stroke(id, [id, id]), 'padA')
+		expect(snapshots.length - before).toBe(1) // the first at once, the rest held back
+		await clock.advance(INK_EMIT_MS)
+		expect(snapshots.length - before).toBe(2)
+		expect((snapshots.at(-1)!.clue as Extract<Clue, { kind: 'draw' }>).strokes).toHaveLength(3)
+		expect(strokesOf(s)).toHaveLength(3)
 	})
 
 	it('«Deshacer» removes that stroke and «Borrar» wipes the drawing, only from the performer', async () => {

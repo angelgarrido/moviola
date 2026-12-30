@@ -7,7 +7,7 @@ import { CATEGORIES } from './categories'
 import { characterSvg, IDLE_ACTS, type Mood, pickMood } from './characters'
 import { CLUE_KINDS, CLUE_WEIGHTS, EMOJI_KICKERS, MAX_WEIGHT } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
-import { INK_COLORS, INK_WIDTHS, MAX_BATCH, MAX_INK, PAPER } from './drawing'
+import { INK_COLORS, INK_WIDTHS, MAX_BATCH, MAX_INK, MAX_STROKES, PAPER } from './drawing'
 import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
@@ -1510,7 +1510,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const canvas = root.querySelector<HTMLCanvasElement>('#ink')
 		if (!canvas) return
 		canvas.addEventListener('pointerdown', (event) => {
-			if (!snap || !performing(snap) || !canDraw(snap) || inkUsed() + 2 > MAX_INK) return
+			if (!snap || !performing(snap) || !canDraw(snap) || inkUsed() + 2 > MAX_INK || lines.length >= MAX_STROKES) return
 			event.preventDefault()
 			canvas.setPointerCapture(event.pointerId)
 			sendUnsent()

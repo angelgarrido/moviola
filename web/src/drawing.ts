@@ -16,6 +16,11 @@ export const MAX_BATCH = 200
  * IoT Core's 128 KB message, with room for the rest of the snapshot. Past it the ink runs out until «Borrar».
  */
 export const MAX_INK = 8000
+/**
+ * The most strokes a drawing may hold: each costs some 30 bytes beyond its points, so a drawing of
+ * dots alone would outgrow the message long before it ran out of ink
+ */
+export const MAX_STROKES = 300
 /** Stroke ids are the phone's own count; a bound keeps a bad one from being anything but a number */
 const MAX_STROKE_ID = 100_000
 
@@ -47,6 +52,7 @@ export function addBatch(strokes: Stroke[], batch: StrokeBatch): boolean {
 	if (!isValid(batch) || inkOf(strokes) + batch.p.length > MAX_INK) return false
 	const stroke = strokes.find((s) => s.id === batch.id)
 	if (stroke) stroke.p.push(...batch.p)
+	else if (strokes.length >= MAX_STROKES) return false
 	else strokes.push({ id: batch.id, c: batch.c, w: batch.w, p: [...batch.p] })
 	return true
 }

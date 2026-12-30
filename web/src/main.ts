@@ -605,7 +605,9 @@ async function join(room: string, invite: string | undefined) {
 		return showMessage('No se ha podido entrar', error instanceof Error ? error.message : 'Revisa el código de sala.', { label: 'Volver', href: withParams({}) })
 	}
 	// The id is also the key to a performer's title (seal.ts): it only ever goes to the screen, never shown
-	const padId = sessionStorage.getItem('moviolaPad') ?? newPadId()
+	// An id kept from before (a short Math.random one) would make a weak key: such a tab gets a new one
+	const kept = sessionStorage.getItem('moviolaPad')
+	const padId = kept && /^[0-9a-f]{32}$/.test(kept) ? kept : newPadId()
 	sessionStorage.setItem('moviolaPad', padId)
 	const teamKey = `moviolaTeam:${room}`
 	const stored = sessionStorage.getItem(teamKey)

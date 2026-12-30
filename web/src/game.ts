@@ -95,6 +95,11 @@ const LIGHTNING_MIN = 3
  * drops a point every third of it. It starts once someone has taken the performance and the curtain is up.
  */
 export const ACT_MS = 60000
+/**
+ * A drawing sends the whole snapshot to the room on every batch. The phone batches every 120 ms, but
+ * only the screen can make sure a phone (a hostile one, too) never makes it publish more often than this.
+ */
+export const INK_EMIT_MS = 100
 /** Longer than any id this game makes (`main.ts`): more is not a phone's id */
 const MAX_PAD_ID = 64
 /** The screens open the curtain and count 3-2-1 first: the clock waits for them */
@@ -446,6 +451,9 @@ export class Game {
 	private contentFilmIds: Promise<Record<ListedKind, Set<number>>> | null = null
 	/** Listed films this game found outside the chosen categories, or without what a turn needs */
 	private listedRejected = new Set<number>()
+	/** When the drawing last went out, and whether a later change is waiting for its turn (`emitInk`) */
+	private inkSentAt = Number.NEGATIVE_INFINITY
+	private inkWaiting = false
 
 	constructor(
 		private readonly deps: Deps,
@@ -899,7 +907,25 @@ export class Game {
 		const changed = cmd.a === 'stroke' ? addBatch(act.strokes, cmd) : cmd.a === 'undo' ? removeStroke(act.strokes, cmd.id) : act.strokes.splice(0).length > 0
 		if (!changed) return
 		this.showClue()
-		this.emit()
+		this.emitInk()
+	}
+
+	/** At most one snapshot per `INK_EMIT_MS` for the drawing: changes in between go out together */
+	private emitInk() {
+		if (this.inkWaiting) return
+		const wait = this.inkSentAt + INK_EMIT_MS - this.deps.now()
+		if (wait <= 0) {
+			this.inkSentAt = this.deps.now()
+			return this.emit()
+		}
+		this.inkWaiting = true
+		const turn = this.current
+		void this.deps.sleep(wait).then(() => {
+			this.inkWaiting = false
+			if (this.current !== turn) return // the turn moved on, and its own changes went out already
+			this.inkSentAt = this.deps.now()
+			this.emit()
+		})
 	}
 
 	private isExact(cmd: { id: number; title: string }) {
