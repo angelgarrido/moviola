@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { clock, memoryStore, scriptedProvider } from '../../quiz/__tests__/fakes'
 import type { LlmRequest } from '../../quiz/llm/provider'
 import type { Question } from '../../quiz/model'
+import { FAME_REASON_LENGTH, FAMOUS_LISTED_MAX, FAMOUS_OTHERS_MAX } from '../../quiz/outputs'
 import { promptLoader } from '../../quiz/prompts'
 import type { RouterDeps } from '../../quiz/router'
 import { stopGate } from '../../quiz/spend'
+import { QuizTask, TASKS } from '../../quiz/tasks'
 import { drawStoredTrack, soundtrackQuestion, storedTracks } from '../bank'
+import { MAX_FILM_TRACKS } from '../famousSongs'
 import { estimateFameCostUsd, judgeTrackFame, needsFame } from '../iconicPick'
 import type { SoundtrackTrack } from '../port'
 
@@ -156,5 +159,22 @@ describe("the model judges the fame of a film's kept tracks", () => {
 	it('estimates the cost of a run from Haiku’s price before anything is called', () => {
 		// About 700 tokens in and 200 out per film, at $0.1 and $0.5 per million
 		expect(estimateFameCostUsd(470)).toBeCloseTo((470 * 700 * 0.1 + 470 * 200 * 0.5) / 1_000_000)
+	})
+})
+
+describe("the fame call's room to answer", () => {
+	// Prod, 2026-12-30: with 500 tokens, every film with 4 to 6 tracks came back cut off and invalid
+	// (Buscando a Nemo, Cadena perpetua, Up, Mi vecino Totoro…), so their tracks stayed unjudged.
+	it(`fits a verdict with a full-length reason for each of a film's ${MAX_FILM_TRACKS} tracks`, () => {
+		const perVerdict = Math.ceil(FAME_REASON_LENGTH / 3) + 20 // a token is about 3 characters of English; plus the JSON around it
+		expect(TASKS[QuizTask.SoundtrackPick].maxOutputTokens).toBeGreaterThanOrEqual(MAX_FILM_TRACKS * perVerdict)
+	})
+})
+
+describe("the famous songs call's room to answer", () => {
+	it(`fits ${FAMOUS_LISTED_MAX} picks and ${FAMOUS_OTHERS_MAX} named songs, each with a full-length reason`, () => {
+		const perPick = Math.ceil(FAME_REASON_LENGTH / 3) + 20
+		const perNamed = perPick + 2 * 30 // a title and an artist besides
+		expect(TASKS[QuizTask.SoundtrackFamous].maxOutputTokens).toBeGreaterThanOrEqual(FAMOUS_LISTED_MAX * perPick + FAMOUS_OTHERS_MAX * perNamed)
 	})
 })
