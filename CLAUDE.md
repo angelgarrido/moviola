@@ -150,5 +150,6 @@ Profile `moviola-temp`, region `eu-west-3`, stages `dev` and `prod`. Scripts (`s
 | `security-reviewer` | When a change touches tokens, the authorizer, topics, the TMDB proxy, HTML rendering or what goes into the snapshot |
 | `adversarial-reviewer` | When a change touches game rules or the command flow: tries to break it with concrete command sequences |
 | `/commit-push-pr` | Branch if needed, commit, push and open the PR (no attribution) |
+| `bank-review` (skill) | Review and fix bank questions with the owner in the conversation: export, propose edits or hides per batch, apply only what the owner approves (also dubs the English quotes) |
 
 The reviewers only review; they never edit. Treat their findings as advice, not orders.

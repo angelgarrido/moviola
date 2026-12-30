@@ -11,6 +11,7 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanComma
 import { type AdminStore, type FeedbackRow, readFeedbackRow } from './admin.js'
 import { factHash, questionHash } from './fingerprint.js'
 import { type Question, QuestionStatus, readQuestion } from './model.js'
+import { type ApplyRow, guardedUpdate, type ReviewFields } from './review.js'
 import {
 	type BankSettings,
 	type BankStore,
@@ -409,5 +410,52 @@ export function adminStore(table: string, client = defaultClient()): AdminStore 
 				}),
 			)
 		},
+	}
+}
+
+/**
+ * Writes one approved review change (`npm run quiz:review-apply`, review.ts) as an update of only the
+ * changed fields, refused when the question changed since it was exported: 'changed' then (or when it is
+ * gone). A new body moves its fingerprint's `hash#` owner in the same transaction, as an admin edit does,
+ * so 'duplicate' when another id owns the new content. Not part of BankStore, like scanBank.
+ */
+export async function applyReview(
+	table: string,
+	before: Question,
+	fields: ReviewFields,
+	expected: Pick<ApplyRow, 'hash' | 'updatedAt'>,
+	client = defaultClient(),
+): Promise<'ok' | 'changed' | 'duplicate'> {
+	const pk = `entity#${before.about}`
+	const update = { TableName: table, Key: { pk, sk: `q#${before.id}` }, ...guardedUpdate(fields, expected) }
+	const oldHash = before.hash ?? questionHash(before)
+	const newHash = fields.hash ?? oldHash
+	if (newHash === oldHash) {
+		try {
+			await client.send(new UpdateCommand(update))
+			return 'ok'
+		} catch (error) {
+			if (error instanceof ConditionalCheckFailedException) return 'changed'
+			throw error
+		}
+	}
+	const owner = { ConditionExpression: 'attribute_not_exists(pk) OR id = :id', ExpressionAttributeValues: { ':id': before.id } }
+	try {
+		await client.send(
+			new TransactWriteCommand({
+				TransactItems: [
+					{ Update: update },
+					{ Put: { TableName: table, Item: { pk: `hash#${newHash}`, sk: 'question', id: before.id, of: pk, v: SCHEMA }, ...owner } },
+					{ Delete: { TableName: table, Key: { pk: `hash#${oldHash}`, sk: 'question' }, ...owner } },
+				],
+			}),
+		)
+		return 'ok'
+	} catch (error) {
+		if (!(error instanceof TransactionCanceledException)) throw error
+		const [questionRow, hashRow] = error.CancellationReasons ?? []
+		if (questionRow?.Code === 'ConditionalCheckFailed') return 'changed'
+		if (hashRow?.Code === 'ConditionalCheckFailed') return 'duplicate'
+		throw error
 	}
 }

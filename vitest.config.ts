@@ -80,6 +80,7 @@ export default defineConfig({
 				'functions/src/quiz/transfer.ts',
 				'functions/src/quiz/fingerprint.ts',
 				'functions/src/quiz/admin.ts',
+				'functions/src/quiz/review.ts',
 			],
 			reporter: ['text', 'lcov'],
 			thresholds: {

@@ -111,7 +111,7 @@ function shownText(body: QuestionBody): string {
 const titleOf = (entity: EntityItem) => [entity.name, [entity.originalName, entity.year].filter(Boolean).join(', ')].filter(Boolean).join(' (') + (entity.originalName || entity.year ? ')' : '')
 
 /** A question that should have the film as its answer gives it away if it names the film */
-function namesFilm(body: QuestionBody, entity: EntityItem): boolean {
+export function namesFilm(body: QuestionBody, entity: EntityItem): boolean {
 	const text = ` ${normalise(shownText(body))} `
 	return [entity.name, entity.originalName].filter((name): name is string => !!name).some((name) => text.includes(` ${normalise(name)} `))
 }
