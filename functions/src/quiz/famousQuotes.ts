@@ -82,9 +82,9 @@ export function parseAfiQuotes(html: string): AfiQuote[] {
 	return quotes
 }
 
-/** The article in another language, from a Wikipedia page's language links */
-export function languageLink(html: string, lang: string): string | null {
-	const pattern = new RegExp(`href="(https://${lang}\\.wikipedia\\.org/wiki/[^"#]+)"[^>]*class="interlanguage-link-target"`)
+/** The article in another language, from a Wikipedia (or Wikiquote) page's language links */
+export function languageLink(html: string, lang: string, project: 'wikipedia' | 'wikiquote' = 'wikipedia'): string | null {
+	const pattern = new RegExp(`href="(https://${lang}\\.${project}\\.org/wiki/[^"#]+)"[^>]*class="interlanguage-link-target"`)
 	return pattern.exec(html)?.[1] ?? null
 }
 

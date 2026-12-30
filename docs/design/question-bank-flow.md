@@ -24,10 +24,12 @@ flowchart TD
         C4 --> C6["Read up to 2 quote pages<br/>(Wikiquote)"]
         C5 --> X["Extract · Sonnet<br/>new facts, linked to an entity;<br/>repeats add a source instead"]
         C6 --> QT["Quote · Opus<br/>famous lines, kept only<br/>if word for word on the page"]
+        QT --> QC["Code: clean, fame 4+,<br/>no duplicates, up to 3 per film"]
+        QC --> DB["Dub · Opus<br/>the Spanish line of each<br/>English one, on es.wikiquote"]
     end
 
     X --> F[("Facts")]
-    QT --> QS[("Questions")]
+    DB --> QS[("Questions")]
     STOCK --> W
     X --> WQ[("Write queue")]
     WQ --> W
@@ -75,7 +77,13 @@ Before any model call, in this order:
 3. **Filter.** Pages already read (every page is recorded, whatever came of it), sites off the list and pages the site's `robots.txt` closes to Anthropic's agents are dropped.
 4. **Read.** Up to 8 fact pages, stopping once the run has 30 new facts, and up to 2 quote pages, so the facts never crowd out the quotes. The page text goes to the model and is never stored.
 5. **Extract** (Sonnet). From each fact page: the new facts, in our own words, each linked to the film, with a topic, an interest from 1 to 5, its year and whether it can go out of date. At most 8 per page. The model sees the facts we already hold, numbered; when a page repeats one, it returns that number instead, and the page is added as **another source** for it (more sites, a higher rank).
-6. **Quote** (Opus). From each Wikiquote page: famous lines, kept only if they are on the page **word for word**. They are questions already («¿De qué película es esta frase?») and are stored straight away.
+6. **Quote** (Opus, `quote.v2.md`). From each Wikiquote page: at most 6 famous lines, kept only if they are on the page **word for word**, each with a fame from 1 to 5 on a stated scale (5: people quote it without having seen the film; 4: most who saw the film remember it; 3: its fans recognise it; 2: only someone who knows the film well places it; 1: any line). They are questions already («¿De qué película es esta frase?»), once they pass the rules in code (`quotes.ts`) and the dub. The prod review of 2026-12-30 found 153 raw English lines in two days, up to 26 per film, mostly obscure, which is why:
+   - **Cleaned.** Stage directions in `[…]` or `(…)` and speaker names («Hedwig: », a dialogue's second «Han: ») are removed.
+   - **Rejected** when nothing is left, when longer than 140 characters once cleaned (a speech, too long to read aloud), or with strong swearing or a slur, English or Spanish (a short list of whole words; mild ones like «damn» or «mierda» stay).
+   - **Fame 4 or more** (`QUOTE_FAME_FLOOR`): a 3 is a line only fans place, and those were most of prod's obscure ones. Difficulty comes from fame: 5 easy, 4 medium.
+   - **No near-duplicates**: a line sharing more than 60% of the shorter one's words (compared as `normalise` does) with a line the film holds, or with a better one from this run, is dropped.
+   - **At most 3 per film**, the film's active quotes included, the best known first (at equal fame, a line from the Spanish page first: it needs no dub). A film that has 3 reads no quote page at all.
+   - **Dubbed.** A line from an English page goes to the `dub` task (Opus, `dub.v1.md`, the same as the AFI seed) with the film's Spanish Wikiquote page: the search's, or the one the English page links in its language menu. The stored `quote` is the Spanish line (cleaned and checked by the same rules, and not a near-duplicate of a line the film holds), `original` the English one, `lang: es`, and the sources are both pages. With no dub (no Spanish page, the line isn't on it, or it fails a rule), the line is kept in English (`lang: en`) only at fame 5, where players know it in any language; otherwise it is dropped. At most 4 dub calls per film (`DUB_CALLS_PER_FILM`: one per quote it can keep, and one more for a line whose dub is missing). A line from the Spanish page is already Spanish and is stored as it is, with no `original`.
 7. New facts go to the **write queue**. A run that found nothing marks the film exhausted for 30 days, then 90, then 180; a run that failed (no credit, an outage) marks nothing and is retried.
 
 ### 3. Plan: is each fact worth a question? (Haiku)
@@ -132,7 +140,7 @@ The screen will ask for the questions about the films in its pool, draw them wei
 | Search | Opus, with web search on the allowed sites | Only the result addresses are kept |
 | Extract | Sonnet | Reads long pages and rewrites facts in our own words; half the price of Opus |
 | Quote | Opus | Chooses famous lines; code checks they are verbatim |
-| Dub | Opus | Picks the Spanish line that matches a famous original one; a loose translation needs judgement, and code checks it is verbatim |
+| Dub | Opus | Picks the Spanish line that matches a famous original one (the AFI seed, and every English line the collect step keeps); a loose translation needs judgement, and code checks it is verbatim |
 | Emoji | Opus | Creative: a title and a plot in pictures, guessable but not obvious; one short call per film |
 | Plan | **Haiku** | Short classification; a fortieth of Opus's price |
 | Year events | **Haiku** | Picks up to 20 of a year's events from its Wikipedia page, each with a fame of 1–3; code drops any with the year, a film, words not on the page or no valid fame |

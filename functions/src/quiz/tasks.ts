@@ -114,13 +114,14 @@ export const TASKS = {
 		effort: 'medium',
 		maxOutputTokens: 8000,
 		timeoutMs: 120_000,
-		prompt: 'quote.v1.md',
+		prompt: 'quote.v2.md',
 		schema: QUOTE_SCHEMA,
 		parse: (json, context: { page: string; entities: string[] }) => parseQuotes(json, context.page, context.entities),
 	}),
 	// Opus, not Haiku: a dub is often a loose translation, and picking the wrong line puts a wrong quote in
 	// the bank that no code check catches (the verbatim check only proves the line is on the page). It runs
-	// once per famous quote, about a hundred calls in all.
+	// once per AFI quote (about a hundred calls, once) and, in the collect step, once per English line a film
+	// may keep (at most DUB_CALLS_PER_FILM, quotes.ts).
 	[QuizTask.Dub]: profile({
 		provider: LlmProviderCode.Anthropic,
 		model: OPUS,

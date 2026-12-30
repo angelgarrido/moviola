@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { type CollectDeps, collectEntity } from '../collect'
 import { LlmLimitError } from '../llm/limits'
 import type { LlmRequest, SearchRequest } from '../llm/provider'
-import { EntityKind, QuestionKind, Topic } from '../model'
+import { Difficulty, EntityKind, QuestionKind, Topic } from '../model'
+import { DUB_CALLS_PER_FILM } from '../quotes'
 import { stopGate } from '../spend'
 import { RunStatus } from '../store'
 import { sourceKey } from '../text'
@@ -12,25 +13,64 @@ const JAWS = { id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', original
 const SPIELBERG = { id: 'person:488', kind: EntityKind.Person, name: 'Steven Spielberg', related: [] as string[] }
 const JURASSIC = { id: 'film:329', kind: EntityKind.Film, name: 'Parque Jurásico', year: 1993, tmdbId: 329, related: [] }
 
+const EN_QUOTES = 'https://en.wikiquote.org/wiki/Jaws_(film)'
+/** An English page with no Spanish page in its language menu */
+const EN_QUOTES_ALONE = 'https://en.wikiquote.org/wiki/Jaws_2'
+const EN_LINE_LIST = [
+	'This was no boating accident!',
+	'Smile, you son of a bitch!',
+	'Farewell and adieu to you, fair Spanish ladies.',
+	'Mayor, the beach stays closed.',
+	'Here comes another barrel tonight.',
+	'Show me the way home.',
+]
+const EN_LINES = `<p>Brody: [backing away] You're gonna need a bigger boat.</p>${EN_LINE_LIST.map((line) => `<p>${line}</p>`).join('')}<p>${'Text. '.repeat(40)}</p>`
+const ES_SWEARING = 'Joder, vas a necesitar un barco más grande.'
+const ES_LONG = `Vas a necesitar un barco más grande, ${'mucho más grande, '.repeat(8)}jefe.`
+
 const PAGES: Record<string, { status: number; body: string }> = {
 	'https://www.hola.com/robots.txt': { status: 200, body: 'User-agent: *\nDisallow: /privado/' },
 	'https://www.hola.com/cine/tiburon': { status: 200, body: `<p>${'El tiburón mecánico se llamaba Bruce. '.repeat(10)}</p>` },
 	'https://www.hola.com/privado/x': { status: 200, body: '<p>secreto</p>' },
 	'https://es.wikiquote.org/robots.txt': { status: 404, body: '' },
-	'https://es.wikiquote.org/wiki/Tibur%C3%B3n': { status: 200, body: `<p>Brody: Vas a necesitar un barco más grande.</p><p>${'Texto. '.repeat(40)}</p>` },
+	'https://es.wikiquote.org/wiki/Tibur%C3%B3n': {
+		status: 200,
+		body: `<p>Brody: Vas a necesitar un barco más grande.</p><p>${ES_SWEARING}</p><p>${ES_LONG}</p><p>${'Texto. '.repeat(40)}</p>`,
+	},
+	'https://en.wikiquote.org/robots.txt': { status: 404, body: '' },
+	// The English page links its Spanish one in the language menu, as Wikiquote's pages do
+	[EN_QUOTES]: {
+		status: 200,
+		body: `<a href="https://es.wikiquote.org/wiki/Tibur%C3%B3n" title="Tiburón – español" hreflang="es" class="interlanguage-link-target">Español</a>${EN_LINES}`,
+	},
+	[EN_QUOTES_ALONE]: { status: 200, body: EN_LINES },
 	'https://bekia.es/robots.txt': { status: 200, body: 'User-agent: ClaudeBot\nDisallow: /' },
 	'https://bekia.es/cine/jaws': { status: 200, body: '<p>no debería leerse</p>' },
 }
 
 const FACT = { about: 'film:578', statement: 'El tiburón mecánico de «Tiburón» se llamaba Bruce.', topic: Topic.Production, interest: 4, refersTo: '1975', timeSensitive: false, citesSite: '' }
 
-function setup(options: { search?: string[]; facts?: unknown[]; settings?: Record<string, unknown>; searchFails?: boolean; modelFails?: boolean } = {}) {
+function setup(
+	options: {
+		search?: string[]
+		facts?: unknown[]
+		settings?: Record<string, unknown>
+		searchFails?: boolean
+		modelFails?: boolean
+		/** The quote step's lines; by default Brody's, as the Spanish page has it */
+		quotes?: unknown[]
+		/** The dub step's answer; by default not found */
+		dub?: (request: LlmRequest) => unknown
+		sites?: string[]
+	} = {},
+) {
 	const store = memoryStore(options.settings)
 	const provider = scriptedProvider({
 		byPrompt: (request: LlmRequest) => {
 			if (options.modelFails) return undefined
 			if (request.user.includes('Facts we already hold')) return { facts: options.facts ?? [FACT] }
-			if (request.user.includes('Films:')) return { quotes: [{ about: 'film:578', quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', fame: 5 }] }
+			if (request.user.includes('Dub:')) return options.dub?.(request) ?? { found: false, quote: '' }
+			if (request.user.includes('Films:')) return { quotes: options.quotes ?? [{ about: 'film:578', quote: 'Vas a necesitar un barco más grande.', speaker: 'Brody', fame: 5 }] }
 			return undefined
 		},
 		search: () =>
@@ -52,7 +92,12 @@ function setup(options: { search?: string[]; facts?: unknown[]; settings?: Recor
 		store,
 		router: {
 			providers: { anthropic: provider },
-			loadPrompt: (file) => (file.startsWith('extract') ? 'x\n<!-- user -->\nFacts we already hold: {{known}} {{entities}} {{site}} {{page}}' : 'x\n<!-- user -->\nFilms: {{entities}} {{page}}'),
+			loadPrompt: (file) =>
+				file.startsWith('extract')
+					? 'x\n<!-- user -->\nFacts we already hold: {{known}} {{entities}} {{site}} {{page}}'
+					: file.startsWith('dub')
+						? 'x\n<!-- user -->\nDub: {{film}} | {{original}} | {{speaker}} | {{page}}'
+						: 'x\n<!-- user -->\nFilms: {{entities}} {{page}}',
 			aiEnabled: async () => store.settings().then((s) => s.aiEnabled),
 		},
 		fetchText: async (url) => {
@@ -64,7 +109,7 @@ function setup(options: { search?: string[]; facts?: unknown[]; settings?: Recor
 		queueWrite: async (job) => void writes.push(job),
 		now: clock(),
 		newId: counter(),
-		sites: ['hola.com', 'es.wikiquote.org', 'bekia.es'],
+		sites: options.sites ?? ['hola.com', 'es.wikiquote.org', 'bekia.es'],
 	}
 	return { store, provider, deps, fetched, writes }
 }
@@ -244,6 +289,101 @@ describe('how a run spends its pages and its budget', () => {
 		const { deps } = setup()
 		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
 		expect(summary).toMatchObject({ usage: { searches: 7, models: { 'claude-opus-5-5': { inputTokens: 100, outputTokens: 50 }, 'claude-sonnet-5-5': { inputTokens: 100, outputTokens: 50 } } } })
+	})
+})
+
+describe('the quotes a film keeps', () => {
+	const SITES = ['es.wikiquote.org', 'en.wikiquote.org']
+	const BOAT = { about: 'film:578', quote: "[backing away] You're gonna need a bigger boat.", speaker: 'Brody', fame: 5 }
+	const english = (line: string, fame: number) => ({ about: 'film:578', quote: line, speaker: '', fame })
+	const DUBBED = { found: true, quote: 'Vas a necesitar un barco más grande.' }
+	const dubOf = (wanted: string, answer: unknown) => (request: LlmRequest) => (request.user.includes(wanted) ? answer : { found: false, quote: '' })
+	const quoteOf = (body: Partial<{ quote: string; original: string; speaker: string }>) => ({ kind: QuestionKind.Quote, answer: 'Tiburón', options: [], ...body })
+	const held = (id: string, quote: string) => ({ id, about: 'film:578', status: 'active', body: { kind: QuestionKind.Quote, quote, answer: 'Tiburón', options: [] }, sources: [] }) as never
+	const linesOf = (questions: { body: { kind: string; quote?: string } }[]) => questions.map((q) => q.body.quote)
+
+	it("an English page's line is stored as the Spanish dub said it, with the English line as its original", async () => {
+		const { store, provider, deps, fetched } = setup({ search: [EN_QUOTES], sites: SITES, quotes: [BOAT, english('This was no boating accident!', 4)], dub: dubOf('bigger boat', DUBBED) })
+		const summary = await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+
+		expect(summary).toMatchObject({ outcome: 'done', quotes: 1 })
+		// The Spanish page came from the English page's language menu, not from the search
+		expect(fetched).toContain('https://es.wikiquote.org/wiki/Tibur%C3%B3n')
+		// The dub looks for the cleaned line, without the stage direction or the speaker
+		const dubs = provider.requests.filter((r) => r.user.includes('Dub:'))
+		expect(dubs[0].user).toContain("Dub: Tiburón (Jaws, 1975) | You're gonna need a bigger boat. | Brody | ")
+		expect(store.data.questions).toEqual([
+			expect.objectContaining({
+				lang: 'es',
+				difficulty: Difficulty.Easy,
+				body: quoteOf({ quote: 'Vas a necesitar un barco más grande.', original: "You're gonna need a bigger boat.", speaker: 'Brody' }),
+				sources: [
+					{ url: EN_QUOTES, site: 'en.wikiquote.org' },
+					{ url: 'https://es.wikiquote.org/wiki/Tibur%C3%B3n', site: 'es.wikiquote.org' },
+				],
+				prompt: 'quote.v2.md',
+			}),
+		])
+		// The fame-4 line was looked for too, found no dub and was dropped
+		expect(dubs).toHaveLength(2)
+		expect(store.data.sources.get(sourceKey(EN_QUOTES))).toMatchObject({ status: 'used', facts: 1 })
+		expect(store.data.sources.get(sourceKey('https://es.wikiquote.org/wiki/Tibur%C3%B3n'))).toMatchObject({ status: 'used', facts: 1 })
+	})
+
+	it('a line with no dub is kept in English only at the top of the fame scale', async () => {
+		const { store, deps } = setup({ search: [EN_QUOTES], sites: SITES, quotes: [english('This was no boating accident!', 5), english('Smile, you son of a bitch!', 4)] })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ quotes: 1 })
+		expect(store.data.questions).toEqual([
+			expect.objectContaining({ lang: 'en', difficulty: Difficulty.Easy, body: quoteOf({ quote: 'This was no boating accident!' }), sources: [{ url: EN_QUOTES, site: 'en.wikiquote.org' }] }),
+		])
+	})
+
+	it('with no Spanish page, no dub is asked for and only the top-fame lines are kept', async () => {
+		const { store, provider, deps } = setup({ search: [EN_QUOTES_ALONE], sites: SITES, quotes: [english('This was no boating accident!', 5), english('Smile, you son of a bitch!', 4)] })
+		await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		expect(provider.requests.some((r) => r.user.includes('Dub:'))).toBe(false)
+		expect(linesOf(store.data.questions)).toEqual(['This was no boating accident!'])
+	})
+
+	it('a film keeps at most three quotes, its held ones included, the best known first', async () => {
+		const lines = EN_LINE_LIST.map((line, i) => english(line, i % 2 ? 5 : 4))
+		const { store, deps } = setup({ search: [EN_QUOTES_ALONE], sites: SITES, quotes: lines })
+		await store.putQuestion(held('old', 'Vas a necesitar un barco más grande.'))
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ quotes: 2 })
+		expect(linesOf(store.data.questions.slice(1))).toEqual([EN_LINE_LIST[1], EN_LINE_LIST[3]])
+	})
+
+	it('a film that already has three quotes reads no quote page and asks for no quotes', async () => {
+		const { store, provider, deps, fetched } = setup({ search: [EN_QUOTES], sites: SITES })
+		for (const [i, line] of ['Uno.', 'Dos.', 'Tres.'].entries()) await store.putQuestion(held(`old${i}`, line))
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ quotes: 0 })
+		expect(fetched).not.toContain(EN_QUOTES)
+		expect(provider.requests.some((r) => r.user.includes('Films:'))).toBe(false)
+	})
+
+	it.each([
+		['that is too long', ES_LONG],
+		['with strong swearing', ES_SWEARING],
+		['not on the page', 'Necesitarás un barco mayor.'],
+	])('a dub %s counts as no dub', async (_, line) => {
+		const { store, deps } = setup({ search: [EN_QUOTES], sites: SITES, quotes: [{ ...BOAT, fame: 4 }], dub: dubOf('bigger boat', { found: true, quote: line }) })
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ quotes: 0 })
+		expect(store.data.questions).toEqual([])
+	})
+
+	it('a dub that repeats a Spanish line the film already holds is dropped', async () => {
+		const { store, deps } = setup({ search: [EN_QUOTES], sites: SITES, quotes: [BOAT], dub: dubOf('bigger boat', DUBBED) })
+		// Not the same text, which the store's hash would refuse anyway, but the same line
+		await store.putQuestion(held('old', '¡Vas a necesitar un barco mucho más grande!'))
+		expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ quotes: 0 })
+		expect(store.data.questions).toHaveLength(1)
+	})
+
+	it('asks for a limited number of dubs per film, however many lines find none', async () => {
+		const { store, provider, deps } = setup({ search: [EN_QUOTES], sites: SITES, quotes: EN_LINE_LIST.map((line) => english(line, 4)) })
+		await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)
+		expect(provider.requests.filter((r) => r.user.includes('Dub:'))).toHaveLength(DUB_CALLS_PER_FILM)
+		expect(store.data.questions).toEqual([])
 	})
 })
 
