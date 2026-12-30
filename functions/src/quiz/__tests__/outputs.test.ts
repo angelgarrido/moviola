@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerType, QuestionKind, QuestionPurpose, Topic } from '../model'
-import { parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackFame, parseWrite, quoteIsOnPage } from '../outputs'
+import { parseAlbumCheck, parseCheck, parseExtract, parsePlan, parseQuotes, parseSoundtrackFame, parseWrite, quoteIsOnPage } from '../outputs'
 
 const entities = ['film-1', 'person-2']
 
@@ -265,5 +265,30 @@ describe('the soundtrack fame: one whole 0–3 per listed track, or nothing', ()
 		['no object', 'fame 3'],
 	])('drops the whole answer with %s', (_, answer) => {
 		expect(parseSoundtrackFame(answer, 3)).toBeNull()
+	})
+})
+
+describe('the soundtrack album check: one verdict per listed album, or nothing', () => {
+	const v = (album: unknown, belongs: unknown, reason: unknown = 'Same film.') => ({ album, belongs, reason })
+	it('reads one verdict per album in the list order, whatever order the answer has', () => {
+		expect(parseAlbumCheck({ albums: [v(2, false, ' The 1983 remake’s score. '), v(1, true)] }, 2)).toEqual([
+			{ belongs: true, reason: 'Same film.' },
+			{ belongs: false, reason: 'The 1983 remake’s score.' },
+		])
+	})
+	it.each([
+		['an album missing', { albums: [v(1, true)] }],
+		['an album twice', { albums: [v(1, true), v(1, false)] }],
+		['an album not on the list', { albums: [v(1, true), v(3, false)] }],
+		['an extra album', { albums: [v(1, true), v(2, false), v(3, true)] }],
+		['a verdict that is not a boolean', { albums: [v(1, 'yes'), v(2, false)] }],
+		['an album number that is not whole', { albums: [v(1.5, true), v(2, false)] }],
+		['an empty reason', { albums: [v(1, true, ' '), v(2, false)] }],
+		['a reason over 200 characters', { albums: [v(1, true, 'x'.repeat(201)), v(2, false)] }],
+		['a verdict that is no object', { albums: [true, v(2, false)] }],
+		['no list', { belongs: true }],
+		['no object', 'belongs'],
+	])('drops the whole answer with %s', (_, answer) => {
+		expect(parseAlbumCheck(answer, 2)).toBeNull()
 	})
 })

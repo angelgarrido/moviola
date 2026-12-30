@@ -30,7 +30,7 @@ const cue = (id: string, title: string): SoundtrackTrack => ({
 	artist: 'James Horner',
 	album: 'Titanic (Music from the Motion Picture)',
 	previewUrl: `https://audio-ssl.itunes.apple.com/itunes-assets/${id}.m4a`,
-	link: `https://music.apple.com/es/album/x/1?i=${id}`,
+	link: `https://music.apple.com/es/album/x/205743706?i=${id}`,
 })
 const TITANIC = { id: 597, title: 'Titanic', original: 'Titanic', year: 1997 }
 const HORNER = [cue('1', 'Hymn to the Sea'), cue('2', 'Southampton'), cue('3', 'Rose')]
@@ -46,11 +46,11 @@ const fameOf = (user: string) => {
 }
 
 /** A film whose first game kept its iTunes tracks (findSoundtrack), none judged yet */
-async function setup({ settings = {} as Partial<BankSettings>, entity = TITANIC_ENTITY as EntityItem | null } = {}) {
+async function setup({ settings = {} as Partial<BankSettings>, entity = TITANIC_ENTITY as EntityItem | null, tracks = HORNER } = {}) {
 	const store = memoryStore(settings)
 	if (entity) await store.putEntity(entity)
 	const newId = counter('q')
-	const audio: AudioProvider = { soundtracks: async () => HORNER }
+	const audio: AudioProvider = { soundtracks: async () => tracks }
 	await findSoundtrack(TITANIC, { store, audio, newId, now: clock('2026-12-29T20:00:00Z'), random: () => 0 })
 	const provider = scriptedProvider({
 		byPrompt: (request: LlmRequest) => {
@@ -81,6 +81,7 @@ describe('which films wait for their soundtrack to be judged', () => {
 			row('film:597'),
 			row('film:578', { fame: 0 }),
 			row('film:1', { manual: true, playable: true }),
+			row('film:4', { playable: false, albumCheck: { belongs: false, reason: 'A sequel.', by: 'rule', prompt: 'soundtrack-album-check.v1.md', at: 'x' } }),
 			row('film:2', { status: 'hidden' } as never),
 			{ about: 'film:3', type: 'trivia', status: 'active' },
 			row('person:9'),
@@ -95,8 +96,9 @@ describe("a new film's soundtrack is judged by the regular path before a turn ca
 		// Before: kept from the iTunes ranking, judged by nobody, so a turn plays none of them
 		expect(drawStoredTrack(storedTracks(store.data.questions), () => 0)).toBeNull()
 		const summary = await judgeNewSoundtracks(filmsAwaitingFame(store.data.questions), deps)
-		expect(summary.results).toEqual([{ film: 'film:597', famous: 'added', fame: 'already' }])
-		expect(asked).toEqual(['album Titanic', 'lookup 205743706'])
+		expect(summary.results).toEqual([{ film: 'film:597', albums: 'checked', famous: 'added', fame: 'already' }])
+		// The stored tracks' album first (named after the film and out with it: no call), then the famous songs' search
+		expect(asked).toEqual(['lookup 205743706', 'album Titanic', 'lookup 205743706'])
 		// The songs call, then one fame call for the old and the new tracks together: nothing judged twice
 		expect(provider.requests.map((r) => r.model)).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5'])
 		expect(store.data.questions.map((q) => [q.body.kind === 'audio' && q.body.track.title, q.fame])).toEqual([
@@ -112,11 +114,24 @@ describe("a new film's soundtrack is judged by the regular path before a turn ca
 		expect(filmsAwaitingFame(store.data.questions)).toEqual([])
 	})
 
+	it("switches off the tracks of another film's album before the fame call, which never sees them", async () => {
+		const sequel = { ...cue('9', 'Ocean Waves'), album: 'Titanic II (Original Motion Picture Soundtrack)', link: 'https://music.apple.com/es/album/x/999?i=9' }
+		const { store, provider, deps } = await setup({ tracks: [...HORNER, sequel] })
+		const summary = await judgeNewSoundtracks(filmsAwaitingFame(store.data.questions), deps)
+		expect(summary.results).toEqual([{ film: 'film:597', albums: 'checked', famous: 'added', fame: 'already' }])
+		const off = store.data.questions.find((q) => q.body.kind === 'audio' && q.body.track.id === '9') as Question
+		expect(off).toMatchObject({ playable: false, albumCheck: { belongs: false, by: 'rule' } })
+		expect(off.fame).toBeUndefined()
+		expect(provider.requests.some((request) => request.user.includes('Ocean Waves'))).toBe(false)
+		expect(store.data.questions.filter((q) => q.id !== off.id).every((q) => q.albumCheck?.belongs === true)).toBe(true)
+		expect(filmsAwaitingFame(store.data.questions)).toEqual([])
+	})
+
 	it('still judges the kept tracks when the famous-songs step finds nothing to add', async () => {
 		const { store, deps } = await setup()
 		await store.putEntity({ ...TITANIC_ENTITY, famousSearch: { prompt: 'soundtrack-famous.v2.md', at: '2026-12-29T00:00:00Z' } })
 		const summary = await judgeNewSoundtracks(['film:597'], deps)
-		expect(summary.results).toEqual([{ film: 'film:597', famous: 'already', fame: 'judged' }])
+		expect(summary.results).toEqual([{ film: 'film:597', albums: 'checked', famous: 'already', fame: 'judged' }])
 		expect(store.data.questions.map((q) => q.fame)).toEqual([0, 0, 3])
 	})
 

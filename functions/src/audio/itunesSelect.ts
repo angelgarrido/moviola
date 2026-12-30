@@ -111,10 +111,12 @@ function plainTitles(film: SoundtrackFilm): string[] {
  * just "The Shawshank Redemption"). When the original title is in another script, the Spanish one need
  * not be the album's ("Parásitos" against "Parasite (Original Soundtrack)"), so a soundtrack album out
  * with the film will do: it was the search for the original title that found it. An album from before
- * the film belongs to another film of that name.
+ * the film belongs to another film of that name, and so does one whose name or artist says so
+ * (`otherFilmAlbum`: a sequel, another year, a video game).
  */
-function isFilmAlbum(name: string, released: number, film: SoundtrackFilm): boolean {
+function isFilmAlbum(name: string, released: number, film: SoundtrackFilm, artist = ''): boolean {
 	if (film.year && released && released < film.year - 1) return false
+	if (otherFilmAlbum(name, artist, film)) return false
 	const titles = plainTitles(film)
 	const album = plain(name)
 	const withFilm = !film.year || released === film.year || released === film.year + 1
@@ -123,6 +125,76 @@ function isFilmAlbum(name: string, released: number, film: SoundtrackFilm): bool
 	if (withFilm && titles.includes(album)) return true
 	const otherScript = !!film.original?.trim() && plain(film.original) === ''
 	return otherScript && soundtrack && withFilm
+}
+
+// What may follow a film's title in its album's name when the album is another film's. Each rule is
+// narrow on purpose: a wrongly dropped album loses a film's music for good, while one let through still
+// goes to the model's album check (albumCheck.ts).
+const SEQUEL_NUMBER = /^([2-9]|ii|iii|iv|v|vi|vii|viii|ix)$/
+const PART_WORDS = ['part', 'pt', 'parte', 'chapter', 'chapitre', 'capitulo', 'episode', 'episodio']
+const PART_NUMBER = /^(\d|one|two|three|four|five|six|seven|eight|nine|i|ii|iii|iv|v|vi|vii|viii|ix)$/
+// The words that start an album's "(Original Motion Picture Soundtrack)": a "Pt. 2" after them is a disc of the film's own album
+const SOUNDTRACK_WORDS = ['original', 'soundtrack', 'score', 'motion', 'music', 'banda', 'ost']
+const YEAR = /^(19|20)\d\d$/
+// A reissue may name its own year («The Gold Rush (1942 Version)», Chaplin's new score for his 1925 film)
+const REISSUE_WORDS = [
+	'remaster',
+	'remastered',
+	'remasterizado',
+	'reissue',
+	'edition',
+	'edicion',
+	'anniversary',
+	'aniversario',
+	'deluxe',
+	'expanded',
+	'restored',
+	'version',
+	'rerecording',
+	're recording',
+]
+const GAME_WORDS = ['game', 'video game', 'videogame', 'videojuego', 'gaming']
+const GAME_STUDIOS = ['sega', 'nintendo', 'capcom', 'konami', 'square enix', 'bandai namco']
+
+/**
+ * Why an album's name or artist says it is another film's or a game's, or null when nothing says so:
+ * a sequel's number or part right after the film's title («Rocky II», «The Hunger Games: Mockingjay,
+ * Pt. 1»), another year right after it («Scarface (1983 …)»), a longer word that starts with it
+ * («Aliens» for «Alien»), or a video game's music. A later reissue of the film's own music is not
+ * dropped: a year with a reissue word, or a «Pt. 2» after the soundtrack words, is left alone.
+ */
+export function otherFilmAlbum(name: string, artist: string, film: SoundtrackFilm): string | null {
+	const album = plain(name)
+	const titles = plainTitles(film)
+	const inTitle = (words: string[]) => titles.some((title) => has(title, words))
+	if (!inTitle(GAME_WORDS) && has(album, GAME_WORDS)) return 'a video game’s music'
+	if (has(artist, GAME_STUDIOS)) return 'music by a video game studio'
+	const own = titles.filter((title) => album === title || album.startsWith(`${title} `)).sort((a, b) => b.length - a.length)[0]
+	if (own === undefined) return titles.some((title) => album.startsWith(title)) ? 'a longer word that starts with the title' : null
+	const rest = album.slice(own.length).trim().split(' ').filter(Boolean)
+	if (rest.length && SEQUEL_NUMBER.test(rest[0])) return `a sequel’s number after the title («${rest[0]}»)`
+	const soundtrackAt = rest.findIndex((word) => SOUNDTRACK_WORDS.includes(word))
+	const named = soundtrackAt < 0 ? rest : rest.slice(0, soundtrackAt)
+	const part = named.findIndex((word, i) => PART_WORDS.includes(word) && PART_NUMBER.test(named[i + 1] ?? ''))
+	if (part >= 0) return `another part of the saga («${named.slice(part, part + 2).join(' ')}»)`
+	if (rest.length && YEAR.test(rest[0]) && film.year && Math.abs(Number(rest[0]) - film.year) > 1 && !has(album, REISSUE_WORDS)) return `another year after the title («${rest[0]}»)`
+	return null
+}
+
+// The words of "(Music from the Motion Picture)", "(Banda sonora original de la película)" and the like
+const PLAIN_ALBUM_WORDS = ['original', 'motion', 'picture', 'soundtrack', 'score', 'music', 'from', 'the', 'film', 'movie', 'banda', 'sonora', 'de', 'la', 'pelicula', 'ost']
+
+/** Whether an album's name is one of the film's titles and nothing more than soundtrack words: «Titanic (Music from the Motion Picture)» */
+export function namedOnlyAfterFilm(name: string, film: SoundtrackFilm): boolean {
+	const album = plain(name)
+	return plainTitles(film).some((title) => {
+		if (album !== title && !album.startsWith(`${title} `)) return false
+		return album
+			.slice(title.length)
+			.split(' ')
+			.filter(Boolean)
+			.every((word) => PLAIN_ALBUM_WORDS.includes(word))
+	})
 }
 
 /** Whether a track's name holds the film's title or its album's, even without the article: it would give the answer away */
@@ -141,7 +213,7 @@ export function pickSoundtrackAlbums(results: ItunesSong[], film: SoundtrackFilm
 			!!album.collectionId &&
 			!!album.collectionName &&
 			!has(`${album.collectionName} ${album.artistName ?? ''}`, NOT_ORIGINAL) &&
-			isFilmAlbum(album.collectionName, yearOf(album), film),
+			isFilmAlbum(album.collectionName, yearOf(album), film, album.artistName),
 	)
 	const distance = (album: ItunesSong) => Math.abs(yearOf(album) - film.year)
 	// A stable sort: equally close albums keep iTunes' order
@@ -171,7 +243,7 @@ export function pickSoundtrackTracks(results: ItunesSong[], film: SoundtrackFilm
 	const kept: { song: Candidate; name: string }[] = []
 	for (const song of results) {
 		if (song.wrapperType !== 'track' || song.kind !== 'song' || !song.trackId || !song.trackName || !song.collectionName || !song.previewUrl?.startsWith(PREVIEW_HOST)) continue
-		if (!isFilmAlbum(song.collectionName, yearOf(song), film)) continue
+		if (!isFilmAlbum(song.collectionName, yearOf(song), film, song.artistName)) continue
 		const name = song.trackName.replace(FROM_NOTE, '').trim()
 		if (!name || givesTitleAway(name, song.collectionName, film)) continue
 		if (has(`${song.trackName} ${song.collectionName} ${song.artistName ?? ''}`, NOT_ORIGINAL)) continue
@@ -287,7 +359,7 @@ export function albumTracklist(results: ItunesSong[], film: SoundtrackFilm): Sou
 /** One store result as the film's own playable song, or null: see `pickFamousSong` for the rules */
 function filmSong(result: ItunesSong, film: SoundtrackFilm): SoundtrackTrack | null {
 	if (result.wrapperType !== 'track' || result.kind !== 'song' || !result.trackId || !result.trackName || !result.collectionName || !result.previewUrl?.startsWith(PREVIEW_HOST)) return null
-	if (!isFilmAlbum(result.collectionName, yearOf(result), film)) return null
+	if (!isFilmAlbum(result.collectionName, yearOf(result), film, result.artistName)) return null
 	if (isLesserTake(result.trackName)) return null
 	if (has(`${result.trackName} ${result.collectionName} ${result.artistName ?? ''}`, NOT_ORIGINAL)) return null
 	const name = result.trackName.replace(FROM_NOTE, '').replace(FILM_NOTE, '').trim()

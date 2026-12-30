@@ -12,14 +12,15 @@ import { dayOf, handlePause, type StopReason } from '../quiz/spend.js'
 import type { BankStore } from '../quiz/store.js'
 import { QuizTask, TASKS } from '../quiz/tasks.js'
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from '../quiz/usage.js'
-import { type BankFilm, type StoredTrack, storedTracks } from './bank.js'
+import { type BankFilm, offAlbum, type StoredTrack, storedTracks } from './bank.js'
 
 /**
  * judged: verdicts stored; sampled: verdicts only printed (a sample run writes nothing); already: every
  * track was judged with today's prompt; manual: an admin set every track by hand; invalid: the answer did
- * not give one 0–3 per track, so nothing was kept; failed: the model call failed
+ * not give one 0–3 per track, so nothing was kept; failed: the model call failed; off: every track that
+ * isn't manual is on another film's album (albumCheck.ts), so none needs a fame
  */
-export type FameOutcome = 'judged' | 'sampled' | 'already' | 'manual' | 'no-tracks' | 'invalid' | 'failed'
+export type FameOutcome = 'judged' | 'sampled' | 'already' | 'manual' | 'off' | 'no-tracks' | 'invalid' | 'failed'
 
 export interface FameVerdict extends TrackFame {
 	/** The track's question */
@@ -94,9 +95,10 @@ export async function judgeTrackFame(films: BankFilm[], deps: FameDeps, options:
 			continue
 		}
 		const byId = new Map(questions.map((question) => [question.id, question]))
-		const unset = tracks.filter((track) => !track.manual)
+		// A track of another film's album never plays, so it gets no fame and doesn't weigh on the others'
+		const unset = tracks.filter((track) => !track.manual && !offAlbum(track))
 		if (!unset.length) {
-			record({ film: film.id, outcome: 'manual' })
+			record({ film: film.id, outcome: tracks.some(offAlbum) ? 'off' : 'manual' })
 			continue
 		}
 		if (!unset.some((track) => needsFame(byId.get(track.id) as Question, options))) {

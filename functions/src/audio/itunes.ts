@@ -14,18 +14,31 @@ export async function itunesResults(get: Get, url: string): Promise<ItunesSong[]
 	return Array.isArray(data.results) ? (data.results as ItunesSong[]) : []
 }
 
+/** The film's album as the store lists it, with its playable pieces in album order */
+export interface FilmAlbum {
+	name: string
+	artist: string
+	/** The year the store released it */
+	released?: number
+	tracks: SoundtrackTrack[]
+}
+
 /**
- * The tracklist of the film's own album: an album search by each of its bare titles, the album closest
- * to the film's year (`pickSoundtrackAlbums`) and its lookup. Empty when no album of the film is found.
+ * The film's own album: an album search by each of its bare titles, the album closest to the film's year
+ * (`pickSoundtrackAlbums`) and its lookup. Null when no album of the film with playable pieces is found.
  */
-export async function filmAlbumTracks(get: Get, film: SoundtrackFilm): Promise<SoundtrackTrack[]> {
+export async function filmAlbum(get: Get, film: SoundtrackFilm): Promise<FilmAlbum | null> {
 	for (const term of itunesAlbumTerms(film)) {
-		const [album] = pickSoundtrackAlbums(await itunesResults(get, itunesAlbumSearchUrl(term)), film, 1)
-		if (!album) continue
-		const tracks = albumTracklist(await itunesResults(get, itunesLookupUrl(album)), film)
-		if (tracks.length) return tracks
+		const results = await itunesResults(get, itunesAlbumSearchUrl(term))
+		const [id] = pickSoundtrackAlbums(results, film, 1)
+		if (!id) continue
+		const tracks = albumTracklist(await itunesResults(get, itunesLookupUrl(id)), film)
+		if (!tracks.length) continue
+		const row = results.find((result) => result.collectionId === id) as ItunesSong
+		const released = Number(row.releaseDate?.slice(0, 4))
+		return { name: row.collectionName as string, artist: row.artistName ?? '', ...(released ? { released } : {}), tracks }
 	}
-	return []
+	return null
 }
 
 /**

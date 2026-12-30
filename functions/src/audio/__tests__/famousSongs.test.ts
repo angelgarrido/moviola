@@ -73,7 +73,12 @@ type Answer = unknown | ((user: string) => unknown)
  * A bank with the film's entity and `tracks` kept, each with what the test sets on its question; a model
  * that answers the songs call with `answer` and, when asked for the fame, gives each track 1 and the last one 3
  */
-async function setup(film: typeof TITANIC, tracks: SoundtrackTrack[], answer: Answer, { marks = [] as Partial<Question>[], settings = {}, entity = {}, noAlbums = false } = {}) {
+async function setup(
+	film: typeof TITANIC,
+	tracks: SoundtrackTrack[],
+	answer: Answer,
+	{ marks = [] as Partial<Question>[], settings = {}, entity = {}, noAlbums = false, albumAnswer = undefined as unknown } = {},
+) {
 	const store = memoryStore(settings)
 	await store.putEntity({ id: `film:${film.id}`, kind: EntityKind.Film, name: film.title, originalName: film.original, year: film.year, tmdbId: film.id, related: [], ...entity })
 	const newId = counter('q')
@@ -82,6 +87,7 @@ async function setup(film: typeof TITANIC, tracks: SoundtrackTrack[], answer: An
 		byPrompt: (request: LlmRequest) => {
 			if (request.system.includes('pick the music')) return typeof answer === 'function' ? answer(request.user) : answer
 			if (request.system.includes('judge the music')) return fameOf((request.user.match(/^\d+\. /gm) ?? []).length)
+			if (request.system.includes('check the music')) return albumAnswer
 			return undefined
 		},
 	})
@@ -202,7 +208,7 @@ describe("the film's album is looked up and the model picks its famous pieces by
 		const { store, asked, deps } = await setup(TITANIC, HORNER, { listed: [], others: [] })
 		const before = structuredClone(store.data.questions)
 		const summary = await addFamousSongs([TITANIC], deps, { write: true })
-		expect(summary.results[0]).toEqual({ film: 597, outcome: 'none', songs: [] })
+		expect(summary.results[0]).toEqual({ film: 597, outcome: 'none', album: expect.objectContaining({ name: 'Titanic (Music from the Motion Picture)' }), songs: [] })
 		expect(asked).toEqual([])
 		expect(store.data.questions).toEqual(before)
 		// Searched all the same: a rerun would ask the same and find the same
@@ -346,6 +352,62 @@ describe("the film's album is looked up and the model picks its famous pieces by
 	it('estimates a run from Haiku’s price: the songs call with the album list and the fame call per film', () => {
 		const perFilm = (1_100 * 0.1 + 250 * 0.5 + 700 * 0.1 + 200 * 0.5) / 1_000_000
 		expect(estimateFamousCostUsd(474)).toBeCloseTo(474 * perFilm)
+	})
+})
+
+describe("the film's album is checked before the model picks from it", () => {
+	// Scarface (1932): the album search by its title finds the 1983 remake's album, which the rules leave to the model
+	const SCARFACE = { id: 877, title: 'Scarface, el terror del hampa', original: 'Scarface', year: 1932 }
+	const preview = (id: number) => `https://audio-ssl.itunes.apple.com/itunes-assets/${id}.m4a`
+	const remake = { collectionId: 100, collectionName: 'Scarface (Original Motion Picture Soundtrack)', artistName: 'Giorgio Moroder', releaseDate: '1983-12-09T08:00:00Z' }
+	const remakeSong = (trackId: number, trackName: string, trackNumber: number) => ({
+		wrapperType: 'track',
+		kind: 'song',
+		...remake,
+		trackId,
+		trackName,
+		trackNumber,
+		previewUrl: preview(trackId),
+		trackViewUrl: `https://music.apple.com/es/album/x/100?i=${trackId}`,
+	})
+	const scarfaceGet = async (url: string) => {
+		const params = new URL(url).searchParams
+		if (url.includes('/lookup?') && params.get('id') === '100')
+			return new Response(JSON.stringify({ results: [{ wrapperType: 'collection', ...remake }, remakeSong(11, 'Push It to the Limit', 1), remakeSong(12, 'Tony’s Theme', 2)] }))
+		if (params.get('entity') === 'album' && params.get('term') === 'Scarface') return new Response(JSON.stringify({ results: [{ wrapperType: 'collection', ...remake }] }))
+		return new Response('{"results":[]}')
+	}
+	const kept = [cue('1', 'Main Title', 'Adolf Tandler', 'Scarface: Shame of the Nation (Original 1932 Score)')]
+	const REMAKE = { albums: [{ album: 1, belongs: false, reason: 'Giorgio Moroder scored the 1983 remake.' }] }
+
+	it("lists none of another film's album to the model, and says why", async () => {
+		const { store, provider, deps } = await setup(SCARFACE, kept, { listed: [], others: [] }, { albumAnswer: REMAKE })
+		const summary = await addFamousSongs([SCARFACE], { ...deps, get: scarfaceGet }, { write: true })
+		const [check, songs] = provider.requests
+		expect(check.system).toContain('check the music')
+		expect(check.user).toContain('1. «Scarface (Original Motion Picture Soundtrack)» — Giorgio Moroder — released 1983\n   Tracks: «Push It to the Limit», «Tony’s Theme»')
+		expect(songs.user).toContain("The film's album:\n(no album of the film in the store)")
+		expect(songs.user).not.toContain('Push It to the Limit')
+		expect(summary.results[0]).toMatchObject({ outcome: 'none', album: { name: 'Scarface (Original Motion Picture Soundtrack)', verdict: { belongs: false, by: 'model' } } })
+		// Both calls booked on the film
+		expect(store.data.runs.get('film:877')?.costUsd).toBeCloseTo((2 * (100 * 0.1 + 50 * 0.5)) / 1_000_000)
+	})
+
+	it.each([
+		['the album is the film’s', { albums: [{ album: 1, belongs: true, reason: 'Its own.' }] }],
+		['the answer is invalid, so nothing is dropped', { albums: [] }],
+		['the call failed, so nothing is dropped', undefined],
+	])('lists the album as before when %s', async (_, albumAnswer) => {
+		const { provider, deps } = await setup(SCARFACE, kept, { listed: [], others: [] }, { albumAnswer })
+		await addFamousSongs([SCARFACE], { ...deps, get: scarfaceGet }, { write: true })
+		expect(provider.requests.at(-1)?.user).toContain("The film's album:\n1. «Push It to the Limit» — Giorgio Moroder\n2. «Tony’s Theme» — Giorgio Moroder")
+	})
+
+	it('makes no album call when the album is named after the film and out with it', async () => {
+		const { provider, deps } = await setup(TITANIC, HORNER, picking([['My Heart Will Go On', 3]]))
+		const summary = await addFamousSongs([TITANIC], deps, { write: true })
+		expect(provider.requests.some((request) => request.system.includes('check the music'))).toBe(false)
+		expect(summary.results[0].album).toMatchObject({ name: 'Titanic (Music from the Motion Picture)', released: 1997, verdict: { belongs: true, by: 'rule' } })
 	})
 })
 

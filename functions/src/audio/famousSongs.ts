@@ -1,8 +1,9 @@
 // The famous songs a film's kept tracks miss. The ranking in itunesSelect.ts picks from what a search for
 // the film's soundtrack returns, so a score album can keep three cues and no hit: Titanic kept James
 // Horner's and no «My Heart Will Go On», Rocky no «Gonna Fly Now». So the film's own album is looked up on
-// iTunes first (`filmAlbumTracks`) and Haiku picks its famous pieces by number from that tracklist: a
-// pick is a real track of the album, never a name to search. Haiku may also name up to two famous songs
+// iTunes first (`filmAlbum`), checked to be the film's own and not a namesake's (albumCheck.ts), and
+// Haiku picks its famous pieces by number from that tracklist: a pick is a real track of the album, never
+// a name to search. Haiku may also name up to two famous songs
 // the album lacks (a hit released on its own single); only those are searched by song and artist and kept
 // when the film's own album has them (`pickFamousSong`). With no album found, only that second path is
 // left. What is found is kept as new soundtrack questions, and the film's tracks are then judged again
@@ -15,9 +16,10 @@ import { dayOf, handlePause, type StopReason } from '../quiz/spend.js'
 import type { BankStore } from '../quiz/store.js'
 import { QuizTask, TASKS } from '../quiz/tasks.js'
 import { addUsage, emptyUsage, estimateCostUsd, mergeUsage, type Usage } from '../quiz/usage.js'
-import { type BankFilm, soundtrackQuestion, storedTracks } from './bank.js'
+import { type AlbumCheck, type AlbumVerdict, albumFilmOf, albumMark, checkAlbums } from './albumCheck.js'
+import { type BankFilm, offAlbum, soundtrackQuestion, storedTracks } from './bank.js'
 import { estimateFameCostUsd, type FameVerdict, judgeTrackFame } from './iconicPick.js'
-import { filmAlbumTracks, type Get, itunesResults } from './itunes.js'
+import { type FilmAlbum, filmAlbum, type Get, itunesResults } from './itunes.js'
 import { itunesSearchUrl, pickFamousSong, samePiece } from './itunesSelect.js'
 import type { SoundtrackTrack } from './port.js'
 
@@ -57,6 +59,8 @@ export const ALBUM_LIST_MAX = 40
 export interface FamousResult {
 	film: number
 	outcome: FamousOutcome
+	/** The film's album found in the store, and whether it is the film's own (albumCheck.ts; null: left unjudged, so listed) */
+	album?: { name: string; artist: string; released?: number; verdict: AlbumVerdict | null }
 	songs?: NamedSong[]
 	/** The fame of the film's tracks once the found songs are among them */
 	verdicts?: FameVerdict[]
@@ -114,34 +118,54 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 			continue
 		}
 		const questions = await deps.store.questions(about)
-		const tracks = storedTracks(questions)
-		if (!tracks.length) {
+		const stored = storedTracks(questions)
+		if (!stored.length) {
 			record({ film: film.id, outcome: 'no-tracks' })
 			continue
 		}
+		// A track of another film's album is not the film's: it neither counts towards the cap nor is shown as kept
+		const tracks = stored.filter((track) => !offAlbum(track))
 		if (tracks.length >= MAX_FILM_TRACKS) {
 			record({ film: film.id, outcome: 'full' })
 			continue
 		}
 		// The album first: free, and what the model picks from. A failure here costs no call.
-		let album: SoundtrackTrack[]
+		let album: FilmAlbum | null
 		try {
-			album = await filmAlbumTracks(deps.get, film)
+			album = await filmAlbum(deps.get, film)
 		} catch (error) {
 			record({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
 			continue
 		}
-		const known = knownPieces(questions)
-		const listed = album.filter((track) => !isKnown(known, track)).slice(0, ALBUM_LIST_MAX)
-		const vars = {
-			title: film.title,
-			original: film.original ?? film.title,
-			year: String(film.year),
-			tracks: tracks.map((track) => `- ${track.track.title}`).join('\n'),
-			listed: listed.length ? listed.map((track, i) => `${i + 1}. «${track.title}» — ${track.artist}`).join('\n') : '(no album of the film in the store)',
-		}
+		let check: AlbumCheck | null = null
 		let result: Awaited<ReturnType<typeof runTask<QuizTask.SoundtrackFamous>>>
+		let listed: SoundtrackTrack[] = []
+		const known = knownPieces(questions)
 		try {
+			// The album search goes by title, so it may find a namesake's or a remake's album: checked before anything is picked from it
+			if (album) {
+				check = await checkAlbums(
+					await albumFilmOf(film, entity, deps.store),
+					[{ name: album.name, artist: album.artist, ...(album.released ? { released: album.released } : {}), tracks: album.tracks.map((track) => track.title) }],
+					deps.router,
+				)
+				if (check.problem === 'disabled') {
+					summary.stopped = 'disabled'
+					break
+				}
+				summary.usage = mergeUsage(summary.usage, check.usage)
+				const costUsd = estimateCostUsd(check.usage)
+				if (options.write && costUsd > 0) await deps.store.recordSpend({ entity: about, day: dayOf(deps.now()), costUsd, questions: 0 })
+			}
+			const ownAlbum = album && check?.verdicts[0]?.belongs !== false ? album.tracks : []
+			listed = ownAlbum.filter((track) => !isKnown(known, track)).slice(0, ALBUM_LIST_MAX)
+			const vars = {
+				title: film.title,
+				original: film.original ?? film.title,
+				year: String(film.year),
+				tracks: tracks.length ? tracks.map((track) => `- ${track.track.title}`).join('\n') : '(none)',
+				listed: listed.length ? listed.map((track, i) => `${i + 1}. «${track.title}» — ${track.artist}`).join('\n') : '(no album of the film in the store)',
+			}
 			result = await runTask(QuizTask.SoundtrackFamous, vars, deps.router, listed.length)
 		} catch (error) {
 			const stopped = await handlePause(error, deps.store, deps.now())
@@ -167,9 +191,14 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 			record({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
 			continue
 		}
-		const added: SoundtrackTrack[] = []
-		for (const song of songs) if (song.found === 'added') added.push(song.track as SoundtrackTrack)
-		const newQuestions = added.map((track) => soundtrackQuestion(film, track, deps))
+		const added = songs.filter((song) => song.found === 'added')
+		// A pick from the album carries the album's verdict, so the album check doesn't ask about it again;
+		// a song found by search is on an album nobody checked yet
+		const albumVerdict = check?.verdicts[0]
+		const newQuestions = added.map((song) => ({
+			...soundtrackQuestion(film, song.track as SoundtrackTrack, deps),
+			...(song.from === 'album' && albumVerdict ? { albumCheck: albumMark(albumVerdict, deps.now().toISOString()) } : {}),
+		}))
 		let verdicts: FameVerdict[] | undefined
 		if (newQuestions.length) {
 			if (options.write) for (const question of newQuestions) await deps.store.putQuestion(question)
@@ -182,7 +211,8 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 		}
 		if (options.write && entity) await deps.store.putEntity({ ...entity, famousSearch: { prompt: result.prompt, at: deps.now().toISOString() } })
 		const outcome: FamousOutcome = !added.length ? 'none' : options.write ? 'added' : 'sampled'
-		record({ film: film.id, outcome, songs, ...(verdicts ? { verdicts } : {}) })
+		const albumResult = album && { name: album.name, artist: album.artist, ...(album.released ? { released: album.released } : {}), verdict: check?.verdicts[0] ?? null }
+		record({ film: film.id, outcome, ...(albumResult ? { album: albumResult } : {}), songs, ...(verdicts ? { verdicts } : {}) })
 		if (summary.stopped) break
 	}
 	return summary

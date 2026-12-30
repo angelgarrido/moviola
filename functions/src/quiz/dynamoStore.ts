@@ -291,24 +291,24 @@ export async function scanTurnContent(table: string, client = defaultClient()): 
 type TurnContent = Pick<Question, 'about' | 'status' | 'type' | 'purpose' | 'body'>
 
 /**
- * Every active soundtrack track's film, fame and admin mark, by a filtered scan, for the nightly judging of
+ * Every active soundtrack track's film, fame, admin mark and switch, by a filtered scan, for the nightly judging of
  * new tracks (audio/newSoundtracks.ts, `filmsAwaitingFame`). Once a night, on a small table. Not part of BankStore, like scanBank.
  */
-export async function scanSoundtrackRows(table: string, client = defaultClient()): Promise<Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual'>[]> {
-	const items: Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual'>[] = []
+export async function scanSoundtrackRows(table: string, client = defaultClient()): Promise<Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual' | 'playable'>[]> {
+	const items: Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual' | 'playable'>[] = []
 	let start: Record<string, unknown> | undefined
 	do {
 		const page = await client.send(
 			new ScanCommand({
 				TableName: table,
 				FilterExpression: 'begins_with(pk, :entity) AND begins_with(sk, :q) AND #status = :active AND #type = :soundtrack',
-				ProjectionExpression: 'about, #status, #type, fame, manual',
+				ProjectionExpression: 'about, #status, #type, fame, manual, playable',
 				ExpressionAttributeNames: { '#type': 'type', '#status': 'status' },
 				ExpressionAttributeValues: { ':entity': 'entity#', ':q': 'q#', ':active': 'active', ':soundtrack': 'soundtrack' },
 				ExclusiveStartKey: start,
 			}),
 		)
-		items.push(...((page.Items ?? []) as Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual'>[]))
+		items.push(...((page.Items ?? []) as Pick<Question, 'about' | 'type' | 'status' | 'fame' | 'manual' | 'playable'>[]))
 		start = page.LastEvaluatedKey
 	} while (start)
 	return items
