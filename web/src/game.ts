@@ -623,8 +623,9 @@ export class Game {
 				if (turn.clock.ready) this.startClock(turn, turn.clock)
 				else this.leadIn(turn)
 			}
-			// A performance caught in its curtain: the clock wasn't running yet, so it starts after the lead-in
-			if (turn.act?.pad && turn.clock && !turn.clock.ready && guessing && this.snap.kind === 'turn') this.leadIn(turn)
+			// A performance caught in its curtain: the clock wasn't running yet, so it starts after the lead-in. Also
+			// during a steal: the lead-in only marks the clock ready then, for the turn's return to its owner
+			if (turn.act?.pad && turn.clock && !turn.clock.ready && guessing) this.leadIn(turn)
 			if (turn.guest && saved.guestRunning && guessing && this.snap.kind !== 'turn') this.startClock(turn, turn.guest)
 			if (turn.placeClock && saved.placeRunning && this.snap.phase === 'place') this.startClock(turn, turn.placeClock)
 			// An offer's countdown died with the old page: it starts again, whole
@@ -762,6 +763,8 @@ export class Game {
 		if (cmd.a === 'judge') return this.isRival(teamId) && s.guess.answer ? this.judge(cmd.v) : undefined
 		if (cmd.a === 'steal') return this.steal(teamId)
 		if (teamId !== s.actor) return
+		// Before anyone draws or acts there is nothing to answer from, only «No lo sé»
+		if (turn.act && !turn.act.pad && s.kind === 'turn' && cmd.a !== 'giveup') return
 		if (s.guess.claimed) return // after «¡Lo sé!» only the rival's verdict can follow
 		switch (cmd.a) {
 			case 'guess':

@@ -4259,6 +4259,31 @@ describe('«Dibújala» and «Mímica» turns', () => {
 		expect(again.snap.timer?.running).toBe(true)
 	})
 
+	it('a reload while a rival steals during the curtain still starts the clock once the turn is back', async () => {
+		const { game, clock } = await actGame('draw')
+		await game.command(0, { a: 'perform' }, 'padA')
+		await clock.advance(500)
+		await game.command(1, { a: 'steal' })
+		const again = new Game({ tmdb: demoTmdb, sleep: clock.sleep, now: clock.now, random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		await again.restore(JSON.parse(JSON.stringify(game.save())))
+		await clock.advance(POSTER_LEAD_MS)
+		await again.command(1, wrongGuess(game))
+		expect([again.snap.kind, again.snap.timer?.running]).toEqual(['turn', true])
+	})
+
+	it.each([
+		['a typed title', { aloud: false }, (game: Game) => rightGuess(game)],
+		['«¡Lo sé!»', { aloud: true }, () => ({ a: 'know' }) as Command],
+	])('before anyone performs there is nothing to answer from: %s is ignored', async (_, options, cmd) => {
+		const { game, s } = await actGame('draw', options)
+		await game.command(0, cmd(game))
+		expect([s.phase, s.guess?.claimed, actingOf(s)]).toEqual(['guess', undefined, false])
+		await game.command(0, { a: 'giveup' }) // «No lo sé» still moves the turn on
+		expect([s.kind, s.actor]).toEqual(['rebound', 1])
+		await game.command(1, cmd(game)) // and the rebound team may answer
+		expect(s.phase === 'place' || s.guess?.claimed === true).toBe(true)
+	})
+
 	it('the results list the turn by its kind', async () => {
 		const { game } = await performing('mime', { steal: false, lineRebound: false })
 		await game.command(0, { a: 'giveup' })
