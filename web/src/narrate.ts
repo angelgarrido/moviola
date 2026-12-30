@@ -50,6 +50,11 @@ export function tvLine(s: Snapshot): Narration | null {
 		if (g.hinting) return info(`Moviola en marcha${worth}`)
 		if (s.kind === 'rebound') return info(`Rebote para ${actor}${worth}`)
 		if (s.kind === 'steal') return info(`¡${actor} roba!${worth} · −${-POINTS.stealPenalty} si falla`)
+		const clue = s.clue
+		if (clue?.kind === 'draw' || clue?.kind === 'mime') {
+			if (!clue.acting) return info(`${actor}: ¿quién ${clue.kind === 'draw' ? 'dibuja' : 'hace la mímica'}? Que lo pulse en su móvil`)
+			return info(`${clue.kind === 'draw' ? `Dibuja alguien de ${actor}` : `Mímica de ${actor}, sin hablar`}: ¡adivinadla!${worth}`)
+		}
 		return info(`Adivina ${actor}${worth}`)
 	}
 	return null
@@ -84,6 +89,15 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 		if (g.claimed) return info('Decid la película en voz alta. Un rival la destapará.')
 		// A «Quiz» turn is answered with an option, also aloud: there is no «¡Lo sé!»
 		if (s.clue?.kind === 'quiz') return info('Os toca: elegid la respuesta; si no la sabéis, «No lo sé».')
+		// The performer's own phone shows the title and the paper instead (ui.ts): these are for the rest of the team
+		const clue = s.clue
+		if (clue?.kind === 'draw' || clue?.kind === 'mime') {
+			const draw = clue.kind === 'draw'
+			if (!clue.acting)
+				return info(`Uno de vosotros ${draw ? 'dibuja la película' : 'hace la mímica'}: que pulse «${draw ? 'Dibujo yo' : 'Actúo yo'}» y verá el título en su móvil. Los demás, a adivinar.`)
+			const what = draw ? 'Adivinad lo que dibuja vuestro compañero' : 'Adivinad la mímica de vuestro compañero'
+			return info(s.opts.aloud ? `${what}. Si la sabéis, «¡Lo sé!» y decidla en voz alta.` : `${what} y escribid el título.`)
+		}
 		return info(s.opts.aloud ? 'Os toca. Si la sabéis, pulsad «¡Lo sé!» y decidla en voz alta; si no, «No lo sé».' : 'Os toca: escribid el título y elegidlo de la lista.')
 	}
 	if (g.answer) return info('¿La dijeron bien? Decidid: Acertó, Solo la saga o Falló.')

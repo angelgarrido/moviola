@@ -24,7 +24,7 @@ Temas por sala, bajo `moviola/{stage}`:
 npm run demo   # http://localhost:5173/?demo
 ```
 
-El modo demostración usa películas inventadas y un canal entre pestañas del mismo navegador: crea la partida en una pestaña y abre el enlace de unirse en otra.
+El modo demostración usa películas inventadas y un canal entre pestañas del mismo navegador: crea la partida en una pestaña y abre el enlace de unirse en otra. El título de «Dibújala» y «Mímica» viaja cifrado con Web Crypto, que el navegador solo da en `https://` o `localhost`: abre la demo en `localhost`, no por la IP de la red local, o quien dibuja no verá el título.
 
 ```bash
 npm test          # motor del juego, tokens y permisos

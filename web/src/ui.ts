@@ -7,6 +7,7 @@ import { CATEGORIES } from './categories'
 import { characterSvg, IDLE_ACTS, type Mood, pickMood } from './characters'
 import { CLUE_KINDS, CLUE_WEIGHTS, EMOJI_KICKERS, MAX_WEIGHT } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
+import { INK_COLORS, INK_WIDTHS, MAX_BATCH, MAX_INK, MAX_STROKES, PAPER } from './drawing'
 import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
@@ -17,7 +18,7 @@ import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { arrowDirection } from './spatial'
 import { beat, clockTicks, REVEAL_DONE } from './tempo'
-import type { BankVote, Clue, ClueKind, Command, Fx, Options, Role, Snapshot, Team, Tmdb, TrackInfo } from './types'
+import type { BankVote, Clue, ClueKind, Command, Fx, Options, PerformerSecret, Role, Snapshot, Stroke, Team, Tmdb, TrackInfo } from './types'
 
 export interface UiContext {
 	role: Role
@@ -77,6 +78,7 @@ const SKELETON = `
 <div class="floats" id="floats"></div>
 <div class="flash" id="flash" hidden></div>
 <div class="announce" id="announce" role="status" hidden></div>
+<section class="act" id="act" hidden></section>
 <div class="toasts" id="toasts" aria-live="polite"></div>`
 
 const KICKER: Record<string, string> = {
@@ -439,6 +441,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				`<li>${p.photo ? `<img alt="" src="${esc(imageUrl(p.photo, 'w185'))}">` : '<span class="no-photo"></span>'}${p.voice ? '<small class="voice">Voz</small>' : ''}<b>${esc(p.name)}</b></li>`
 			return `${kicker}<ul class="clue-cast" data-count="${clue.people.length}">${clue.people.map(person).join('')}</ul>`
 		}
+		if (clue.kind === 'draw' || clue.kind === 'mime') {
+			const draw = clue.kind === 'draw'
+			// The paper only once someone draws; its lines are painted on it apart (`paintInk`), so this markup stays put
+			if (draw && clue.acting) return `${kicker}<div class="ink-box"><canvas class="ink-view" data-ratio="${clue.ratio ?? 0.75}"></canvas></div>`
+			const wait = draw ? '¿Quién dibuja? Que lo pulse en su móvil' : '¿Quién hace la mímica? Que lo pulse en su móvil'
+			return `${kicker}<p class="clue-act" aria-hidden="true">${draw ? '✏️' : '🎭'}</p><p class="clue-extra"><span>${clue.acting ? 'Sin hablar ni hacer ruidos' : wait}</span></p>`
+		}
 		if (clue.kind === 'quiz') {
 			// Like a lightning question: the film above, A–D below, the right one lit once it is answered
 			const poster = clue.film.poster ? `<img alt="" src="${esc(imageUrl(clue.film.poster, 'w185'))}">` : ''
@@ -564,6 +573,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		clue.hidden = !clueMarkup
 		if (ctx.role === 'pad') renderPhoneCard(s)
+		paintInk(s)
 		syncClocks(s)
 
 		const key = s.trailer ? `${s.trailer.key}:${s.trailer.start}` : ''
@@ -710,6 +720,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 				: s.unveil?.running
 					? actButton(t, 'know', '¡Para!', 'primary wide stop', busy)
 					: ''
+		// «Dibújala» and «Mímica» start with one of the team taking the performance on their own phone
+		const act = s.clue?.kind === 'draw' || s.clue?.kind === 'mime' ? s.clue : undefined
+		if (act && !act.acting && s.kind === 'turn' && ctx.role === 'pad') {
+			const draw = act.kind === 'draw'
+			return `${actButton(t, 'perform', draw ? 'Dibujo yo' : 'Actúo yo', 'primary wide')}<p class="muted">Verás el título en tu móvil: que no lo vea nadie más.</p>
+				<p class="msg" id="msg"></p><div class="row">${actButton(t, 'giveup', 'No lo sé', 'ghost')}</div>${steals ? `<div class="steals">${steals}</div>` : ''}`
+		}
 		// A «Quiz» turn is answered with an option, not a title
 		const quiz = s.clue?.kind === 'quiz' ? s.clue : undefined
 		const options = quiz && picksHtml(t, quiz.options, busy)
@@ -1278,6 +1295,272 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (ctx.role === 'host') playSound(card.kind, card.id)
 	}
 
+	// ── «Dibújala» and «Mímica» ─────────────────────────────────────────────────
+	// The drawing is painted on a canvas: on the TV and on every phone's copy of it from the snapshot,
+	// and on the performer's phone from its own lines, which it sends to the screen in small batches.
+
+	/** The title for this phone to perform, when it is the performer's (opened by main.ts, see seal.ts) */
+	let secret: PerformerSecret | null = null
+
+	/** This phone is performing now: it has the turn's title, and the team in turn is still guessing */
+	function performing(s: Snapshot) {
+		const clue = s.clue
+		return ctx.role === 'pad' && !!secret && secret.turn === s.turn && s.phase === 'guess' && (clue?.kind === 'draw' || clue?.kind === 'mime') && clue.acting
+	}
+
+	/** Sizes a canvas to the largest box of the paper's shape that fits its parent; false while the parent has no size */
+	function fitPaper(canvas: HTMLCanvasElement, ratio: number) {
+		const box = canvas.parentElement
+		if (!box || !box.clientWidth || !box.clientHeight) return false
+		const width = Math.min(box.clientWidth, box.clientHeight * ratio)
+		const height = width / ratio
+		const dpr = window.devicePixelRatio || 1
+		canvas.style.width = `${Math.floor(width)}px`
+		canvas.style.height = `${Math.floor(height)}px`
+		const pixels = [Math.round(width * dpr), Math.round(height * dpr)]
+		if (canvas.width !== pixels[0] || canvas.height !== pixels[1]) [canvas.width, canvas.height] = pixels
+		return true
+	}
+
+	function strokePath(g: CanvasRenderingContext2D, canvas: HTMLCanvasElement, stroke: Stroke, from = 0) {
+		const sx = canvas.width / PAPER
+		const sy = canvas.height / PAPER
+		g.lineWidth = Math.max(1, ((INK_WIDTHS[stroke.w] ?? INK_WIDTHS[0]) / PAPER) * canvas.width)
+		g.strokeStyle = INK_COLORS[stroke.c] ?? INK_COLORS[0]
+		g.lineCap = 'round'
+		g.lineJoin = 'round'
+		g.beginPath()
+		const start = Math.max(0, from - 2)
+		g.moveTo(stroke.p[start] * sx, stroke.p[start + 1] * sy)
+		// A single point is a dot: a line of no length draws nothing without the nudge
+		if (stroke.p.length === 2) g.lineTo(stroke.p[0] * sx + 0.01, stroke.p[1] * sy)
+		for (let i = start + 2; i < stroke.p.length; i += 2) g.lineTo(stroke.p[i] * sx, stroke.p[i + 1] * sy)
+		g.stroke()
+	}
+
+	function paintStrokes(canvas: HTMLCanvasElement, strokes: Stroke[]) {
+		const g = canvas.getContext('2d')
+		if (!g) return
+		g.fillStyle = '#fbf8f1'
+		g.fillRect(0, 0, canvas.width, canvas.height)
+		for (const stroke of strokes) if (stroke.p.length >= 2) strokePath(g, canvas, stroke)
+	}
+
+	/** The drawing as the screen has it, on the TV and on the phones' copies; the heartbeat's repeats are skipped */
+	let inkKey = ''
+	function paintInk(s: Snapshot, force = false) {
+		const clue = s.clue?.kind === 'draw' ? s.clue : null
+		if (!clue) {
+			inkKey = ''
+			return
+		}
+		const key = `${s.v}:${s.turn}`
+		if (key === inkKey && !force) return
+		inkKey = key
+		for (const canvas of root.querySelectorAll<HTMLCanvasElement>('canvas.ink-view')) {
+			if (fitPaper(canvas, Number(canvas.dataset.ratio) || 0.75)) paintStrokes(canvas, clue.strokes)
+		}
+	}
+
+	/**
+	 * The shape of paper this phone can show biggest: the screen less the title above and the tools and
+	 * buttons below (see `.act` in style.css). Sent with «Dibujo yo», so the TV draws the same shape.
+	 */
+	function paperRatioHere() {
+		const width = window.innerWidth - 16
+		const height = Math.max(200, window.innerHeight - 250)
+		return Math.round((width / height) * 100) / 100
+	}
+
+	// The performer's own drawing: its lines, the one being drawn, and the points not sent yet
+	let actKey = ''
+	let lines: Stroke[] = []
+	let drawingLine: Stroke | null = null
+	let unsent: { stroke: Stroke; points: number[] } | null = null
+	let nextLine = 0
+	let ink = { c: 0, w: 0 }
+	/** How often the points drawn so far leave: often enough to look live, few enough for IoT Core's rate */
+	const SEND_MS = 120
+	/** Points closer than this to the last one (in paper units) add nothing but bytes */
+	const MIN_STEP = 4
+
+	const inkUsed = () => lines.reduce((sum, line) => sum + line.p.length, 0)
+
+	/** The screen only takes lines while its clock runs (see `performerCommand` in game.ts) */
+	const canDraw = (s: Snapshot) => s.kind === 'turn' && !!s.timer?.running && !s.guess?.claimed
+
+	function sendUnsent() {
+		if (!unsent?.points.length || !snap) return
+		const { stroke, points } = unsent
+		ctx.act(ctx.team ?? snap.owner, { a: 'stroke', id: stroke.id, c: stroke.c, w: stroke.w, p: points })
+		unsent = drawingLine === stroke ? { stroke, points: [] } : null
+	}
+	setInterval(sendUnsent, SEND_MS)
+
+	function repaintMine() {
+		const canvas = root.querySelector<HTMLCanvasElement>('#ink')
+		const clue = snap?.clue
+		if (!canvas || clue?.kind !== 'draw') return
+		if (fitPaper(canvas, clue.ratio ?? 0.75)) paintStrokes(canvas, lines)
+	}
+
+	function useInkTool(tool: string, i: number) {
+		if (!snap || !performing(snap)) return
+		if (tool === 'color' && INK_COLORS[i]) ink = { ...ink, c: i }
+		if (tool === 'width' && INK_WIDTHS[i]) ink = { ...ink, w: i }
+		if ((tool === 'undo' || tool === 'clear') && canDraw(snap)) {
+			sendUnsent()
+			drawingLine = null
+			const team = ctx.team ?? snap.owner
+			if (tool === 'undo') {
+				const last = lines.pop()
+				if (last) ctx.act(team, { a: 'undo', id: last.id })
+			} else {
+				lines = []
+				ctx.act(team, { a: 'clear' })
+			}
+			repaintMine()
+		}
+		renderActTools()
+	}
+
+	function renderActTools() {
+		const tools = root.querySelector('#actTools')
+		if (!tools) return
+		const colors = INK_COLORS.map(
+			(color, i) => `<button class="ink-color" data-ink="color" data-i="${i}" style="--pen:${color}" aria-pressed="${ink.c === i}" aria-label="${['Negro', 'Rojo', 'Azul'][i] ?? 'Color'}"></button>`,
+		).join('')
+		const widths = INK_WIDTHS.map((_, i) => `<button class="ink-width" data-ink="width" data-i="${i}" aria-pressed="${ink.w === i}">${i === 0 ? 'Fino' : 'Grueso'}</button>`).join('')
+		tools.innerHTML = `${colors}${widths}<button class="ghost" data-ink="undo">Deshacer</button><button class="ghost" data-ink="clear">Borrar</button>`
+	}
+
+	/** What the performer sees under the paper: the time, what it is worth, and «¡Lo sé!» or «No lo sé» */
+	function actControlsHtml(s: Snapshot) {
+		const g = s.guess
+		const team = ctx.team ?? s.owner
+		const draw = s.clue?.kind === 'draw'
+		let status = ''
+		if (s.kind !== 'turn') status = `${s.kind === 'steal' ? 'Roba' : 'Rebote para'} ${esc(s.teams[s.actor]?.name ?? '')}: ${draw ? 'deja de dibujar' : 'para'} un momento.`
+		else if (g?.claimed) status = '¡Dicen que lo saben! A ver si aciertan.'
+		else if (!s.timer?.running) status = 'Prepárate…'
+		else status = `Si lo adivinan ahora: ${g?.worth ?? ''} puntos.`
+		const ours = s.kind === 'turn' && !g?.claimed
+		const know = ours && s.opts.aloud && s.timer?.running ? actButton(team, 'know', '¡Lo han dicho!', 'primary') : ''
+		const giveup = ours ? actButton(team, 'giveup', 'No lo sé', 'ghost') : ''
+		return `<p class="act-status">${status}</p><div class="row">${know}${giveup}</div>`
+	}
+
+	function updateActClock() {
+		const clock = root.querySelector('#actClock')
+		if (!clock || !snap?.timer) return
+		clock.textContent = `${Math.max(0, Math.ceil((snap.timer.total - answerClock.now()) / 1000))} s`
+	}
+	setInterval(updateActClock, 250)
+
+	/**
+	 * The performer's phone, the whole screen: the title, and for a drawing the biggest paper that fits,
+	 * its tools and the buttons. Built once per turn so the paper is never wiped by a repaint; only its
+	 * status and buttons follow the snapshot.
+	 */
+	function renderAct(s: Snapshot) {
+		const box = $('act')
+		const on = performing(s)
+		document.documentElement.classList.toggle('performing', on)
+		box.hidden = !on
+		if (!on || !secret) {
+			actKey = ''
+			drawingLine = null
+			return
+		}
+		const clue = s.clue as Extract<Clue, { kind: 'draw' | 'mime' }>
+		const draw = clue.kind === 'draw'
+		const key = `${s.turn}:${clue.kind}`
+		if (key !== actKey) {
+			actKey = key
+			// Back after a reload: the lines the screen already has are this phone's own
+			lines = draw ? clue.strokes.map((line) => ({ ...line, p: [...line.p] })) : []
+			nextLine = lines.reduce((top, line) => Math.max(top, line.id + 1), 0)
+			drawingLine = null
+			unsent = null
+			const original = secret.original && secret.original !== secret.title ? `<p class="act-original">${esc(secret.original)}</p>` : ''
+			box.innerHTML = `<div class="act-head"><p class="act-kicker">${draw ? 'Dibuja esta película' : 'Haz la mímica de esta película'}</p>
+				<p class="act-title">${esc(secret.title)}</p>${original}<p class="act-clock" id="actClock"></p></div>
+				${draw ? '<div class="act-paper"><canvas id="ink"></canvas></div><div class="act-tools" id="actTools"></div>' : '<p class="act-rules">Sin hablar ni hacer ruidos. Vale señalar, contar palabras con los dedos y actuar escenas.</p>'}
+				<div class="act-controls" id="actControls"></div>`
+			lastHtml.delete('actControls')
+			if (draw) {
+				renderActTools()
+				attachPaper()
+				requestAnimationFrame(repaintMine)
+			}
+		}
+		box.classList.toggle('paused', !canDraw(s))
+		setHtml('actControls', actControlsHtml(s))
+		updateActClock()
+	}
+
+	/** Paper coordinates of a pointer: whole units, kept on the paper */
+	function toPaper(canvas: HTMLCanvasElement, event: PointerEvent) {
+		const rect = canvas.getBoundingClientRect()
+		const clamp = (n: number) => Math.min(PAPER, Math.max(0, Math.round(n)))
+		return [clamp(((event.clientX - rect.left) / rect.width) * PAPER), clamp(((event.clientY - rect.top) / rect.height) * PAPER)]
+	}
+
+	function attachPaper() {
+		const canvas = root.querySelector<HTMLCanvasElement>('#ink')
+		if (!canvas) return
+		canvas.addEventListener('pointerdown', (event) => {
+			if (!snap || !performing(snap) || !canDraw(snap) || inkUsed() + 2 > MAX_INK || lines.length >= MAX_STROKES) return
+			event.preventDefault()
+			canvas.setPointerCapture(event.pointerId)
+			sendUnsent()
+			const line: Stroke = { id: nextLine++, c: ink.c, w: ink.w, p: toPaper(canvas, event) }
+			lines.push(line)
+			drawingLine = line
+			unsent = { stroke: line, points: [...line.p] }
+			const g = canvas.getContext('2d')
+			if (g) strokePath(g, canvas, line)
+		})
+		canvas.addEventListener('pointermove', (event) => {
+			const line = drawingLine
+			if (!line || !unsent) return
+			event.preventDefault()
+			const from = line.p.length
+			const events = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : [event]
+			for (const each of events.length ? events : [event]) {
+				const [x, y] = toPaper(canvas, each)
+				const [lx, ly] = line.p.slice(-2)
+				if (Math.abs(x - lx) + Math.abs(y - ly) < MIN_STEP) continue
+				if (inkUsed() + 2 > MAX_INK) break // out of ink: «Borrar» gives it back
+				line.p.push(x, y)
+				unsent.points.push(x, y)
+				if (unsent.points.length >= MAX_BATCH) sendUnsent()
+			}
+			const g = canvas.getContext('2d')
+			if (g && line.p.length > from) strokePath(g, canvas, line, from)
+		})
+		const lift = () => {
+			if (!drawingLine) return
+			drawingLine = null
+			sendUnsent()
+			repaintMine() // in one pass: the pieces painted while moving leave faint joints
+		}
+		canvas.addEventListener('pointerup', lift)
+		canvas.addEventListener('pointercancel', lift)
+	}
+
+	// While performing, a finger on the screen draws: the page must not scroll, bounce or zoom under it
+	const holdStill = (event: Event) => {
+		if (document.documentElement.classList.contains('performing')) event.preventDefault()
+	}
+	document.addEventListener('touchmove', holdStill, { passive: false })
+	document.addEventListener('gesturestart', holdStill)
+	addEventListener('resize', () => {
+		if (!snap) return
+		paintInk(snap, true)
+		repaintMine()
+	})
+
 	// ── Entrada del usuario ─────────────────────────────────────────────────────
 
 	if (ctx.role !== 'viewer') {
@@ -1312,9 +1595,11 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 						? { a: data.act, i: Number(data.i) }
 						: data.act === 'judge'
 							? { a: 'judge', v: data.v }
-							: data.act === 'next'
-								? { a: 'next', at: data.at }
-								: { a: data.act }
+							: data.act === 'perform'
+								? { a: 'perform', ratio: paperRatioHere() }
+								: data.act === 'next'
+									? { a: 'next', at: data.at }
+									: { a: data.act }
 			) as Command
 			return ctx.act(team, cmd)
 		}
@@ -1328,6 +1613,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return renderMarquee(snap)
 		}
 		if (data.ui === 'guide') return openGuide() // only the TV draws this button
+		if (data.ink) return useInkTool(data.ink, Number(data.i))
 		if (data.ui === 'vote' && data.q && data.v) {
 			myVotes.set(data.q, data.v as BankVote)
 			ctx.vote?.(data.q, data.v as BankVote)
@@ -1471,7 +1757,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			renderStage(s, previous)
 			renderSeats(s)
 			renderControls(s)
+			renderAct(s)
 		} else {
+			renderAct(s)
 			$('screen').classList.add('closed')
 			// A new visit to the lobby (after a game) starts again from the game's settings
 			if (s.phase !== 'lobby') lobbyStep = 'start'
@@ -1516,6 +1804,12 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		setStatus(next: ChannelStatus) {
 			status = next
 			if (snap) renderMarquee(snap)
+		},
+		/** The title this phone is to draw or act, once it opened the turn's secret; null when it isn't the performer */
+		setSecret(next: PerformerSecret | null) {
+			if (JSON.stringify(next) === JSON.stringify(secret)) return
+			secret = next
+			if (snap) paint(snap, snap)
 		},
 	}
 }

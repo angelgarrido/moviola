@@ -23,6 +23,7 @@ No issue. A full game with a real TV and phones. Things to look at:
 - **The TV remote.** The arrows and the focus on the TV's own browser, and the TV layout on a real TV (only a desktop browser at TV sizes has been checked).
 - **The Content-Security-Policy** ([#72](https://github.com/angelgarrido/moviola/issues/72)): no CSP errors in the console during a game with a trailer. Close #72 after.
 - **Quiz clues and categories with real data**, and the 5-second trailer on a TV browser.
+- **«Dibújala» and «Mímica»** (only checked in the demo, in a desktop browser at phone and TV sizes): drawing with a finger on real phones (no scroll or zoom, the paper's size), how live the drawing looks on the TV over IoT Core and how many messages a minute of drawing costs, whether one minute and 3/2/1 by thirds feel right, and the performer's title on the phone (it needs HTTPS). Known limits, no issue yet: if nobody presses «Dibujo yo», only the team's «No lo sé» moves the turn on (no timeout); and if the performer's phone dies, nobody else can take over, so the minute runs out into the rebound.
 
 Then a person tags the release (`git tag v1.1.0 && git push origin v1.1.0`), which deploys `prod`.
 

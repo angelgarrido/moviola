@@ -58,7 +58,7 @@ describe('firstSentence', () => {
 })
 
 /** The kinds built from the film's details alone: not the frame, nor the soundtrack, which needs a clip (`soundtrackClue`) */
-const FROM_DETAILS = CLUE_KINDS.filter((kind) => !['frame', 'soundtrack', 'emoji', 'quiz', 'curiosities'].includes(kind.id))
+const FROM_DETAILS = CLUE_KINDS.filter((kind) => !['frame', 'soundtrack', 'emoji', 'quiz', 'curiosities', 'draw', 'mime'].includes(kind.id))
 
 describe('buildClue', () => {
 	it('gives three levels for every kind, from hardest to easiest', () => {
@@ -243,8 +243,8 @@ describe('soundtrackClue', () => {
 describe('how often each kind comes up', () => {
 	const all = ['frame', 'poster', 'cast', 'characters', 'synopsis'] as const
 
-	it('weighs the frame most, then the poster and the emojis, then the quiz and the curiosities, then the rest', () => {
-		expect(CLUE_WEIGHTS).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2 })
+	it('weighs the frame most, then the poster and the emojis, then the quiz, the curiosities, the drawing and the mime, then the rest', () => {
+		expect(CLUE_WEIGHTS).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2 })
 	})
 
 	it.each([
