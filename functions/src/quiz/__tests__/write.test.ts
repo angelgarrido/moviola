@@ -63,7 +63,7 @@ async function setup(verdicts: unknown[], options: { worth?: (line: string) => n
 	const templates: Record<string, string> = {
 		plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}',
 		write: 'x\n<!-- user -->\nEntity: {{entity}}\n{{facts}} {{lang}}',
-		check: 'x\n<!-- user -->\n{{questions}}',
+		check: 'x\n<!-- user -->\nReview: {{entity}}\n{{questions}}',
 	}
 	const deps: WriteDeps = {
 		store,
@@ -99,7 +99,7 @@ describe('writing and checking questions for a film', () => {
 				sources: [{ url: 'https://www.hola.com/x', site: 'hola.com' }],
 				refersTo: '1975',
 				model: 'claude-opus-5-5',
-				prompt: 'write.v6.md',
+				prompt: 'write.v7.md',
 				facts: ['f1'],
 				purpose: QuestionPurpose.AboutFilm,
 				shown: 0,
@@ -108,8 +108,9 @@ describe('writing and checking questions for a film', () => {
 				wrong: 0,
 			}),
 		])
-		// The check sees each question with its answer and the fact it came from
+		// The check sees the film, so it can judge the facts and the batch as a whole, and each question with its answer and the fact it came from
 		const check = provider.requests.at(-1)!.user
+		expect(check).toContain('Review: Tiburón (Jaws, 1975)')
 		expect(check).toContain('0. ¿Cómo llamaba el equipo al tiburón mecánico?')
 		expect(check).toContain('Respuesta: Bruce')
 		expect(check).toContain('Hecho: El tiburón mecánico se llamaba Bruce.')
@@ -273,6 +274,43 @@ describe('planning each fact before writing', () => {
 		expect(store.data.questions[0].purpose).toBe(QuestionPurpose.GuessFilm)
 	})
 
+	describe('code drops what the 2026-12-30 review found', () => {
+		const guess = { ...choice, text: '¿En qué película había un escualo mecánico llamado Bruce?', answer: 'Tiburón', options: ['Orca', 'Pirañas', 'Alien'] }
+		it.each([
+			['a year in the text', { ...guess, text: '¿En qué película de 1975 había un escualo mecánico llamado Bruce?' }],
+			['a year in an option', { ...guess, options: ['Orca (1977)', 'Pirañas', 'Alien'] }],
+			['a year in a true or false statement', { ...guess, kind: 'true-false', text: 'Esta película de 1975 tenía un escualo mecánico.', answer: '', options: [], truth: true }],
+		])('a question with the film as its answer and %s, which narrows the film down', async (_, leak) => {
+			const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { purpose: QuestionPurpose.GuessFilm, questions: [leak, guess] })
+			expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, passed: 1, dropped: 1 })
+			expect(store.data.questions.map((q) => q.body.kind === QuestionKind.Choice && q.body.text)).toEqual([guess.text])
+		})
+
+		it.each([
+			['its Spanish title', 'Tiburón'],
+			['its original title, in another case and with spaces', ' JAWS '],
+		])('a question about the film whose answer is %s: the film is the answer, so it is no question about it', async (_, answer) => {
+			const own = { ...choice, text: '¿En qué película trabajó el equipo con un tiburón mecánico?', answer, options: ['Orca', 'Pirañas', 'Alien'] }
+			const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { questions: [own, choice] })
+			expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, passed: 1, dropped: 1 })
+			expect(store.data.questions.map((q) => q.body.kind === QuestionKind.Choice && q.body.answer)).toEqual(['Bruce'])
+		})
+
+		it('a year anywhere in a question about the film is fine', async () => {
+			const dated = { ...choice, text: 'En 1975, ¿cómo llamaba el equipo al tiburón mecánico?' }
+			const { store, deps } = await setup([{ question: 0, verdict: 'pass', reason: '' }], { questions: [dated] })
+			expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, passed: 1, dropped: 0 })
+			expect(store.data.questions).toHaveLength(1)
+		})
+
+		it('a fix that adds a year to a question with the film as its answer is dropped', async () => {
+			const fix = fixOf(guess, { text: '¿En qué película de 1975 había un escualo mecánico llamado Bruce?' })
+			const { store, deps } = await setup([{ question: 0, verdict: 'fix', reason: '5', fixed: fix }], { purpose: QuestionPurpose.GuessFilm, questions: [guess] })
+			expect(await writeEntity({ entity: 'film:578', facts: ['f1'] }, deps)).toMatchObject({ written: 1, fixed: 0, fixFailed: 1 })
+			expect(store.data.questions).toEqual([])
+		})
+	})
+
 	it("keeps a question of a playable kind its fact's plan only suggested other kinds for, and counts it as off-plan", async () => {
 		// Plan kinds are a preference: the writer may pick another kind that fits the fact better
 		const truths = { ...choice, kind: 'truths', text: 'Sobre el rodaje', truths: ['a', 'b'], lie: 'c', options: [] }
@@ -392,14 +430,26 @@ describe('the write and check prompts', () => {
 	const read = (file: string) => readFileSync(join(__dirname, '..', '..', '..', 'prompts', file), 'utf8')
 
 	it('the writer treats the plan kinds as a suggestion', () => {
-		expect(TASKS[QuizTask.Write].prompt).toBe('write.v6.md')
-		expect(read('write.v6.md')).toMatch(/not an order/)
-		expect(read('write.v6.md')).not.toMatch(/and no others/)
+		expect(TASKS[QuizTask.Write].prompt).toBe('write.v7.md')
+		expect(read('write.v7.md')).toMatch(/not an order/)
+		expect(read('write.v7.md')).not.toMatch(/and no others/)
+	})
+
+	it('the writer follows the rules the 2026-12-30 review asked for', () => {
+		const prompt = read('write.v7.md')
+		expect(prompt).toMatch(/never put a year/i) // in a question whose answer is the film
+		expect(prompt).toMatch(/only about this entity/)
+		expect(prompt).toMatch(/as spoken in Spain/)
+		expect(prompt).toContain('«camarógrafo»')
+		expect(prompt).toContain('«Verdadero o falso:»')
+		expect(prompt).toMatch(/At most two questions on the same sub-topic/)
+		expect(prompt).toMatch(/never `easy`/)
+		expect(prompt).toMatch(/same form and length as the answer/)
 	})
 
 	it('the check judges whether the kind fits and whether the wrong options are plausible', () => {
-		expect(TASKS[QuizTask.Check].prompt).toBe('check.v5.md')
-		const prompt = read('check.v5.md')
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v6.md')
+		const prompt = read('check.v6.md')
 		expect(prompt).toMatch(/Its kind fits the fact/)
 		expect(prompt).toMatch(/same magnitude/)
 		expect(prompt).toMatch(/lie sounds just as likely/)
@@ -407,10 +457,20 @@ describe('the write and check prompts', () => {
 	})
 
 	it('the check rejects content problems and fixes only the form, keeping the answer', () => {
-		const prompt = read('check.v5.md')
+		const prompt = read('check.v6.md')
 		for (const verdict of ['`pass`', '`fix`', '`reject`']) expect(prompt).toContain(verdict)
 		expect(prompt).toMatch(/more than one right answer/)
 		expect(prompt).toMatch(/Keep the same fact and the same answer/)
+	})
+
+	it('the check uses its own knowledge of well-known facts and judges the batch as a whole', () => {
+		const prompt = read('check.v6.md')
+		expect(prompt).toMatch(/your own knowledge/)
+		expect(prompt).toMatch(/confident/)
+		expect(prompt).toMatch(/same as another question in the batch/)
+		expect(prompt).toMatch(/more than two questions on the same sub-topic/)
+		expect(prompt).toMatch(/contradicts another question/)
+		expect(prompt).toContain('{{entity}}')
 	})
 })
 
@@ -421,7 +481,7 @@ describe('what a write run spent, the emoji step included', () => {
 		const templates: Record<string, string> = {
 			plan: 'x\n<!-- user -->\nPlan: {{entity}}\n{{facts}}',
 			write: 'x\n<!-- user -->\nEntity: {{entity}}\n{{facts}} {{lang}}',
-			check: 'x\n<!-- user -->\n{{questions}}',
+			check: 'x\n<!-- user -->\nReview: {{entity}}\n{{questions}}',
 			emoji: 'x\n<!-- user -->\nFilm: {{film}}\n{{facts}}',
 		}
 		const withEmoji = {

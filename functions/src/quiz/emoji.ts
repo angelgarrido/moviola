@@ -28,7 +28,7 @@ import type { WriteDeps } from './write.js'
 /** Story facts sent with the film, the most interesting first: enough to remind the model of the plot */
 const STORY_FACTS = 5
 
-/** How the check knows which variant it judges (check.v5.md has criteria for each) */
+/** How the check knows which variant it judges (check.v6.md has criteria for each) */
 const LABELS: Record<EmojiVariant, string> = { [EmojiVariant.Title]: 'Título en emojis', [EmojiVariant.Plot]: 'Argumento en emojis' }
 
 /** What happened to one variant the model answered */
@@ -90,7 +90,7 @@ export async function emojiEntity(job: { entity: string; retryRejected?: boolean
 	// The check, like every written question: code can't tell a plot from a picture of the title (🦈 for «Tiburón»)
 	const facts = story.map((fact) => fact.statement).join(' ') || '(solo la identidad de la película)'
 	const review = wanted.map((variant, i) => `${i}. ${LABELS[variant]}: ${output[variant]?.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`).join('\n\n')
-	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, wanted.length)
+	const checked = await runTask(QuizTask.Check, { entity: vars.film, questions: review }, deps.router, wanted.length)
 	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason, usage }
 	usage = addUsage(usage, checked)
 

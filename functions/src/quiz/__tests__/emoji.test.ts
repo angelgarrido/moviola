@@ -106,7 +106,7 @@ async function setup(answer: unknown, verdict: unknown = PASS, settings: Partial
 	const store = memoryStore(settings)
 	await store.putEntity({ id: 'film:578', kind: EntityKind.Film, name: 'Tiburón', originalName: 'Jaws', year: 1975, tmdbId: 578, related: ['person:488'] })
 	const provider = scriptedProvider({ byPrompt: (request) => (request.user.startsWith('Check:') ? (verdict === 'unreachable' ? undefined : verdict) : answer) })
-	const templates: Record<string, string> = { emoji: 'x\n<!-- user -->\nFilm: {{film}}\nFacts:\n{{facts}}', check: 'x\n<!-- user -->\nCheck:\n{{questions}}' }
+	const templates: Record<string, string> = { emoji: 'x\n<!-- user -->\nFilm: {{film}}\nFacts:\n{{facts}}', check: 'x\n<!-- user -->\nCheck: {{entity}}\n{{questions}}' }
 	const deps = {
 		store,
 		router: { providers: { anthropic: provider }, loadPrompt: (file: string) => templates[file.split('.')[0]], aiEnabled: async () => true },
@@ -118,15 +118,15 @@ async function setup(answer: unknown, verdict: unknown = PASS, settings: Partial
 
 describe('the check prompt judges emoji plots', () => {
 	it('is a new version that rejects literal pictures of the title and asks for the plot', () => {
-		expect(TASKS[QuizTask.Check].prompt).toBe('check.v5.md')
-		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v5.md'), 'utf8')
+		expect(TASKS[QuizTask.Check].prompt).toBe('check.v6.md')
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v6.md'), 'utf8')
 		expect(prompt).toMatch(/emoji/i)
 		expect(prompt).toContain('🦈')
 		expect(prompt).toMatch(/literal/i)
 	})
 
 	it('has its own criteria for a title in emojis, where picturing the title is the point', () => {
-		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v5.md'), 'utf8')
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v6.md'), 'utf8')
 		expect(prompt).toContain('«Título en emojis»')
 		expect(prompt).toMatch(/picturing the title is the point/)
 		expect(prompt).toMatch(/reject a title clue that a single literal pictogram of its main word gives away/i)
@@ -271,7 +271,7 @@ describe('the emoji step for a film', () => {
 		const { store, provider, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'reject', reason: 'pictures the title' }] })
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'checked', stored: 0, variants: { plot: { outcome: 'rejected', reason: 'pictures the title' } }, usage: USAGE_BOTH })
 		expect(provider.requests[1].user).toContain('🦈🦈🦈')
-		expect(provider.requests[1].user).toContain('Tiburón (Jaws, 1975)')
+		expect(provider.requests[1].user).toContain('Check: Tiburón (Jaws, 1975)')
 		expect(provider.requests[1].user).toContain('Argumento en emojis')
 		expect(store.data.questions).toEqual([])
 	})
@@ -383,7 +383,7 @@ describe('the quality threshold on emoji clues', () => {
 	})
 
 	it('the check prompt asks for a 1–5 quality on emoji clues', () => {
-		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v5.md'), 'utf8')
+		const prompt = readFileSync(join(__dirname, '..', '..', '..', 'prompts', 'check.v6.md'), 'utf8')
 		expect(prompt).toContain('`quality`')
 		expect(prompt).toMatch(/1 to 5/)
 	})

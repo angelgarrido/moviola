@@ -116,6 +116,23 @@ function namesFilm(body: QuestionBody, entity: EntityItem): boolean {
 	return [entity.name, entity.originalName].filter((name): name is string => !!name).some((name) => text.includes(` ${normalise(name)} `))
 }
 
+/** A year from 1800 on, as four digits: in a question whose answer is the film, it narrows the film down */
+const YEAR = /\b(18|19|20)\d{2}\b/
+
+/** A question that should have the film as its answer gives it away if it names the year, too («¿En qué película de 2003…?») */
+const namesYear = (body: QuestionBody) => YEAR.test(shownText(body))
+
+/**
+ * A question about the entity whose answer is the entity itself (a film's own title, a person's own
+ * name) asks for what the players already know; for a film it is a guess-the-film question written under
+ * the wrong purpose, which skipped that purpose's rules (no title, no year).
+ */
+function answersItself(body: QuestionBody, entity: EntityItem): boolean {
+	if (body.kind !== QuestionKind.Choice && body.kind !== QuestionKind.Open) return false
+	const answer = normalise(body.answer)
+	return [entity.name, entity.originalName].some((name) => !!name && normalise(name) === answer)
+}
+
 /**
  * A person's questions are always about them; a film's never are. Code decides it from the entity, so a
  * plan that picks the other purpose can't send a person's fact into a guess-the-film question.
@@ -146,7 +163,8 @@ function allowedByCode(body: QuestionBody, plan: Pick<FactPlan, 'purpose' | 'ans
 	const purpose = purposeFor(entity, plan.purpose)
 	if (body.kind === QuestionKind.Emoji) return false // written only by the emoji step
 	if (body.kind === QuestionKind.Number && !numberAllowed(plan)) return false
-	if (purpose === QuestionPurpose.GuessFilm) return !namesFilm(body, entity)
+	if (purpose === QuestionPurpose.GuessFilm) return !namesFilm(body, entity) && !namesYear(body)
+	if (answersItself(body, entity)) return false
 	if (purpose === QuestionPurpose.AboutPerson) return namesPerson(body, entity)
 	return true
 }
@@ -239,8 +257,9 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps, spent = { usag
 	const written = await runTask(QuizTask.Write, { lang: 'español', entity: titleOf(entity), facts: factList }, deps.router, facts.length)
 	if (!written.ok) return { outcome: 'failed' }
 	spent.usage = addUsage(spent.usage, written)
-	// Code holds what the plan can't leave to the writer: only years as `number`, never the film's name
-	// when the film is the answer, and always the person's name when the question is about a person
+	// Code holds what the plan can't leave to the writer: only years as `number`, never the film's name or a
+	// year when the film is the answer, never the film as the answer of a question about it, and always the
+	// person's name when the question is about a person
 	const questions = written.output.questions.filter((q) => allowedByCode(q.body, facts[q.fact].plan!, entity))
 	const dropped = written.output.dropped + written.output.questions.length - questions.length
 	for (const fact of facts) await deps.store.putFact({ ...fact, used: true })
@@ -248,7 +267,8 @@ export async function writeEntity(job: WriteJob, deps: WriteDeps, spent = { usag
 
 	// 3. Check each question against its fact
 	const review = questions.map((q, i) => `${i}. ${describeBody(q.body)}\nHecho: ${facts[q.fact].statement}`).join('\n\n')
-	const checked = await runTask(QuizTask.Check, { questions: review }, deps.router, questions.length)
+	// The film too, so the check can judge a fact from what it knows and the batch as a whole (check.v6.md)
+	const checked = await runTask(QuizTask.Check, { entity: titleOf(entity), questions: review }, deps.router, questions.length)
 	if (checked.ok) spent.usage = addUsage(spent.usage, checked)
 	const verdicts: CheckVerdict[] = checked.ok ? checked.output : questions.map(() => ({ verdict: 'reject', reason: 'check failed' }))
 

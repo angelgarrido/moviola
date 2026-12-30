@@ -14,12 +14,17 @@ interface TmdbMovie {
 	title?: string
 	original_title?: string
 	release_date?: string
+	vote_count?: number
 	belongs_to_collection?: { id: number; name: string } | null
 	credits?: { crew?: { id: number; name: string; job: string }[]; cast?: { id: number; name: string; order: number }[] }
 }
 
-/** The film and the entities above it (its saga, its director and leads), from `/movie/{id}?append_to_response=credits` */
-export function filmFromTmdb(json: unknown): { film: EntityItem; related: EntityItem[] } | null {
+/**
+ * The film and the entities above it (its saga, its director and leads), from `/movie/{id}?append_to_response=credits`,
+ * with TMDB's vote count (`votes`, 0 when missing): how well known the film is, for the collect step's floor.
+ * It is not kept on the entity, as it changes every day.
+ */
+export function filmFromTmdb(json: unknown): { film: EntityItem; related: EntityItem[]; votes: number } | null {
 	const movie = json as TmdbMovie
 	if (!movie || typeof movie.id !== 'number' || typeof movie.title !== 'string') return null
 	const related: EntityItem[] = []
@@ -40,7 +45,7 @@ export function filmFromTmdb(json: unknown): { film: EntityItem; related: Entity
 		tmdbId: movie.id,
 		related: related.map((entity) => entity.id),
 	}
-	return { film, related }
+	return { film, related, votes: typeof movie.vote_count === 'number' ? movie.vote_count : 0 }
 }
 
 interface TmdbCredit {

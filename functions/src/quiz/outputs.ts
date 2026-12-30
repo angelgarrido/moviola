@@ -168,17 +168,36 @@ export const WRITE_SCHEMA = obj({
 	),
 })
 
+/** «Verdadero o falso:», «¿Verdadero o falso?» or «Verdadero o falso —» opening a statement: the game already says it is one */
+const TRUE_FALSE_PREFIX = /^\s*¿?\s*verdadero\s+o\s+falso\s*[:?.,—–-]*\s*/i
+
+/**
+ * Wording the writer gets wrong now and then, mended in code rather than lost: a statement opening with
+ * «Verdadero o falso:», and a question ending in «?» with no «¿» anywhere (one after an opening clause,
+ * «En 1975, ¿…?», is right as it is).
+ */
+export function tidyText(text: string): string {
+	let tidy = text
+	if (TRUE_FALSE_PREFIX.test(tidy)) {
+		const rest = tidy.replace(TRUE_FALSE_PREFIX, '')
+		tidy = rest.charAt(0).toUpperCase() + rest.slice(1)
+	}
+	if (tidy.trimEnd().endsWith('?') && !tidy.includes('¿')) tidy = `¿${tidy.trimStart()}`
+	return tidy
+}
+
 function bodyOf(q: Record<string, unknown>): QuestionBody | null {
+	const text = typeof q.text === 'string' ? tidyText(q.text) : (q.text as string)
 	switch (q.kind) {
 		case QuestionKind.Open:
 		case QuestionKind.Choice:
-			return { kind: q.kind, text: q.text as string, answer: q.answer as string, options: q.options as string[] }
+			return { kind: q.kind, text, answer: q.answer as string, options: q.options as string[] }
 		case QuestionKind.Number:
-			return { kind: q.kind, text: q.text as string, answer: q.number as number }
+			return { kind: q.kind, text, answer: q.number as number }
 		case QuestionKind.TrueFalse:
-			return { kind: q.kind, text: q.text as string, answer: q.truth as boolean }
+			return { kind: q.kind, text, answer: q.truth as boolean }
 		case QuestionKind.Truths:
-			return { kind: q.kind, text: q.text as string, truths: q.truths as string[], lie: q.lie as string }
+			return { kind: q.kind, text, truths: q.truths as string[], lie: q.lie as string }
 		default:
 			return null
 	}
