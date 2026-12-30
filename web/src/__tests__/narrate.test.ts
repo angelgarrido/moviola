@@ -60,6 +60,16 @@ describe('TV line', () => {
 	})
 
 	it.each([
+		['a drawing waiting for its artist', snapshot({ clue: { kind: 'draw', acting: false, strokes: [] } }), 'Rojos: ¿quién dibuja? Que lo pulse en su móvil'],
+		['a mime waiting for its actor', snapshot({ clue: { kind: 'mime', acting: false } }), 'Rojos: ¿quién hace la mímica? Que lo pulse en su móvil'],
+		['a drawing under way', snapshot({ clue: { kind: 'draw', acting: true, strokes: [] } }), 'Dibuja alguien de Rojos: ¡adivinadla! · vale 3'],
+		['a mime under way', snapshot({ clue: { kind: 'mime', acting: true } }), 'Mímica de Rojos, sin hablar: ¡adivinadla! · vale 3'],
+		['a rebound on a drawing', snapshot({ actor: 1, kind: 'rebound', clue: { kind: 'draw', acting: true, strokes: [] }, guess: guess({ worth: 2 }) }), 'Rebote para Azules · vale 2'],
+	])('on a performed turn, says what is happening during %s', (_, s, text) => {
+		expect(tvLine(s)?.text).toBe(text)
+	})
+
+	it.each([
 		['a failed guess', 'bad', '✗ Rojos falla: -1 · ahora coloca Rojos'],
 		['a right guess', 'good', '✓ Rojos acierta la película: +3 · ahora coloca Rojos'],
 		['«No lo sé»', 'info', 'Rojos no la sabe · ahora coloca Rojos'],
@@ -100,6 +110,30 @@ describe('step on each phone', () => {
 			'Responde Rojos. Esperad vuestro turno.',
 		],
 		['the answering team, typing', snapshot({ opts: { ...defaultOptions(), aloud: false } }), 0, 'Os toca: escribid el título y elegidlo de la lista.'],
+		[
+			'the team in turn while nobody draws yet',
+			snapshot({ clue: { kind: 'draw', acting: false, strokes: [] } }),
+			0,
+			'Uno de vosotros dibuja la película: que pulse «Dibujo yo» y verá el título en su móvil. Los demás, a adivinar.',
+		],
+		[
+			'the team in turn while nobody acts yet',
+			snapshot({ clue: { kind: 'mime', acting: false } }),
+			0,
+			'Uno de vosotros hace la mímica: que pulse «Actúo yo» y verá el título en su móvil. Los demás, a adivinar.',
+		],
+		[
+			'the guessers of a drawing, aloud',
+			snapshot({ clue: { kind: 'draw', acting: true, strokes: [] } }),
+			0,
+			'Adivinad lo que dibuja vuestro compañero. Si la sabéis, «¡Lo sé!» y decidla en voz alta.',
+		],
+		[
+			'the guessers of a mime, typing',
+			snapshot({ clue: { kind: 'mime', acting: true }, opts: { ...defaultOptions(), aloud: false } }),
+			0,
+			'Adivinad la mímica de vuestro compañero y escribid el título.',
+		],
 		['the answering team after «¡Lo sé!»', snapshot({ guess: guess({ claimed: true }) }), 0, 'Decid la película en voz alta. Un rival la destapará.'],
 		['the answering team once uncovered', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), 0, 'Un rival decide si la habéis acertado.'],
 		['a rival after «¡Lo sé!»', snapshot({ guess: guess({ claimed: true }) }), 1, 'Escuchad a Rojos y, cuando la hayan dicho, pulsad «Destapar».'],

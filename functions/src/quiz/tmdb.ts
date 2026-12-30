@@ -48,6 +48,27 @@ export function filmFromTmdb(json: unknown): { film: EntityItem; related: Entity
 	return { film, related, votes: typeof movie.vote_count === 'number' ? movie.vote_count : 0 }
 }
 
+/** One film of a saga, as the emoji step names it */
+export interface SagaFilm {
+	tmdbId: number
+	title: string
+	year?: number
+}
+
+/** The saga's films in release order, from `/collection/{id}?language=es-ES`; empty when the answer is not a collection */
+export function sagaFilmsFromTmdb(json: unknown): SagaFilm[] {
+	const parts = (json as { parts?: unknown } | null)?.parts
+	if (!Array.isArray(parts)) return []
+	const films: SagaFilm[] = []
+	for (const part of parts as TmdbMovie[]) {
+		if (typeof part?.id !== 'number' || typeof part.title !== 'string') continue
+		const year = Number(part.release_date?.slice(0, 4))
+		films.push({ tmdbId: part.id, title: part.title, ...(year ? { year } : {}) })
+	}
+	// No date sorts last: an announced film
+	return films.sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999))
+}
+
 interface TmdbCredit {
 	id: number
 	title?: string

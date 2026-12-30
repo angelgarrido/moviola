@@ -22,3 +22,4 @@ Until version 1 is out, ADRs can be renamed, renumbered, rewritten or removed; f
 | [0014](0014-shared-package.md) | A shared package with La Gira | Accepted, not built |
 | [0015](0015-llm-router.md) | LLM calls through a provider port and a task registry | Proposed |
 | [0016](0016-audio-provider-port.md) | Music clips through an audio provider port | Proposed |
+| [0017](0017-sealed-secrets-for-one-phone.md) | Secrets for one phone travel sealed in the snapshot | Proposed |

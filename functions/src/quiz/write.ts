@@ -27,6 +27,7 @@ import { handlePause, leaveWaiting, type StopReason } from './spend.js'
 import type { BankStore, EntityItem, FactItem } from './store.js'
 import { QuizTask } from './tasks.js'
 import { normalise } from './text.js'
+import type { SagaFilm } from './tmdb.js'
 import { addUsage, emptyUsage, estimateCostUsd, mergeUsage, type Usage } from './usage.js'
 
 /** Facts one plan call rates, the most interesting first; the rest wait for the next run */
@@ -41,6 +42,8 @@ export interface WriteDeps {
 	router: RouterDeps
 	now(): Date
 	newId(): string
+	/** The films of a saga (TMDB collection id), for the emoji step; without it the step names the saga only */
+	sagaFilms?(sagaTmdbId: number): Promise<SagaFilm[]>
 }
 
 export type WriteSummary =
@@ -111,7 +114,7 @@ function shownText(body: QuestionBody): string {
 const titleOf = (entity: EntityItem) => [entity.name, [entity.originalName, entity.year].filter(Boolean).join(', ')].filter(Boolean).join(' (') + (entity.originalName || entity.year ? ')' : '')
 
 /** A question that should have the film as its answer gives it away if it names the film */
-function namesFilm(body: QuestionBody, entity: EntityItem): boolean {
+export function namesFilm(body: QuestionBody, entity: EntityItem): boolean {
 	const text = ` ${normalise(shownText(body))} `
 	return [entity.name, entity.originalName].filter((name): name is string => !!name).some((name) => text.includes(` ${normalise(name)} `))
 }

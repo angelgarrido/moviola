@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EntityKind } from '../model'
-import { filmFromTmdb, personFromTmdb } from '../tmdb'
+import { filmFromTmdb, personFromTmdb, sagaFilmsFromTmdb } from '../tmdb'
 
 describe('a film from TMDB, for identity only', () => {
 	const movie = {
@@ -94,5 +94,30 @@ describe('a person from TMDB, for identity only', () => {
 	it('copes with no credits or birthday, and is null for something that is not a person', () => {
 		expect(personFromTmdb({ id: 5, name: 'Nadie' })).toEqual({ person: { id: 'person:5', kind: EntityKind.Person, name: 'Nadie', tmdbId: 5, related: [] }, related: [] })
 		expect(personFromTmdb({ status_code: 34 })).toBeNull()
+	})
+})
+
+describe("a saga's films, for the emoji step", () => {
+	it('lists each film with its Spanish title and year, in release order, an announced one last', () => {
+		const json = {
+			id: 256296,
+			name: 'The Purge - Colección',
+			parts: [
+				{ id: 316727, title: 'Election: La noche de las bestias', release_date: '2016-06-30' },
+				{ id: 999, title: 'La próxima', release_date: '' },
+				{ id: 158015, title: 'La noche de las bestias', release_date: '2013-05-31' },
+				{ id: 'x', title: 'Rota' },
+				{ id: 7 },
+			],
+		}
+		expect(sagaFilmsFromTmdb(json)).toEqual([
+			{ tmdbId: 158015, title: 'La noche de las bestias', year: 2013 },
+			{ tmdbId: 316727, title: 'Election: La noche de las bestias', year: 2016 },
+			{ tmdbId: 999, title: 'La próxima' },
+		])
+	})
+
+	it.each([null, {}, { parts: 'no' }])('gives none for an answer that is not a collection: %j', (json) => {
+		expect(sagaFilmsFromTmdb(json)).toEqual([])
 	})
 })

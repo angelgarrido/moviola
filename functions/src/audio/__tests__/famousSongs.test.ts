@@ -270,6 +270,18 @@ describe("the film's album is looked up and the model picks its famous pieces by
 		expect(store.data.entities.get('film:597')?.famousSearch).toBeUndefined()
 	})
 
+	it('reports each film as soon as it is done, in order, with the same result the summary keeps', async () => {
+		const searched = { famousSearch: { prompt: 'soundtrack-famous.v2.md', at: '2026-12-28T10:00:00.000Z' } }
+		const { deps } = await setup(TITANIC, HORNER, picking([['My Heart Will Go On', 3]]), { entity: searched })
+		const seen: [number, string][] = []
+		const summary = await addFamousSongs([TITANIC, TITANIC], deps, { write: true, onResult: (result) => seen.push([result.film, result.outcome]) })
+		expect(seen).toEqual([
+			[597, 'already'],
+			[597, 'already'],
+		])
+		expect(summary.results.map((result) => [result.film, result.outcome])).toEqual(seen)
+	})
+
 	it('skips a film searched with today’s prompt, searches it again with --redo or after a new prompt', async () => {
 		const searched = { famousSearch: { prompt: 'soundtrack-famous.v2.md', at: '2026-12-28T10:00:00.000Z' } }
 		const answer = picking([['My Heart Will Go On', 3]])

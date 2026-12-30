@@ -282,12 +282,9 @@ const demoSoundtracks: SoundtrackPage['films'] = [
 	},
 ]
 
-/** Which tracks play, by the server's rule (bank.ts): the switch or a fame of 1+ once judged, else the first kept */
+/** Which tracks play, by the server's rule (bank.ts): the switch, else a fame of 1+; a track never judged never plays */
 function demoPlays(tracks: SoundtrackRow[]) {
-	const judged = tracks.some((t) => t.fame !== undefined || t.manual)
-	tracks.forEach((t, i) => {
-		t.plays = judged ? (t.playable ?? (t.fame ?? 1) >= 1) : i === 0
-	})
+	for (const t of tracks) t.plays = t.playable ?? (t.fame !== undefined && t.fame >= 1)
 }
 for (const film of demoSoundtracks) demoPlays(film.tracks)
 

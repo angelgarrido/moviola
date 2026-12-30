@@ -19,7 +19,7 @@ import {
 	validateBody,
 } from './model.js'
 import { runTask } from './router.js'
-import type { EmojiAttemptItem } from './store.js'
+import type { EmojiAttemptItem, EntityItem } from './store.js'
 import { QuizTask, TASKS } from './tasks.js'
 import { sameText } from './text.js'
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from './usage.js'
@@ -28,7 +28,7 @@ import type { WriteDeps } from './write.js'
 /** Story facts sent with the film, the most interesting first: enough to remind the model of the plot */
 const STORY_FACTS = 5
 
-/** How the check knows which variant it judges (check.v6.md has criteria for each) */
+/** How the check knows which variant it judges (emoji-check.v1.md has criteria for each) */
 const LABELS: Record<EmojiVariant, string> = { [EmojiVariant.Title]: 'Título en emojis', [EmojiVariant.Plot]: 'Argumento en emojis' }
 
 /** What happened to one variant the model answered */
@@ -75,7 +75,8 @@ export async function emojiEntity(job: { entity: string; retryRejected?: boolean
 		.sort((a, b) => b.interest - a.interest)
 		.slice(0, STORY_FACTS)
 	const extra = [film.originalName, film.year].filter(Boolean).join(', ')
-	const vars = { film: `${film.name}${extra ? ` (${extra})` : ''}`, facts: story.map((fact) => `- ${fact.statement}`).join('\n') || '(none)' }
+	const saga = await sagaLine(film, deps)
+	const vars = { film: `${film.name}${extra ? ` (${extra})` : ''}`, saga, facts: story.map((fact) => `- ${fact.statement}`).join('\n') || '(none)' }
 	const result = await runTask(QuizTask.Emoji, vars, deps.router, null)
 	if (!result.ok) {
 		if (result.reason === 'invalid') for (const variant of missing) await remember(variant, 'invalid', result.detail)
@@ -89,8 +90,10 @@ export async function emojiEntity(job: { entity: string; retryRejected?: boolean
 
 	// The check, like every written question: code can't tell a plot from a picture of the title (🦈 for «Tiburón»)
 	const facts = story.map((fact) => fact.statement).join(' ') || '(solo la identidad de la película)'
-	const review = wanted.map((variant, i) => `${i}. ${LABELS[variant]}: ${output[variant]?.emojis}\nPelícula: ${vars.film}\nHecho: ${facts}`).join('\n\n')
-	const checked = await runTask(QuizTask.Check, { entity: vars.film, questions: review }, deps.router, wanted.length)
+	const review = wanted
+		.map((variant, i) => `${i}. ${LABELS[variant]}: ${output[variant]?.emojis}\nDificultad: ${output[variant]?.difficulty}\nPelícula: ${vars.film}\nSaga: ${saga}\nHecho: ${facts}`)
+		.join('\n\n')
+	const checked = await runTask(QuizTask.EmojiCheck, { questions: review }, deps.router, wanted.length)
 	if (!checked.ok) return { outcome: checked.reason === 'provider' ? 'failed' : checked.reason, usage }
 	usage = addUsage(usage, checked)
 
@@ -168,14 +171,30 @@ export async function emojiEntity(job: { entity: string; retryRejected?: boolean
 }
 
 /**
- * A guess before a re-fill run: per film, one emoji call (about 1,000 tokens in, and up to 1,500 out with
- * Opus's thinking) and one check call (the check prompt and the emojis, about 3,000 in and 500 out)
+ * The film's saga for the emoji call and its check: a plot that fits the saga's other films (any «La noche
+ * de las bestias») is no clue. Its other titles from TMDB when the deps can look them up; the saga's name alone
+ * when they can't; `none` when the film has no saga.
+ */
+async function sagaLine(film: EntityItem, deps: WriteDeps): Promise<string> {
+	const sagaId = film.related.find((id) => id.startsWith('saga:'))
+	const saga = sagaId ? await deps.store.entity(sagaId) : null
+	if (!saga) return 'none'
+	const films = saga.tmdbId && deps.sagaFilms ? await deps.sagaFilms(saga.tmdbId).catch(() => null) : null
+	const others = (films ?? []).filter((other) => other.tmdbId !== film.tmdbId)
+	if (!others.length) return `«${saga.name}» (other titles unknown)`
+	return `«${saga.name}»: ${others.map((other) => `${other.title}${other.year ? ` (${other.year})` : ''}`).join('; ')}`
+}
+
+/**
+ * A guess before a re-fill run: per film, one emoji call (the prompt with its counter-examples, the saga and
+ * the facts, about 1,800 tokens in, and up to 1,500 out with Opus's thinking) and one emoji check call (its
+ * prompt and the clues, about 2,500 in and 500 out)
  */
 export function estimateEmojiCostUsd(films: number): number {
 	const emoji = TASKS[QuizTask.Emoji].model
-	const check = TASKS[QuizTask.Check].model
+	const check = TASKS[QuizTask.EmojiCheck].model
 	return estimateCostUsd({
-		models: { [emoji]: { inputTokens: films * 1_000, outputTokens: films * 1_500 }, [check]: { inputTokens: films * 3_000, outputTokens: films * 500 } },
+		models: { [emoji]: { inputTokens: films * 1_800, outputTokens: films * 1_500 }, [check]: { inputTokens: films * 2_500, outputTokens: films * 500 } },
 		searches: 0,
 	})
 }

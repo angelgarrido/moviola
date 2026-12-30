@@ -6,8 +6,10 @@ import { join } from 'node:path'
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
 import type { SQSBatchResponse, SQSEvent } from 'aws-lambda'
 import { Resource } from 'sst'
+import { filmsAwaitingFame, judgeNewSoundtracks } from '../audio/newSoundtracks.js'
+import { ITUNES_PACE, paced } from '../audio/pace.js'
 import { type CollectJob, collectEntity, type WriteJob } from './collect.js'
-import { dynamoStore } from './dynamoStore.js'
+import { dynamoStore, scanSoundtrackRows } from './dynamoStore.js'
 import { anthropicProvider } from './llm/anthropic.js'
 import { promptLoader } from './prompts.js'
 import type { RouterDeps } from './router.js'
@@ -15,7 +17,7 @@ import { weeklySeed as buildAndQueueSeed } from './seed.js'
 import { seedTmdb } from './seedTmdb.js'
 import { FILM_SITES } from './sites.js'
 import { queueWaiting, stopGate } from './spend.js'
-import { filmFromTmdb, personFromTmdb } from './tmdb.js'
+import { filmFromTmdb, personFromTmdb, sagaFilmsFromTmdb } from './tmdb.js'
 import { writeWithEmoji } from './write.js'
 import { collectYears } from './yearEvents.js'
 
@@ -66,6 +68,16 @@ async function resolvePerson(tmdbId: number) {
 	return response.ok ? personFromTmdb(await response.json()) : null
 }
 
+/** A saga's films, for the emoji step: a plot that fits the saga's other films is no clue */
+async function sagaFilms(sagaTmdbId: number) {
+	const response = await fetch(`https://api.themoviedb.org/3/collection/${sagaTmdbId}?language=es-ES`, {
+		headers: { authorization: `Bearer ${Resource.SecretTmdbToken.value}`, accept: 'application/json' },
+		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+	})
+	if (!response.ok) throw new Error(`TMDB answered ${response.status}`)
+	return sagaFilmsFromTmdb(await response.json())
+}
+
 const send = (queueUrl: string, job: object) => sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: JSON.stringify(job) })).then(() => undefined)
 
 /** Runs each record; a failed one comes back alone (partial batch response) and, after its retries, goes to the dead-letter queue */
@@ -103,7 +115,7 @@ export const collect = (event: SQSEvent) =>
 
 export const write = (event: SQSEvent) =>
 	eachRecord(event, async (job) => {
-		const deps = { store, router: routerDeps(), now: () => new Date(), newId: randomUUID }
+		const deps = { store, router: routerDeps(), now: () => new Date(), newId: randomUUID, sagaFilms }
 		// The emoji step runs inside, once per film; its failure is only logged: retrying the message would
 		// run the write step again for nothing, and the next write for the film tries again
 		const summary = await writeWithEmoji(job as WriteJob, deps)
@@ -114,6 +126,19 @@ export const write = (event: SQSEvent) =>
 
 /** Every night: films that waited (for the day's cap, the budget or a pause) go back in the queue, unless calls are stopped */
 export const nightly = () => queueWaiting({ store, now: () => new Date(), queue: (job: CollectJob) => send(Resource.QuizCollectQueue.url, job) })
+
+/**
+ * Every night, after the films that waited: the films whose kept soundtrack tracks have no fame get the
+ * famous songs of their album and a fame for every track (audio/newSoundtracks.ts). Until then a turn
+ * plays none of them. iTunes is paced to its limit, as in the scripts.
+ */
+export async function newSoundtracks() {
+	const films = filmsAwaitingFame(await scanSoundtrackRows(Resource.Data.name))
+	const get = paced((url: string) => fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }), { now: Date.now, sleep: (ms) => new Promise((done) => setTimeout(done, ms)) }, ITUNES_PACE)
+	const summary = await judgeNewSoundtracks(films, { store, router: routerDeps(), get, newId: randomUUID, now: () => new Date(), resolveFilm })
+	console.log(JSON.stringify({ job: 'newSoundtracks', waiting: films.length, results: summary.results, left: summary.left, stopped: summary.stopped, usage: summary.usage }))
+	return { done: summary.results.length, left: summary.left, stopped: summary.stopped }
+}
 
 /** Every week: the seed lists again, queueing only what the bank has never run (seed.ts) */
 export async function weeklySeed() {
