@@ -171,13 +171,15 @@ export const TASKS = {
 		schema: YEAR_EVENTS_SCHEMA,
 		parse: (json, context: { year: number; page: string }) => parseYearEvents(json, context),
 	}),
-	// Haiku: it only rates up to three named tracks, and the code checks there is one whole 0–3 per track.
-	// One short call per film, about 470 in all, once (scripts/quiz-soundtracks-pick.ts).
+	// Haiku: it rates a film's tracks (up to six since the famous songs step), and the code checks there is
+	// one whole 0–3 per track. One short call per film. The answer's room fits six reasons of 200 characters
+	// with margin: at 500 tokens every film with 4–6 tracks came back cut off and invalid (prod, 2026-12-30).
+	// Output is billed as used, so the room costs nothing.
 	[QuizTask.SoundtrackPick]: profile({
 		provider: LlmProviderCode.Anthropic,
 		model: HAIKU,
 		effort: 'low',
-		maxOutputTokens: 500,
+		maxOutputTokens: 1500,
 		timeoutMs: 60_000,
 		prompt: 'soundtrack-pick.v2.md',
 		schema: SOUNDTRACK_FAME_SCHEMA,
@@ -190,7 +192,7 @@ export const TASKS = {
 		provider: LlmProviderCode.Anthropic,
 		model: HAIKU,
 		effort: 'low',
-		maxOutputTokens: 800,
+		maxOutputTokens: 2000, // six picks and two named songs, each with a reason: 800 could cut the answer off
 		timeoutMs: 60_000,
 		prompt: 'soundtrack-famous.v2.md',
 		schema: FAMOUS_SONGS_SCHEMA,
