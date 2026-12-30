@@ -27,11 +27,12 @@ import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
+import { newPadId, seal, unseal } from './seal'
 import { closedSnapshot, closingReply, readSavedHost, readSavedPad, startupPlan } from './session'
 import { playClip, stopClip, unlockSound } from './sound'
 import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
-import type { Options, PadMessage, Snapshot } from './types'
+import type { Options, PadMessage, Sealed, Snapshot } from './types'
 import { createUi } from './ui'
 
 const app = document.getElementById('app')!
@@ -245,11 +246,34 @@ async function host(session: Session, saved?: unknown) {
 	}
 	// Once the room is closed nothing more goes out, and nothing is saved for a reload to resume
 	let closing = false
+	// The performer's title, sealed for its phone alone (seal.ts). Sealing takes a moment, so the first
+	// snapshots of a performance go without it and the sealed one follows; the TV's own copy never has it.
+	let sealed: { key: string; secret: Sealed } | null = null
+	let sealing = ''
+	const outgoing = (snapshot: Snapshot): Snapshot => {
+		const performer = game.performer()
+		if (!performer) return snapshot
+		const { pad, ...secret } = performer
+		const key = JSON.stringify(performer)
+		if (sealed?.key === key) return { ...snapshot, secret: sealed.secret }
+		if (sealing !== key) {
+			sealing = key
+			// Without Web Crypto (a plain-http page) it fails, and the performer never gets the title
+			void seal(snapshot.room, pad, secret)
+				.then((box) => {
+					sealed = { key, secret: box }
+					if (!closing) channel?.publish(outgoing(clone(game.snap)))
+				})
+				.catch(() => {})
+		}
+		return snapshot
+	}
 	const publish = (snapshot: Snapshot) => {
 		if (closing) return
 		ui?.update(snapshot)
 		playTurnClip(snapshot)
-		channel?.publish(snapshot)
+		// Not while the game is being built (its constructor publishes already): there is no channel yet
+		if (channel) channel.publish(outgoing(snapshot))
 		if (snapshot.phase === 'lobby') saveOptions(snapshot.opts)
 		save?.()
 	}
@@ -308,14 +332,14 @@ async function host(session: Session, saved?: unknown) {
 			}
 			pads.set(message.pad, { team: message.team, seen: Date.now(), device: message.device })
 			countPads()
-			channel?.publish(clone(game.snap)) // quien acaba de llegar necesita el estado ya
+			channel?.publish(outgoing(clone(game.snap))) // quien acaba de llegar necesita el estado ya
 		} else if (message.t === 'vote') {
 			game.vote(message.pad, message.q, message.v) // the engine checks the question is open to votes
 		} else if (message.t === 'addTeam') {
 			game.addTeam() // the engine ignores it outside the lobby or with the room full
 		} else if (message.t === 'cmd') {
 			pads.set(message.pad, { ...pads.get(message.pad), team: message.team, seen: Date.now() }) // keeps its name, so no second bubble
-			void game.command(message.team, message.cmd)
+			void game.command(message.team, message.cmd, message.pad) // the pad: only a performer's orders need it
 		}
 	}
 
@@ -354,7 +378,7 @@ async function host(session: Session, saved?: unknown) {
 	// El latido repara mensajes perdidos y pone al día a los espectadores, que no pueden pedir el estado
 	const heartbeat = setInterval(() => {
 		countPads()
-		channel?.publish(clone(game.snap))
+		channel?.publish(outgoing(clone(game.snap)))
 	}, HEARTBEAT_MS)
 	addEventListener('beforeunload', (event) => {
 		if (!closing && game.snap.phase !== 'lobby' && game.snap.phase !== 'end') event.preventDefault()
@@ -580,7 +604,8 @@ async function join(room: string, invite: string | undefined) {
 	} catch (error) {
 		return showMessage('No se ha podido entrar', error instanceof Error ? error.message : 'Revisa el código de sala.', { label: 'Volver', href: withParams({}) })
 	}
-	const padId = sessionStorage.getItem('moviolaPad') ?? Math.random().toString(36).slice(2, 12)
+	// The id is also the key to a performer's title (seal.ts): it only ever goes to the screen, never shown
+	const padId = sessionStorage.getItem('moviolaPad') ?? newPadId()
 	sessionStorage.setItem('moviolaPad', padId)
 	const teamKey = `moviolaTeam:${room}`
 	const stored = sessionStorage.getItem(teamKey)
@@ -589,6 +614,18 @@ async function join(room: string, invite: string | undefined) {
 	/** The screen closed the room: everything this phone still has running ignores what comes */
 	let closed = false
 	let ui: ReturnType<typeof createUi> | null = null
+
+	/** Every phone tries the turn's secret; only the performer's opens it (seal.ts) */
+	let triedBox = ''
+	const openSecret = (snapshot: Snapshot) => {
+		const box = snapshot.secret?.box ?? ''
+		if (box === triedBox || choice == null) return
+		triedBox = box
+		if (!snapshot.secret) return ui?.setSecret(null)
+		void unseal(snapshot.room, padId, snapshot.secret).then((secret) => {
+			if (triedBox === box) ui?.setSecret(secret)
+		})
+	}
 
 	const device = deviceName(navigator.userAgent)
 	// The name goes only once the phone has chosen a team or to watch: before that it isn't a viewer yet
@@ -646,7 +683,10 @@ async function join(room: string, invite: string | undefined) {
 			if (closed || !snapshot || snapshot.room !== room) return
 			if (snapshot.closed) return roomClosed()
 			latest = snapshot
-			if (ui) return ui.update(snapshot)
+			if (ui) {
+				ui.update(snapshot)
+				return openSecret(snapshot)
+			}
 			if (choice !== undefined && (choice === null || snapshot.teams[choice])) return startUi()
 			showPicker(snapshot)
 		},

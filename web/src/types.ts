@@ -22,7 +22,15 @@ export interface BankEmoji {
 	weight: number
 }
 
-export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities'
+export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities' | 'draw' | 'mime'
+
+/** One line of a «Dibújala» drawing: the phone's id for it, an ink and a width by index, and x,y pairs on the paper (see `drawing.ts`) */
+export interface Stroke {
+	id: number
+	c: number
+	w: number
+	p: number[]
+}
 
 /** A soundtrack clip found for a film: the provider's streamed preview, who provides it and who wrote the music */
 export interface SoundtrackClip {
@@ -64,6 +72,13 @@ export type Clue =
 	| { kind: 'quiz'; film: { title: string; poster?: string }; text: string; options: string[]; answer?: number }
 	/** «Curiosidades»: bank curiosities to guess the film from, one more per level; title and year masked */
 	| { kind: 'curiosities'; texts: string[]; extra: string[] }
+	/**
+	 * «Dibújala» and «Mímica»: a player of the team in turn draws or acts the film. `acting` once a phone
+	 * has taken it; `ratio`, the paper's width over its height, from that phone. Never the title: only the
+	 * performer's phone gets it, sealed for it (`Snapshot.secret`).
+	 */
+	| { kind: 'draw'; acting: boolean; ratio?: number; strokes: Stroke[] }
+	| { kind: 'mime'; acting: boolean }
 
 export interface Card {
 	year: number
@@ -226,6 +241,25 @@ export interface Snapshot {
 	played?: PlayedQuestion[]
 	/** Efectos del último cambio; cada cliente reproduce una sola vez los que no ha visto */
 	fx?: Fx[]
+	/**
+	 * On a «Dibújala» or «Mímica» turn, the film for the performer's phone only, encrypted with a key that
+	 * phone's id gives (`seal.ts`): every phone gets it, only that one can open it. Added by the screen on
+	 * its way out, never by the engine, and never drawn on the TV.
+	 */
+	secret?: Sealed
+}
+
+/** An encrypted message for one phone: AES-GCM, base64 */
+export interface Sealed {
+	iv: string
+	box: string
+}
+
+/** What a sealed secret holds: the turn it is for, and the film to draw or act */
+export interface PerformerSecret {
+	turn: number
+	title: string
+	original?: string
 }
 
 /** One question of the game, as the results screen lists it */
@@ -294,6 +328,14 @@ export type Command =
 	| { a: 'setup' }
 	/** Lobby only: a controller renames its own team */
 	| { a: 'rename'; name: string }
+	/** «Dibujo yo» / «Actúo yo»: this phone draws or acts the film; `ratio`, its paper's width over its height */
+	| { a: 'perform'; ratio?: number }
+	/** «Dibújala», from the performer's phone only: more of stroke `id` (see `drawing.ts`) */
+	| { a: 'stroke'; id: number; c: number; w: number; p: number[] }
+	/** «Deshacer»: takes stroke `id` away */
+	| { a: 'undo'; id: number }
+	/** «Borrar»: a clean sheet */
+	| { a: 'clear' }
 
 /** Lo que viaja de un mando a la pantalla */
 export type PadMessage =

@@ -14,10 +14,18 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'emoji', name: 'Emojis' },
 	{ id: 'quiz', name: 'Quiz' },
 	{ id: 'curiosities', name: 'Curiosidades' },
+	{ id: 'draw', name: 'Dibújala' },
+	{ id: 'mime', name: 'Mímica' },
 ]
 
 /** The default for how often each kind comes up; 0 leaves it out. The pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2 }
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2 }
+
+/**
+ * The kinds a player performs, drawing or acting the film for their own team. They need someone to
+ * perform with a phone (the title reaches only that phone) and someone else to guess.
+ */
+export const ACTED_KINDS: ClueKind[] = ['draw', 'mime']
 
 /** The highest weight a kind can have: one digit, so a remote's − / + steps through it quickly */
 export const MAX_WEIGHT = 9

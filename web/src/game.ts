@@ -5,7 +5,8 @@
 import { fitsDeck } from './catalog'
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
+import { ACTED_KINDS, buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
+import { addBatch, paperRatio, removeStroke } from './drawing'
 import {
 	type BankCuriosity,
 	type BankQuestion,
@@ -22,7 +23,28 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
-import type { ActorKind, BankEmoji, BankVote, Card, Clue, ClueKind, Command, Fx, LineItem, LogLine, Options, PlayedQuestion, Snapshot, SoundtrackClip, Team, Tmdb, Tone, TrackInfo } from './types'
+import type {
+	ActorKind,
+	BankEmoji,
+	BankVote,
+	Card,
+	Clue,
+	ClueKind,
+	Command,
+	Fx,
+	LineItem,
+	LogLine,
+	Options,
+	PerformerSecret,
+	PlayedQuestion,
+	Snapshot,
+	SoundtrackClip,
+	Stroke,
+	Team,
+	Tmdb,
+	Tone,
+	TrackInfo,
+} from './types'
 
 /** «No lo sé» never costs anything: only a wrong answer or a wrong gap does, and a failed steal the most */
 export const POINTS = {
@@ -68,7 +90,13 @@ const MAX_VOTERS = 30
 const VOTES_PER_REQUEST = 20
 /** Fewer questions than this and the round is skipped: early in a game there may be too few films */
 const LIGHTNING_MIN = 3
-const POSTER_STEP_MS = POSTER_MS / 3
+/**
+ * «Dibújala» and «Mímica» bring their own minute, «Sin límite» or not: like the hidden poster, its value
+ * drops a point every third of it. It starts once someone has taken the performance and the curtain is up.
+ */
+export const ACT_MS = 60000
+/** Longer than any id this game makes (`main.ts`): more is not a phone's id */
+const MAX_PAD_ID = 64
 /** The screens open the curtain and count 3-2-1 first: the clock waits for them */
 export const POSTER_LEAD_MS = 2000
 const BUSY_RETRY_MS = 100
@@ -246,6 +274,11 @@ interface Turn {
 	ownerPoints: number
 	busy: boolean
 	log: LogLine[]
+	/**
+	 * «Dibújala» and «Mímica»: the phone performing (null until one takes it), which alone gets the title,
+	 * and the drawing so far. The phone's id is the key to its sealed title, so it never goes out.
+	 */
+	act?: { kind: 'draw' | 'mime'; pad: string | null; ratio?: number; strokes: Stroke[] } | null
 	/** The bank content this turn shows, the scores when it started and who answered right or wrong, for the results. Missing in older saves. */
 	bank?: string[]
 	scores?: number[]
@@ -325,6 +358,9 @@ export interface SavedGame {
 }
 
 /** Checks the whole shape before anything is touched: a half-applied restore would leave the screen broken */
+/** A clock whose value drops (the hidden poster, a performance) loses a point every third of it */
+const stepOf = (clock: Clock) => clock.total / 3
+
 const newClock = (total: number, reveals: boolean, id: number): Clock => ({ total, reveals, base: 0, since: null, run: 0, ready: false, held: false, id })
 
 const isSavedGame = (value: unknown): value is SavedGame => {
@@ -579,6 +615,8 @@ export class Game {
 				if (turn.clock.ready) this.startClock(turn, turn.clock)
 				else this.leadIn(turn)
 			}
+			// A performance caught in its curtain: the clock wasn't running yet, so it starts after the lead-in
+			if (turn.act?.pad && turn.clock && !turn.clock.ready && guessing && this.snap.kind === 'turn') this.leadIn(turn)
 			if (turn.guest && saved.guestRunning && guessing && this.snap.kind !== 'turn') this.startClock(turn, turn.guest)
 			if (turn.placeClock && saved.placeRunning && this.snap.phase === 'place') this.startClock(turn, turn.placeClock)
 			// An offer's countdown died with the old page: it starts again, whole
@@ -673,8 +711,11 @@ export class Game {
 
 	// ── Órdenes ─────────────────────────────────────────────────────────────────
 
-	/** Orden de un equipo, venga de un mando o de los botones de la pantalla */
-	async command(teamId: number, cmd: Command): Promise<void> {
+	/**
+	 * Orden de un equipo, venga de un mando o de los botones de la pantalla. `pad`: the phone it came
+	 * from, which only the performer's orders need; the screen's own buttons have none.
+	 */
+	async command(teamId: number, cmd: Command, pad?: string): Promise<void> {
 		const s = this.snap
 		const turn = this.current
 		// The id comes from a phone: `s.teams['constructor']` would find something, so only integers count
@@ -703,6 +744,7 @@ export class Game {
 		if (s.phase === 'place' && cmd.a === 'slot' && teamId === s.actor) return this.place(cmd.i)
 		if (s.phase === 'place' && cmd.a === 'skip' && teamId === s.actor) return this.skipPlace()
 		if (s.phase !== 'guess' || !turn || !s.guess || turn.busy || s.guess.hinting) return
+		if (cmd.a === 'perform' || cmd.a === 'stroke' || cmd.a === 'undo' || cmd.a === 'clear') return this.performerCommand(teamId, cmd, pad)
 
 		// A «Quiz» turn is always answered with an option on the team's own controls, also aloud: the pick
 		// is final, so there is no «¡Lo sé!», nothing to uncover and no verdict to give
@@ -773,9 +815,10 @@ export class Game {
 			const levels = picked?.levels ?? null
 			const effect = levels?.[0].kind === 'poster' ? POSTER_EFFECTS[Math.floor(r() * POSTER_EFFECTS.length)] : undefined
 			const clue = effect ? levels!.map((level) => ({ ...level, effect })) : levels
-			// The poster brings its own 15 seconds; any other kind gets the time chosen in the lobby
+			const acted = levels?.[0].kind === 'draw' || levels?.[0].kind === 'mime' ? levels[0].kind : null
+			// The poster brings its own 15 seconds and a performance its minute; any other kind gets the time chosen in the lobby
 			const answerMs = (s.opts.answerTime ?? 0) * 1000
-			const clock = effect ? newClock(POSTER_MS, true, ++this.clockId) : answerMs ? newClock(answerMs, false, ++this.clockId) : null
+			const clock = effect ? newClock(POSTER_MS, true, ++this.clockId) : acted ? newClock(ACT_MS, true, ++this.clockId) : answerMs ? newClock(answerMs, false, ++this.clockId) : null
 			if (this.gameId !== game) return
 			for (const id of picked?.used?.ids ?? []) this.bankUsed.add(id)
 			for (const key of picked?.used?.keys ?? []) this.lightningAsked.add(key)
@@ -807,6 +850,7 @@ export class Game {
 				bank: picked?.review?.map((item) => item.id),
 				scores: s.teams.map((team) => team.score),
 				answers: {},
+				act: acted ? { kind: acted, pad: null, strokes: [] } : null,
 			}
 		} catch (error) {
 			if (this.gameId !== game) return
@@ -815,7 +859,46 @@ export class Game {
 		s.phase = 'guess'
 		this.showClue()
 		this.setGuess('', TRIES_PER_TURN)
-		if (this.current.clock) this.leadIn(this.current)
+		// A performance's clock waits for its performer (see `performerCommand`)
+		if (this.current.clock && !this.current.act) this.leadIn(this.current)
+		this.emit()
+	}
+
+	/**
+	 * The phone performing this turn and what it is to perform, for the screen to seal for that phone
+	 * alone (`Snapshot.secret`); null when there is nothing secret to send. Only while the film can
+	 * still be guessed: from the end of the question on, the title is public anyway.
+	 */
+	performer(): ({ pad: string } & PerformerSecret) | null {
+		const turn = this.current
+		if (this.snap.phase !== 'guess' || !turn?.act?.pad) return null
+		return { pad: turn.act.pad, turn: this.snap.turn, title: turn.movie.title, ...(turn.movie.original ? { original: turn.movie.original } : {}) }
+	}
+
+	/**
+	 * «Dibujo yo» / «Actúo yo» and the drawing. Taking the performance needs a phone of the team in turn
+	 * (the TV is in everyone's view) and nobody else performing yet; it starts the clock. The drawing then
+	 * comes only from that phone, and only while the clock runs: not before the curtain, not once the team
+	 * says it knows, not while a rival steals or rebounds.
+	 */
+	private performerCommand(teamId: number, cmd: Extract<Command, { a: 'perform' | 'stroke' | 'undo' | 'clear' }>, pad: string | undefined) {
+		const s = this.snap
+		const turn = this.current!
+		const act = turn.act
+		if (!act || typeof pad !== 'string' || !pad || pad.length > MAX_PAD_ID) return
+		if (cmd.a === 'perform') {
+			if (act.pad !== null || teamId !== s.owner || s.kind !== 'turn') return
+			act.pad = pad
+			if (act.kind === 'draw') act.ratio = paperRatio(cmd.ratio)
+			this.showClue()
+			this.refreshFlags()
+			this.leadIn(turn)
+			return this.emit()
+		}
+		if (pad !== act.pad || act.kind !== 'draw' || s.kind !== 'turn' || turn.clock?.since == null) return
+		const changed = cmd.a === 'stroke' ? addBatch(act.strokes, cmd) : cmd.a === 'undo' ? removeStroke(act.strokes, cmd.id) : act.strokes.splice(0).length > 0
+		if (!changed) return
+		this.showClue()
 		this.emit()
 	}
 
@@ -1242,8 +1325,8 @@ export class Game {
 		this.showClock(clock)
 		if (!clock.reveals) return
 		// The poster's value follows the time on its clock, even when its tick is running late
-		turn.opened = clock.base >= POSTER_STEP_MS
-		turn.hintUsed = clock.base >= 2 * POSTER_STEP_MS
+		turn.opened = clock.base >= stepOf(clock)
+		turn.hintUsed = clock.base >= 2 * stepOf(clock)
 		this.showClue()
 		if (this.snap.guess) this.refreshFlags()
 	}
@@ -1274,11 +1357,11 @@ export class Game {
 		this.snap.timer = turn.clock ? { total: turn.clock.total, elapsed: this.elapsed(turn.clock), running: turn.clock.since != null, id: turn.clock.id ?? 0 } : undefined
 	}
 
-	/** Wakes when time is up, and on the hidden poster at each step too: its value drops 3 → 2 → 1 */
+	/** Wakes when time is up, and on the hidden poster (or a performance) at each step too: its value drops 3 → 2 → 1 */
 	private async tickClock(turn: Turn, clock: Clock, run: number) {
 		for (;;) {
 			const before = this.elapsed(clock)
-			const due = clock.reveals ? Math.min(clock.total, (Math.floor(before / POSTER_STEP_MS) + 1) * POSTER_STEP_MS) : clock.total
+			const due = clock.reveals ? Math.min(clock.total, (Math.floor(before / stepOf(clock)) + 1) * stepOf(clock)) : clock.total
 			await this.deps.sleep(due - before)
 			const placing = clock === turn.placeClock
 			if (this.current !== turn || clock.run !== run || this.snap.phase !== (placing ? 'place' : 'guess')) return
@@ -1292,8 +1375,8 @@ export class Game {
 			const now = this.elapsed(clock)
 			if (now < due) continue // woke early: sleep the rest
 			if (now >= clock.total) return this.timeUp(turn, clock)
-			turn.opened = now >= POSTER_STEP_MS
-			turn.hintUsed = now >= 2 * POSTER_STEP_MS
+			turn.opened = now >= stepOf(clock)
+			turn.hintUsed = now >= 2 * stepOf(clock)
 			this.showClue()
 			this.showClock(clock)
 			this.refreshFlags()
@@ -1910,9 +1993,15 @@ export class Game {
 		}
 	}
 
-	/** The kinds in play: those whose weight isn't 0 */
+	/** The kinds in play: those whose weight isn't 0, and a performance only when someone can perform it */
 	private chosenKinds(): ClueKind[] {
-		return CLUE_KINDS.map((kind) => kind.id).filter((kind) => this.snap.opts.weights[kind] > 0)
+		return CLUE_KINDS.map((kind) => kind.id).filter((kind) => this.snap.opts.weights[kind] > 0 && (!ACTED_KINDS.includes(kind) || this.canPerform()))
+	}
+
+	/** A performer needs a phone in the team in turn, and someone else in the room to guess: never solo */
+	private canPerform() {
+		const s = this.snap
+		return s.teams.length > 1 && (s.teams[s.owner]?.pads ?? 0) > 0
 	}
 
 	/** Whether this screen can look up a kind's material: the looked-up kinds need their `Deps` */
@@ -2040,7 +2129,7 @@ export class Game {
 				if (this.canLookUp(kind)) options.push({ kind, clue: null })
 				continue
 			}
-			const clue = kind === 'frame' ? null : buildClue(kind, detail, movie)
+			const clue = kind === 'frame' ? null : ACTED_KINDS.includes(kind) ? [actClue(kind as 'draw' | 'mime', null)] : buildClue(kind, detail, movie)
 			if (kind === 'frame' || clue) options.push({ kind, clue })
 		}
 		// With nothing to choose from there is no draw, so a frames-only game uses no extra randomness
@@ -2138,6 +2227,10 @@ export class Game {
 	/** Puts this turn's clue on screen at the level the helps used so far allow */
 	private showClue() {
 		const turn = this.current!
+		if (turn.act) {
+			this.snap.clue = actClue(turn.act.kind, turn.act)
+			return
+		}
 		if (!turn.clue) return this.showMainFrame()
 		this.snap.clue = turn.clue[turn.hintUsed ? 2 : turn.opened ? 1 : 0]
 	}
@@ -2163,7 +2256,9 @@ export class Game {
 		const quiz = !!turn.quiz
 		g.canHint = ownersMove && !timed && !quiz && !turn.hintUsed && (!!turn.clue || s.opts.trailer || turn.extra.length > 0 || s.opts.zoom)
 		g.canOpen = ownersMove && !timed && !quiz && (!!turn.clue || s.opts.zoom) && !turn.opened && !turn.hintUsed
-		g.stealable = ownersMove && !quiz && s.opts.steal && s.teams.length > 1 && !turn.clock?.held
+		// Before anyone performs there is nothing to steal from
+		const performing = !turn.act || turn.act.pad !== null
+		g.stealable = ownersMove && !quiz && performing && s.opts.steal && s.teams.length > 1 && !turn.clock?.held
 		g.worth = s.kind === 'rebound' ? POINTS.rebound : this.filmValue()
 	}
 
@@ -2241,6 +2336,13 @@ export class Game {
 		this.pendingFx = []
 		this.deps.onChange(clone(this.snap))
 	}
+}
+
+/** A performance's clue as the screens see it: never the title, nor which phone performs */
+function actClue(kind: 'draw' | 'mime', act: Turn['act'] | null): Clue {
+	const acting = !!act?.pad
+	if (kind === 'mime') return { kind, acting }
+	return { kind, acting, ...(act?.ratio ? { ratio: act.ratio } : {}), strokes: act?.strokes ?? [] }
 }
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n))

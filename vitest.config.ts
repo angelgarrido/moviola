@@ -37,6 +37,8 @@ export default defineConfig({
 				'web/src/spatial.ts',
 				'web/src/lightning.ts',
 				'web/src/phoneCard.ts',
+				'web/src/drawing.ts',
+				'web/src/seal.ts',
 				'web/src/titleLiteral.ts',
 				'functions/src/access.ts',
 				'functions/src/adminAuth.ts',

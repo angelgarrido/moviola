@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CLUE_WEIGHTS, turnClip } from '../clues'
 import { demoTmdb } from '../demo'
-import { AUTO_PRESS_MS, type Deps, defaultOptions, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, lineItems, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS } from '../game'
+import { MAX_BATCH, MAX_INK } from '../drawing'
+import { ACT_MS, AUTO_PRESS_MS, type Deps, defaultOptions, Game, LIGHTNING_ASK_MS, LIGHTNING_END_MS, LIGHTNING_SHOW_MS, lineItems, POINTS, POSTER_LEAD_MS, REBOUND_OFFER_MS } from '../game'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
 import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
@@ -55,9 +56,9 @@ function instantTime() {
  */
 function pressingContinue(game: Game) {
 	const command = game.command.bind(game)
-	game.command = async (teamId, cmd) => {
+	game.command = async (teamId, cmd, pad) => {
 		if (game.snap.phase === 'answer' && (cmd.a === 'slot' || cmd.a === 'skip' || cmd.a === 'aim')) await command(game.snap.owner, { a: 'next' })
-		return command(teamId, cmd)
+		return command(teamId, cmd, pad)
 	}
 	return game
 }
@@ -2010,7 +2011,7 @@ describe('quiz clues', () => {
 
 	it('weighs the kinds with the defaults', () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.weights).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2 })
+		expect(game.snap.opts.weights).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2 })
 	})
 
 	it('options saved before the weights existed load with the default weights', () => {
@@ -3950,5 +3951,277 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
 		expect([s.phase, s.solution]).toEqual(['reveal', undefined])
+	})
+})
+
+describe('«Dibújala» and «Mímica» turns', () => {
+	/** A game whose every team has one phone, so the team in turn can always have a performer */
+	async function actGame(kind: 'draw' | 'mime', options: Partial<Options> = {}) {
+		const clock = manualClock()
+		const snapshots: Snapshot[] = []
+		const game = pressingContinue(new Game({ tmdb: demoTmdb, sleep: clock.sleep, now: clock.now, random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s) }, 'TEST1'))
+		game.setOptions({ rounds: 3, aloud: false, weights: only(kind), answerTime: 0, lightning: 0, ...options })
+		game.setPads({ 0: 1, 1: 1 })
+		await game.start()
+		return { game, s: game.snap, snapshots, clock }
+	}
+	/** The team in turn's phone takes the performance, and the curtain's countdown passes */
+	async function performing(kind: 'draw' | 'mime', options: Partial<Options> = {}) {
+		const played = await actGame(kind, options)
+		await played.game.command(0, { a: 'perform', ratio: 0.6 }, 'padA')
+		await played.clock.advance(POSTER_LEAD_MS)
+		return played
+	}
+	const stroke = (id: number, p: number[], c = 0, w = 0): Command => ({ a: 'stroke', id, c, w, p })
+	const strokesOf = (s: Snapshot) => (s.clue as Extract<Clue, { kind: 'draw' }>).strokes
+	const actingOf = (s: Snapshot) => (s.clue as Extract<Clue, { kind: 'draw' | 'mime' }>).acting
+
+	it('come up with a default weight of 2 each', () => {
+		expect([CLUE_WEIGHTS.draw, CLUE_WEIGHTS.mime]).toEqual([2, 2])
+	})
+
+	it.each([
+		['the team in turn has no phone', false, 2],
+		['a solo game has nobody else to guess', true, 1],
+	])('are not played when %s: the turn is a frame instead', async (_, pads, teams) => {
+		const game = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		if (teams === 1) game.playSolo()
+		game.setOptions({ weights: only('draw', 'mime'), lightning: 0 })
+		if (pads) game.setPads({ 0: 1 })
+		await game.start()
+		expect([game.snap.phase, game.snap.clue, !!game.snap.frame]).toEqual(['guess', undefined, true])
+	})
+
+	it.each(['draw', 'mime'] as const)('%s: the turn waits for a performer, with no clock, nothing to steal and no title anywhere', async (kind) => {
+		const { game, s, snapshots, clock } = await actGame(kind)
+		await clock.advance(POSTER_LEAD_MS + ACT_MS)
+		expect([s.phase, s.clue?.kind, actingOf(s), s.timer, s.frame]).toEqual(['guess', kind, false, undefined, undefined])
+		expect([s.guess?.stealable, s.guess?.canOpen, s.guess?.canHint, s.guess?.worth]).toEqual([false, false, false, POINTS.clean])
+		expect(game.performer()).toBeNull()
+		for (const snapshot of snapshots) expect(JSON.stringify(snapshot)).not.toContain(`"${secret(game).title}"`)
+	})
+
+	it('«Dibujo yo» from a phone of the team in turn makes it the performer: only that phone is told the title, never the snapshot', async () => {
+		const { game, s, snapshots } = await actGame('draw')
+		await game.command(0, { a: 'perform', ratio: 0.6 }, 'padA')
+		expect(s.clue).toEqual({ kind: 'draw', acting: true, ratio: 0.6, strokes: [] })
+		expect(game.performer()).toEqual({ pad: 'padA', turn: s.turn, title: secret(game).title, original: `Movie ${secret(game).id}` })
+		const published = JSON.stringify(snapshots.at(-1))
+		expect(published).not.toContain(`"${secret(game).title}"`)
+		expect(published).not.toContain('padA') // the phone's id is the key to its title: it never goes out
+	})
+
+	it.each([
+		['from a rival team', 1, 'padB'],
+		['from the TV, which everyone sees', 0, undefined],
+	])('a performer is refused %s', async (_, team, pad) => {
+		const { game, s } = await actGame('draw')
+		await game.command(team, { a: 'perform' }, pad)
+		expect([actingOf(s), game.performer()]).toEqual([false, null])
+	})
+
+	it('the first phone to take the performance keeps it', async () => {
+		const { game } = await actGame('mime')
+		await game.command(0, { a: 'perform' }, 'padA')
+		await game.command(0, { a: 'perform' }, 'padC')
+		expect(game.performer()?.pad).toBe('padA')
+	})
+
+	it.each([
+		[0.6, 0.6],
+		[0.1, 0.4],
+		[9, 2.5],
+		[Number.NaN, 0.75],
+		[undefined, 0.75],
+	])('the drawing keeps the shape its phone sent (%s), within bounds (%s)', async (ratio, kept) => {
+		const { game, s } = await actGame('draw')
+		await game.command(0, { a: 'perform', ratio }, 'padA')
+		expect((s.clue as Extract<Clue, { kind: 'draw' }>).ratio).toBe(kept)
+	})
+
+	it('a perform on a frame turn does nothing', async () => {
+		const { game, s } = await newGame()
+		await game.command(0, { a: 'perform' }, 'padA')
+		expect([s.clue, game.performer()]).toEqual([undefined, null])
+	})
+
+	it('the minute starts after the curtain, and a right answer is worth 3, then 2, then 1, a third of it each', async () => {
+		const { game, s, clock } = await actGame('draw')
+		await game.command(0, { a: 'perform' }, 'padA')
+		expect([s.timer?.total, s.timer?.running]).toEqual([ACT_MS, false])
+		await clock.advance(POSTER_LEAD_MS)
+		expect([s.timer?.running, s.guess?.worth, s.guess?.stealable]).toEqual([true, POINTS.clean, true])
+		await clock.advance(ACT_MS / 3)
+		expect(s.guess?.worth).toBe(POINTS.opened)
+		await clock.advance(ACT_MS / 3)
+		expect(s.guess?.worth).toBe(POINTS.hinted)
+	})
+
+	it('a right answer scores what it is worth then, and the film is placed as on any turn', async () => {
+		const { game, s, clock } = await performing('draw', { steal: false })
+		await clock.advance(ACT_MS / 3 + 1000)
+		await game.command(0, rightGuess(game))
+		expect([s.phase, s.actor, s.kind, s.place?.title]).toEqual(['place', 0, 'turn', secret(game).title])
+		expect(game.performer()).toBeNull() // the title is public now: no secret left to keep
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect([s.phase, s.teams[0].score, s.teams[1].score]).toEqual(['reveal', POINTS.opened + POINTS.placed, 0])
+	})
+
+	it('aloud: «¡Lo sé!» stops the clock, and a rival uncovers and judges, as on any turn', async () => {
+		const { game, s, clock } = await performing('mime', { aloud: true, steal: false })
+		await clock.advance(5000)
+		await game.command(0, { a: 'know' }, 'padA')
+		await clock.advance(ACT_MS)
+		expect([s.phase, s.timer?.running, s.guess?.worth]).toEqual(['guess', false, POINTS.clean])
+		await game.command(1, { a: 'uncover' })
+		await game.command(1, { a: 'judge', v: 'right' })
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect(s.teams[0].score).toBe(POINTS.clean + POINTS.placed)
+	})
+
+	it('when the minute runs out it is «No lo sé»: no points, and the rebound team guesses from the same drawing', async () => {
+		const { game, s, clock } = await performing('draw', { steal: false })
+		await game.command(0, stroke(0, [10, 10, 500, 500]), 'padA')
+		await clock.advance(ACT_MS)
+		expect([s.phase, s.actor, s.kind, s.teams[0].score, s.guess?.worth]).toEqual(['guess', 1, 'rebound', 0, POINTS.rebound])
+		expect(strokesOf(s)).toHaveLength(1)
+	})
+
+	it("the performer's strokes reach the screen, in batches that carry on a stroke by its id", async () => {
+		const { game, s } = await performing('draw')
+		await game.command(0, stroke(0, [10, 20, 30, 40], 1, 1), 'padA')
+		await game.command(0, stroke(0, [50, 60], 2, 0), 'padA') // a later batch keeps the stroke's colour and width
+		await game.command(0, stroke(1, [900, 900]), 'padA')
+		expect(strokesOf(s)).toEqual([
+			{ id: 0, c: 1, w: 1, p: [10, 20, 30, 40, 50, 60] },
+			{ id: 1, c: 0, w: 0, p: [900, 900] },
+		])
+	})
+
+	it.each([
+		['another phone of the team', 0, 'padC'],
+		['a rival phone', 1, 'padB'],
+		['the TV', 0, undefined],
+	])('strokes from %s are ignored', async (_, team, pad) => {
+		const { game, s } = await performing('draw')
+		const before = s.v
+		await game.command(team, stroke(0, [10, 10]), pad)
+		expect([strokesOf(s), s.v]).toEqual([[], before])
+	})
+
+	it.each([
+		['an odd number of coordinates', stroke(0, [10, 10, 10])],
+		['a point off the paper', stroke(0, [10, 1001])],
+		['a negative point', stroke(0, [-1, 10])],
+		['a fractional point', stroke(0, [10.5, 10])],
+		['no points', stroke(0, [])],
+		['points that are not a list', { a: 'stroke', id: 0, c: 0, w: 0, p: 'x' } as unknown as Command],
+		['an unknown colour', stroke(0, [10, 10], 9)],
+		['an unknown width', stroke(0, [10, 10], 0, 5)],
+		['a bad stroke id', stroke(-1, [10, 10])],
+		[
+			'a batch over the limit',
+			stroke(
+				0,
+				Array.from({ length: MAX_BATCH + 2 }, () => 5),
+			),
+		],
+	])('a stroke with %s is ignored', async (_, cmd) => {
+		const { game, s } = await performing('draw')
+		await game.command(0, cmd, 'padA')
+		expect(strokesOf(s)).toEqual([])
+	})
+
+	it('the ink runs out at its limit, so a snapshot never outgrows a message; «Borrar» gives it back', async () => {
+		const { game, s } = await performing('draw')
+		const batch = Array.from({ length: MAX_BATCH }, () => 5)
+		for (let id = 0; id < MAX_INK / MAX_BATCH; id++) await game.command(0, stroke(id, batch), 'padA')
+		const full = s.v
+		await game.command(0, stroke(999, [1, 1]), 'padA')
+		expect([s.v, strokesOf(s).length]).toEqual([full, MAX_INK / MAX_BATCH])
+		await game.command(0, { a: 'clear' }, 'padA')
+		await game.command(0, stroke(999, [1, 1]), 'padA')
+		expect(strokesOf(s)).toEqual([{ id: 999, c: 0, w: 0, p: [1, 1] }])
+	})
+
+	it('«Deshacer» removes that stroke and «Borrar» wipes the drawing, only from the performer', async () => {
+		const { game, s } = await performing('draw')
+		for (const id of [0, 1, 2]) await game.command(0, stroke(id, [id, id]), 'padA')
+		await game.command(0, { a: 'undo', id: 1 }, 'padA')
+		expect(strokesOf(s).map((x) => x.id)).toEqual([0, 2])
+		await game.command(0, { a: 'undo', id: 2 }, 'padB')
+		await game.command(0, { a: 'clear' }, 'padB')
+		expect(strokesOf(s)).toHaveLength(2)
+		await game.command(0, { a: 'clear' }, 'padA')
+		expect(strokesOf(s)).toEqual([])
+	})
+
+	it.each([
+		['before the curtain opens', false, async () => {}],
+		['once the team says «¡Lo sé!»', true, async (game: Game) => game.command(0, { a: 'know' })],
+		['while a rival steals', true, async (game: Game) => game.command(1, { a: 'steal' })],
+	])('no drawing %s: only while the clock runs', async (_, curtainUp, act) => {
+		const { game, s, clock } = await actGame('draw', { aloud: true })
+		await game.command(0, { a: 'perform' }, 'padA')
+		if (curtainUp) await clock.advance(POSTER_LEAD_MS)
+		await act(game)
+		await game.command(0, stroke(0, [10, 10]), 'padA')
+		expect(strokesOf(s)).toEqual([])
+	})
+
+	it('a mime turn has no drawing to send', async () => {
+		const { game, s } = await performing('mime')
+		await game.command(0, stroke(0, [10, 10]), 'padA')
+		expect(s.clue).toEqual({ kind: 'mime', acting: true })
+	})
+
+	it('a steal takes the value at that moment; a failed steal gives the clock back to the drawing team', async () => {
+		const { game, s, clock } = await performing('draw')
+		await clock.advance(ACT_MS / 3 + 1)
+		await game.command(1, { a: 'steal' })
+		expect(s.guess?.worth).toBe(POINTS.opened)
+		await game.command(1, wrongGuess(game))
+		expect([s.actor, s.kind, s.timer?.running, s.teams[1].score]).toEqual([0, 'turn', true, POINTS.stealPenalty])
+		await game.command(0, stroke(0, [10, 10]), 'padA')
+		expect(strokesOf(s)).toHaveLength(1)
+	})
+
+	it('the title never goes out in a snapshot while the team can still guess', async () => {
+		const { game, snapshots, clock } = await performing('draw', { aloud: true })
+		await game.command(0, stroke(0, [10, 10]), 'padA')
+		await clock.advance(ACT_MS / 2)
+		await game.command(0, { a: 'know' })
+		for (const snapshot of snapshots) expect(JSON.stringify(snapshot)).not.toContain(`"${secret(game).title}"`)
+	})
+
+	it('a reload keeps the performer, the drawing and the running clock', async () => {
+		const { game, clock } = await performing('draw', { steal: false })
+		await game.command(0, stroke(0, [10, 10]), 'padA')
+		await clock.advance(ACT_MS / 3 + 1)
+		const again = new Game({ tmdb: demoTmdb, sleep: clock.sleep, now: clock.now, random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		expect(await again.restore(JSON.parse(JSON.stringify(game.save())))).toBe(true)
+		expect(again.performer()?.pad).toBe('padA')
+		expect([again.snap.timer?.running, again.snap.guess?.worth, strokesOf(again.snap).length]).toEqual([true, POINTS.opened, 1])
+		await again.command(0, stroke(1, [20, 20]), 'padA')
+		expect(strokesOf(again.snap)).toHaveLength(2)
+	})
+
+	it('a reload during the curtain starts the clock once it is up', async () => {
+		const { game, clock } = await actGame('mime')
+		await game.command(0, { a: 'perform' }, 'padA')
+		const again = new Game({ tmdb: demoTmdb, sleep: clock.sleep, now: clock.now, random: seeded(7), played: new Set(), onChange: () => {} }, 'TEST1')
+		await again.restore(JSON.parse(JSON.stringify(game.save())))
+		expect(again.snap.timer?.running).toBe(false)
+		await clock.advance(POSTER_LEAD_MS)
+		expect(again.snap.timer?.running).toBe(true)
+	})
+
+	it('the results list the turn by its kind', async () => {
+		const { game } = await performing('mime', { steal: false, lineRebound: false })
+		await game.command(0, { a: 'giveup' })
+		await game.command(1, { a: 'giveup' })
+		await game.command(0, { a: 'skip' })
+		expect(game.snap.phase).toBe('reveal')
+		expect((game as unknown as { played: { kind: string }[] }).played.map((q) => q.kind)).toEqual(['Mímica'])
 	})
 })
