@@ -8,6 +8,7 @@ describe('a film from TMDB, for identity only', () => {
 		title: 'Tiburón',
 		original_title: 'Jaws',
 		release_date: '1975-06-20',
+		vote_count: 11_000,
 		overview: 'Un tiburón…',
 		belongs_to_collection: { id: 2366, name: 'Tiburón - Colección' },
 		credits: {
@@ -35,6 +36,13 @@ describe('a film from TMDB, for identity only', () => {
 			['person:8606', 'Robert Shaw'],
 			['person:6355', 'Richard Dreyfuss'],
 		])
+	})
+
+	it("gives TMDB's vote count, how well known the film is, apart from the entity; none counts as 0", () => {
+		const resolved = filmFromTmdb(movie)!
+		expect(resolved.votes).toBe(11_000)
+		expect(resolved.film).not.toHaveProperty('votes')
+		expect(filmFromTmdb({ id: 1, title: 'Mar adentro' })!.votes).toBe(0)
 	})
 
 	it('never carries the synopsis or any other text from TMDB', () => {

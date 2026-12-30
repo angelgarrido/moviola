@@ -305,7 +305,7 @@ describe('the emoji step for a film', () => {
 		const { store, provider, deps } = await setup(plotOnly('🦈🦈🦈'), { verdicts: [{ question: 0, verdict: 'reject', reason: 'pictures the title' }] })
 		expect(await emojiEntity({ entity: 'film:578' }, deps)).toEqual({ outcome: 'checked', stored: 0, variants: { plot: { outcome: 'rejected', reason: 'pictures the title' } }, usage: USAGE_BOTH })
 		expect(provider.requests[1].user).toContain('🦈🦈🦈')
-		expect(provider.requests[1].user).toContain('Tiburón (Jaws, 1975)')
+		expect(provider.requests[1].user).toContain('Película: Tiburón (Jaws, 1975)')
 		expect(provider.requests[1].user).toContain('Argumento en emojis')
 		expect(store.data.questions).toEqual([])
 	})

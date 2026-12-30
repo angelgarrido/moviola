@@ -32,7 +32,7 @@ describe('the prompt files', () => {
 		[QuizTask.Extract]: { entities: 'x', known: 'x', site: 'x', page: 'x' },
 		[QuizTask.Write]: { lang: 'es', entity: 'x', facts: 'x' },
 		[QuizTask.Plan]: { entity: 'x', facts: 'x' },
-		[QuizTask.Check]: { questions: 'x' },
+		[QuizTask.Check]: { entity: 'x', questions: 'x' },
 		[QuizTask.Quote]: { entities: 'x', page: 'x' },
 		[QuizTask.Dub]: { film: 'x', original: 'x', speaker: 'x', page: 'x' },
 		[QuizTask.Emoji]: { film: 'x', saga: 'x', facts: 'x' },

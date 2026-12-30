@@ -72,6 +72,32 @@ describe('the write step: questions from facts', () => {
 	])('drops a question %s', (_, bad) => {
 		expect(parseWrite({ questions: [written, bad] }, 1)).toMatchObject({ dropped: 1 })
 	})
+
+	describe('tidies the wording the 2026-12-30 review found', () => {
+		const tf = { ...written, kind: QuestionKind.TrueFalse, options: [], truth: true }
+		it.each([
+			['a «Verdadero o falso:» prefix', 'Verdadero o falso: el tiburón se llamaba Bruce.', 'El tiburón se llamaba Bruce.'],
+			['the prefix in any case and with «¿…?»', '¿Verdadero o falso? el tiburón se llamaba Bruce.', 'El tiburón se llamaba Bruce.'],
+			['the prefix with a dash', 'VERDADERO O FALSO — El tiburón se llamaba Bruce.', 'El tiburón se llamaba Bruce.'],
+			['a statement without the prefix, untouched', 'El tiburón se llamaba Bruce.', 'El tiburón se llamaba Bruce.'],
+		])('drops %s from a true or false statement', (_, text, tidy) => {
+			expect(parseWrite({ questions: [{ ...tf, text }] }, 1)!.questions[0].body).toEqual({ kind: QuestionKind.TrueFalse, text: tidy, answer: true })
+		})
+
+		it.each([
+			['a question missing its «¿»', 'Dónde se rodó «Tiburón»?', '¿Dónde se rodó «Tiburón»?'],
+			['a question with an opening clause before its «¿»', 'En 1975, ¿dónde se rodó?', 'En 1975, ¿dónde se rodó?'],
+			['a question that already opens with «¿»', '¿Dónde se rodó?', '¿Dónde se rodó?'],
+			['a statement, which needs none', 'Sobre el rodaje', 'Sobre el rodaje'],
+		])('adds the opening mark to %s', (_, text, tidy) => {
+			expect(parseWrite({ questions: [{ ...written, text }] }, 1)!.questions[0].body).toMatchObject({ text: tidy })
+		})
+
+		it('tidies a question the check fixed, too', () => {
+			const fix = { ...tf, kind: 'true-false', text: 'Verdadero o falso: se rodó en California.', truth: false, emojis: '' }
+			expect(parseCheck({ verdicts: [{ question: 0, verdict: 'fix', reason: '5', fixed: fix }] }, 1)[0]).toMatchObject({ fixed: { body: { text: 'Se rodó en California.' } } })
+		})
+	})
 })
 
 describe('the check step: a second opinion on each question', () => {
