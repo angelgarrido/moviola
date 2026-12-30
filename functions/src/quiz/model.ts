@@ -192,6 +192,12 @@ export interface Question {
 	 * `playable` is false too.
 	 */
 	albumCheck?: { belongs: boolean; reason: string; by: 'rule' | 'model'; prompt: string; at: string }
+	/**
+	 * A soundtrack track whose album is another bank film's, moved to that film (audio/rehome.ts): the
+	 * source track is hidden with `movedTo` (the film it went to), its copy keeps `movedFrom`
+	 */
+	movedTo?: string
+	movedFrom?: string
 	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
 	fixedByCheck?: { reason: string; prompt: string }
 	/** For an emoji clue: the check's 1–5 score (guessable but not obvious, fits its variant, fun) */
