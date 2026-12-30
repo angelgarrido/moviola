@@ -22,7 +22,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb'
 import { Resource } from 'sst'
 import type { BankFilm } from '../functions/src/audio/bank'
-import { addFamousSongs, estimateFamousCostUsd, famousPrompt, MAX_FILM_TRACKS, needsFamousSearch } from '../functions/src/audio/famousSongs'
+import { addFamousSongs, estimateFamousCostUsd, type FamousResult, famousPrompt, MAX_FILM_TRACKS, needsFamousSearch } from '../functions/src/audio/famousSongs'
 import { ITUNES_PACE, paced } from '../functions/src/audio/pace'
 import { dynamoStore } from '../functions/src/quiz/dynamoStore'
 import { anthropicProvider } from '../functions/src/quiz/llm/anthropic'
@@ -117,6 +117,25 @@ if (!(await store.settings()).aiEnabled) {
 }
 
 const now = () => new Date()
+const names = new Map(targets.map((film) => [film.id, film.title]))
+const failures: string[] = []
+const started = Date.now()
+let done = 0
+// Each film is printed as soon as it is done, with how far the run is and when it should end: a full
+// run paces iTunes for about two hours and would otherwise print nothing until the very end.
+const report = (result: FamousResult) => {
+	done++
+	const name = `film:${result.film} ${names.get(result.film) ?? ''}`
+	console.log(`${name}: ${result.outcome}`)
+	if (result.outcome === 'invalid') failures.push(`${name}: the answer did not follow the schema`)
+	if (result.outcome === 'failed') failures.push(`${name}: ${result.error ?? 'the model call failed'}`)
+	for (const song of result.songs ?? [])
+		console.log(
+			`  ${song.found.padEnd(9)} ${song.from.padEnd(6)} fame ${song.fame}${song.found === 'skipped' ? ', not added' : ''}  «${song.title}» — ${song.artist}${song.track ? ` (${song.track.album})` : ''}: ${song.reason}`,
+		)
+	for (const verdict of result.verdicts ?? []) console.log(`  fame ${verdict.fame}${verdict.fame === 0 ? ' (not played)' : ''}  «${verdict.title}» — ${verdict.artist}: ${verdict.reason}`)
+	console.log(progressLine(done, targets.length, Date.now() - started, new Date()))
+}
 const summary = await addFamousSongs(
 	targets,
 	{
@@ -131,21 +150,8 @@ const summary = await addFamousSongs(
 		newId: randomUUID,
 		now,
 	},
-	{ write: !sample, redo },
+	{ write: !sample, redo, onResult: report },
 )
-const names = new Map(targets.map((film) => [film.id, film.title]))
-const failures: string[] = []
-for (const result of summary.results) {
-	const name = `film:${result.film} ${names.get(result.film) ?? ''}`
-	console.log(`${name}: ${result.outcome}`)
-	if (result.outcome === 'invalid') failures.push(`${name}: the answer did not follow the schema`)
-	if (result.outcome === 'failed') failures.push(`${name}: ${result.error ?? 'the model call failed'}`)
-	for (const song of result.songs ?? [])
-		console.log(
-			`  ${song.found.padEnd(9)} ${song.from.padEnd(6)} fame ${song.fame}${song.found === 'skipped' ? ', not added' : ''}  «${song.title}» — ${song.artist}${song.track ? ` (${song.track.album})` : ''}: ${song.reason}`,
-		)
-	for (const verdict of result.verdicts ?? []) console.log(`  fame ${verdict.fame}${verdict.fame === 0 ? ' (not played)' : ''}  «${verdict.title}» — ${verdict.artist}: ${verdict.reason}`)
-}
 const count = (outcome: string) => summary.results.filter((result) => result.outcome === outcome).length
 const songs = summary.results.flatMap((result) => result.songs ?? []).filter((song) => song.found === 'added').length
 // A failed film is not marked searched, so the next run tries it again: not a script error
@@ -159,3 +165,15 @@ if (summary.stopped) {
 	process.exitCode = 1
 }
 console.log(`Spent: about $${estimateCostUsd(summary.usage).toFixed(4)}${sample ? ' (not booked: a sample writes nothing)' : ''}`)
+
+/** «[12/475, 3%] 463 left, about 1 h 52 min more, ends about 11:48», from the pace so far */
+function progressLine(done: number, total: number, elapsedMs: number, at: Date): string {
+	const left = total - done
+	const percent = Math.floor((done / total) * 100)
+	if (!left) return `[${done}/${total}, 100%] done`
+	const remainingMs = (elapsedMs / done) * left
+	const minutes = Math.round(remainingMs / 60_000)
+	const more = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`
+	const ends = new Date(at.getTime() + remainingMs).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+	return `[${done}/${total}, ${percent}%] ${left} left, about ${more} more, ends about ${ends}`
+}

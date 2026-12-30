@@ -84,6 +84,8 @@ export interface FamousOptions {
 	write: boolean
 	/** Search again a film already searched with today's prompt */
 	redo?: boolean
+	/** Called as each film is done, so a run of hours can show its progress instead of staying silent */
+	onResult?: (result: FamousResult) => void
 }
 
 /** The prompt the films are searched with now: a film searched with an older one is searched again */
@@ -100,21 +102,25 @@ export const needsFamousSearch = (mark: { prompt: string } | undefined, options:
  */
 export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, options: FamousOptions): Promise<FamousSummary> {
 	const summary: FamousSummary = { results: [], usage: emptyUsage() }
+	const record = (result: FamousResult) => {
+		summary.results.push(result)
+		options.onResult?.(result)
+	}
 	for (const film of films) {
 		const about = `film:${film.id}`
 		const entity = await deps.store.entity(about)
 		if (!needsFamousSearch(entity?.famousSearch, options)) {
-			summary.results.push({ film: film.id, outcome: 'already' })
+			record({ film: film.id, outcome: 'already' })
 			continue
 		}
 		const questions = await deps.store.questions(about)
 		const tracks = storedTracks(questions)
 		if (!tracks.length) {
-			summary.results.push({ film: film.id, outcome: 'no-tracks' })
+			record({ film: film.id, outcome: 'no-tracks' })
 			continue
 		}
 		if (tracks.length >= MAX_FILM_TRACKS) {
-			summary.results.push({ film: film.id, outcome: 'full' })
+			record({ film: film.id, outcome: 'full' })
 			continue
 		}
 		// The album first: free, and what the model picks from. A failure here costs no call.
@@ -122,7 +128,7 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 		try {
 			album = await filmAlbumTracks(deps.get, film)
 		} catch (error) {
-			summary.results.push({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
+			record({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
 			continue
 		}
 		const known = knownPieces(questions)
@@ -148,7 +154,7 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 				summary.stopped = 'disabled'
 				break
 			}
-			summary.results.push({ film: film.id, outcome: result.reason === 'invalid' ? 'invalid' : 'failed' })
+			record({ film: film.id, outcome: result.reason === 'invalid' ? 'invalid' : 'failed' })
 			continue
 		}
 		summary.usage = addUsage(summary.usage, result)
@@ -158,7 +164,7 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 		try {
 			songs = await findSongs(film, result.output, listed, known, tracks.length, deps.get)
 		} catch (error) {
-			summary.results.push({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
+			record({ film: film.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
 			continue
 		}
 		const added: SoundtrackTrack[] = []
@@ -176,7 +182,7 @@ export async function addFamousSongs(films: BankFilm[], deps: FamousDeps, option
 		}
 		if (options.write && entity) await deps.store.putEntity({ ...entity, famousSearch: { prompt: result.prompt, at: deps.now().toISOString() } })
 		const outcome: FamousOutcome = !added.length ? 'none' : options.write ? 'added' : 'sampled'
-		summary.results.push({ film: film.id, outcome, songs, ...(verdicts ? { verdicts } : {}) })
+		record({ film: film.id, outcome, songs, ...(verdicts ? { verdicts } : {}) })
 		if (summary.stopped) break
 	}
 	return summary
