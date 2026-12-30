@@ -510,3 +510,30 @@ export function parseFamousSongs(output: unknown, trackCount: number): FamousPic
 	}
 	return picks
 }
+
+// ── Soundtrack album check: whether each album found for a film is that film's own ─
+
+export const ALBUM_CHECK_SCHEMA = obj({ albums: list(obj({ album: { type: 'integer' }, belongs: { type: 'boolean' }, reason: str })) })
+
+export interface AlbumBelongs {
+	/** False: the album is another film's (a remake, a sequel, a namesake) or a game's, so its tracks are not played */
+	belongs: boolean
+	reason: string
+}
+
+/**
+ * Each listed album's verdict, in the list's order. Exactly one per album, by its number from 1, each a
+ * boolean with a reason: anything else makes the whole answer invalid, and the caller then keeps every
+ * album as it was (an album is never dropped on a half-right answer).
+ */
+export function parseAlbumCheck(output: unknown, albumCount: number): AlbumBelongs[] | null {
+	if (!isRecord(output) || !Array.isArray(output.albums) || output.albums.length !== albumCount) return null
+	const verdicts: (AlbumBelongs | undefined)[] = Array(albumCount).fill(undefined)
+	for (const item of output.albums) {
+		if (!isRecord(item) || !Number.isInteger(item.album) || typeof item.belongs !== 'boolean' || !isText(item.reason, FAME_REASON_LENGTH)) return null
+		const at = (item.album as number) - 1
+		if (at < 0 || at >= albumCount || verdicts[at]) return null
+		verdicts[at] = { belongs: item.belongs, reason: (item.reason as string).trim() }
+	}
+	return verdicts as AlbumBelongs[]
+}

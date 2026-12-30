@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { type ItunesSong, isThemeName, itunesSearchUrl, itunesTerms, pickSoundtrackTrack, pickSoundtrackTracks } from '../itunesSelect'
+import { type ItunesSong, isThemeName, itunesSearchUrl, itunesTerms, otherFilmAlbum, pickSoundtrackAlbums, pickSoundtrackTrack, pickSoundtrackTracks } from '../itunesSelect'
 
 const preview = (n: number) => `https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/8a/mzaf_${n}.plus.aac.p.m4a`
 const song = (trackId: number, trackName: string, collectionName: string, releaseDate: string, extra: Partial<ItunesSong> = {}): ItunesSong => ({
@@ -186,5 +186,56 @@ describe('choosing several tracks of a film', () => {
 		['a track "made famous by" someone', song(40, 'Out to Sea (Made Famous by John Williams)', 'Jaws (Soundtrack)', '1975-01-01')],
 	])('leaves out %s', (_, result) => {
 		expect(pickSoundtrackTracks([result], jaws)).toEqual([])
+	})
+})
+
+describe("an album whose name says it is another film's", () => {
+	const film = (title: string, year: number, original = title) => ({ title, original, year })
+	const hunger = film('Los juegos del hambre', 2012, 'The Hunger Games')
+	const scarface = film('Scarface, el terror del hampa', 1932, 'Scarface')
+	const sonic = film('Sonic. La película', 2020, 'Sonic the Hedgehog')
+
+	it.each([
+		['a sequel number right after the title', 'Rocky II (Original Motion Picture Score)', 'Bill Conti', film('Rocky', 1976)],
+		['a sequel number in digits', 'Toy Story 2 (Original Soundtrack)', 'Randy Newman', film('Toy Story', 1995)],
+		['a part of a saga before its soundtrack words', 'The Hunger Games: Mockingjay, Pt. 1 (Original Motion Picture Soundtrack)', 'Various Artists', hunger],
+		['a chapter of a saga', 'It Chapter Two (Original Motion Picture Soundtrack)', 'Benjamin Wallfisch', film('It', 2017)],
+		['another year right after the title', 'Scarface (1983 Original Motion Picture Soundtrack)', 'Giorgio Moroder', scarface],
+		['another year in brackets after the title', 'Blackmail (1973) [Original Motion Picture Soundtrack]', 'Kalyanji-Anandji', film('La muchacha de Londres', 1929, 'Blackmail')],
+		['a later film named with its year', 'Blade Runner 2049 (Original Motion Picture Soundtrack)', 'Hans Zimmer', film('Blade Runner', 1982)],
+		['a longer word that starts with the title', 'Aliens (Original Motion Picture Soundtrack)', 'James Horner', film('Alien, el octavo pasajero', 1979, 'Alien')],
+		['a video game', 'Sonic the Hedgehog (Original Video Game Soundtrack)', 'Various Artists', sonic],
+		['a game soundtrack', 'Sonic the Hedgehog 3 & Knuckles (Original Game Soundtrack)', 'Various Artists', sonic],
+		["a game studio's music", 'Sonic the Hedgehog (Original Soundtrack)', 'SEGA SOUND TEAM', sonic],
+	])('takes %s for another film: «%s» by %s', (_, name, artist, which) => {
+		expect(otherFilmAlbum(name, artist, which)).toEqual(expect.any(String))
+	})
+
+	it.each([
+		["the film's own album", 'Rocky (Original Motion Picture Score)', 'Bill Conti', film('Rocky', 1976)],
+		['a film whose title has the number', 'Rocky II (Original Motion Picture Score)', 'Bill Conti', film('Rocky II', 1979)],
+		['a remaster years later', 'Modern Times (Original Motion Picture Soundtrack) [Remastered 2003]', 'Charlie Chaplin', film('Tiempos modernos', 1936, 'Modern Times')],
+		["the composer's own later version, named with its year", 'The Gold Rush (1942 Version)', 'Charlie Chaplin', film('La quimera del oro', 1925, 'The Gold Rush')],
+		["the film's year in the name", 'City Lights (1931)', 'Charlie Chaplin', film('Luces de la ciudad', 1931, 'City Lights')],
+		['a title that starts with a year', '2001: A Space Odyssey (Original Motion Picture Soundtrack)', 'Various Artists', film('2001: Una odisea del espacio', 1968, '2001: A Space Odyssey')],
+		['a part of a score album, after its soundtrack words', 'Interstellar (Original Motion Picture Soundtrack) [Pt. 2]', 'Hans Zimmer', film('Interstellar', 2014)],
+		["a saga's songs album for its first film", 'The Hunger Games: Songs from District 12 and Beyond', 'Various Artists', hunger],
+		['a film about a game', 'The Game (Original Motion Picture Soundtrack)', 'Howard Shore', film('The Game', 1997)],
+		['the plural of a word in the title', 'The Hunger Games (Original Score)', 'James Newton Howard', hunger],
+		['an album with a subtitle (left for the model to judge)', 'Black Panther: Wakanda Forever - Music From and Inspired By', 'Various Artists', film('Black Panther', 2018)],
+	])('keeps %s: «%s» by %s', (_, name, artist, which) => {
+		expect(otherFilmAlbum(name, artist, which)).toBeNull()
+	})
+
+	it("leaves another film's album out of the film's album search", () => {
+		const album = (collectionId: number, collectionName: string, releaseDate: string): ItunesSong => ({
+			wrapperType: 'collection',
+			collectionId,
+			collectionName,
+			artistName: 'Bill Conti',
+			releaseDate,
+		})
+		const results = [album(1, 'Rocky II (Original Motion Picture Score)', '1979-06-15'), album(2, 'Rocky (Original Motion Picture Score)', '1976-11-21')]
+		expect(pickSoundtrackAlbums(results, { title: 'Rocky', year: 1976 }, 2)).toEqual([2])
 	})
 })

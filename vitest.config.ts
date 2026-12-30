@@ -50,6 +50,7 @@ export default defineConfig({
 				'functions/src/audio/iconicPick.ts',
 				'functions/src/audio/famousSongs.ts',
 				'functions/src/audio/newSoundtracks.ts',
+				'functions/src/audio/albumCheck.ts',
 				'functions/src/token.ts',
 				'functions/src/topics.ts',
 				'functions/src/quiz/model.ts',

@@ -186,6 +186,12 @@ export interface Question {
 	playable?: boolean
 	/** An admin set this track's fame or switch: the judging script never overwrites it */
 	manual?: true
+	/**
+	 * Whether the soundtrack track's album is the film's own, not a remake's, a sequel's or a namesake's
+	 * (audio/albumCheck.ts): decided by a code rule or by the model, with today's prompt. When it is not,
+	 * `playable` is false too.
+	 */
+	albumCheck?: { belongs: boolean; reason: string; by: 'rule' | 'model'; prompt: string; at: string }
 	/** Set when the check corrected its form (never its answer or fact): why, and the check's prompt version */
 	fixedByCheck?: { reason: string; prompt: string }
 	/** For an emoji clue: the check's 1–5 score (guessable but not obvious, fits its variant, fun) */

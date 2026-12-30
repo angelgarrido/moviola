@@ -131,6 +131,12 @@ export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
 }
 
 /**
+ * A track switched off by the album check, not by an admin: its album is another film's (albumCheck.ts).
+ * It is never judged for its fame nor counted among the film's tracks.
+ */
+export const offAlbum = (track: Pick<StoredTrack, 'playable' | 'manual'>) => track.playable === false && !track.manual
+
+/**
  * Whether the track may play: the admin's switch when set, else a fame of 1 or more. A track never judged
  * never plays, however it was kept: an iTunes ranking alone kept obscure score cues for new films (Total
  * Recall, 2026-12-30), so the nightly judging (newSoundtracks.ts) gives every new track a fame first.
@@ -192,7 +198,7 @@ export async function findSoundtrack(
 	const stored = await deps.store.questions(about).then(storedTracks, (): StoredTrack[] => [])
 	const kept = drawStoredTrack(stored, deps.random)
 	if (stored.length && !kept) {
-		const waiting = stored.some((track) => track.fame === undefined && !track.manual)
+		const waiting = stored.some((track) => track.fame === undefined && !track.manual && !offAlbum(track))
 		deps.report?.({ outcome: waiting ? 'unjudged' : 'off' })
 		return null
 	}

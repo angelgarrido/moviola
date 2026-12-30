@@ -4,12 +4,14 @@
 
 import { type Effort, LlmProviderCode } from './llm/provider.js'
 import {
+	ALBUM_CHECK_SCHEMA,
 	CHECK_SCHEMA,
 	DUB_SCHEMA,
 	EMOJI_SCHEMA,
 	EXTRACT_SCHEMA,
 	FAMOUS_SONGS_SCHEMA,
 	PLAN_SCHEMA,
+	parseAlbumCheck,
 	parseCheck,
 	parseDub,
 	parseEmoji,
@@ -44,6 +46,8 @@ export enum QuizTask {
 	SoundtrackPick = 'soundtrack-pick',
 	/** A film's best-known songs or themes: picked from its album's tracklist, or named when the album lacks them */
 	SoundtrackFamous = 'soundtrack-famous',
+	/** Whether each album found for a film by its title is that film's own, not a remake's, a sequel's or a namesake's */
+	SoundtrackAlbumCheck = 'soundtrack-album-check',
 }
 
 interface TaskProfile<Context, Output> {
@@ -197,6 +201,19 @@ export const TASKS = {
 		prompt: 'soundtrack-famous.v2.md',
 		schema: FAMOUS_SONGS_SCHEMA,
 		parse: (json, trackCount: number) => parseFamousSongs(json, trackCount),
+	}),
+	// Haiku: telling a film's album from a namesake's is a short classification from the composer, the
+	// decade and the track names. One call per film whose albums the code rules leave open (albumCheck.ts).
+	// About 40 tokens a verdict; the room fits six albums with margin, and output is billed as used.
+	[QuizTask.SoundtrackAlbumCheck]: profile({
+		provider: LlmProviderCode.Anthropic,
+		model: HAIKU,
+		effort: 'low',
+		maxOutputTokens: 1500,
+		timeoutMs: 60_000,
+		prompt: 'soundtrack-album-check.v1.md',
+		schema: ALBUM_CHECK_SCHEMA,
+		parse: (json, albumCount: number) => parseAlbumCheck(json, albumCount),
 	}),
 }
 

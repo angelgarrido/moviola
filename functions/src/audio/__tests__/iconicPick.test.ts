@@ -102,6 +102,19 @@ describe("the model judges the fame of a film's kept tracks", () => {
 		expect(store.data.questions.map((q) => q.fame)).toEqual([2, 3, 2])
 	})
 
+	it("never sends a track switched off because its album is another film's, and calls nothing when all are", async () => {
+		const off = { playable: false, albumCheck: { belongs: false, reason: 'Rocky III’s album.', by: 'model' as const, prompt: 'soundtrack-album-check.v1.md', at: 'x' } }
+		const some = await setup({ tracks: [v(1, 3, 'A hit.'), v(2, 2, 'Known.')] }, { marks: [{}, off, {}] })
+		const summary = await judgeTrackFame([ROCKY], some.deps, { write: true })
+		expect(summary.results[0].verdicts?.map((verdict) => verdict.id)).toEqual(['q1', 'q3'])
+		expect(some.provider.requests[0].user).not.toContain('Eye of the Tiger')
+		expect(some.store.data.questions.map((q) => q.fame)).toEqual([3, undefined, 2])
+
+		const all = await setup(ROCKY_ANSWER, { marks: [off, off, off] })
+		expect((await judgeTrackFame([ROCKY], all.deps, { write: true })).results).toEqual([{ film: 1366, outcome: 'off' }])
+		expect(all.provider.requests).toEqual([])
+	})
+
 	it('skips a film whose tracks are all judged with today’s prompt, or all manual, and judges again with --redo', async () => {
 		const judged = { fame: 1, prompt: 'soundtrack-pick.v2.md' }
 		const { provider, deps } = await setup(ROCKY_ANSWER, { marks: [judged, judged, judged] })
