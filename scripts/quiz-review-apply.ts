@@ -1,5 +1,5 @@
 // Applies the review changes the owner approved (`bank-review` skill): one JSON line per question, an edit
-// (new body and/or difficulty) or a hide, each with its reason and the `hash` and `updatedAt` of its export
+// (new body and/or difficulty), a hide or an `ok` (fine as it is: only marked reviewed), each with its reason and the `hash` and `updatedAt` of its export
 // row (functions/src/quiz/review.ts). Dry run by default: it prints each change as a before/after diff and
 // writes nothing. With --yes it writes, each change only if the question is unchanged since the export.
 // No model call. A line that can't apply is listed at the end and the run still exits 0.
@@ -52,8 +52,9 @@ for (const [i, text] of lines.entries()) {
 		failures.push(`${name}: ${change.problem}`)
 		continue
 	}
-	console.log(`\n${name} · ${row.action} · ${row.reason}`)
+	console.log(`\n${name} · ${row.action}${row.reason ? ` · ${row.reason}` : ''}`)
 	for (const diff of reviewDiff(before, change.after)) console.log(`  ${diff}`)
+	if (row.action === 'ok') console.log('  marked reviewed, nothing else changes')
 	if (!write) continue
 	const outcome = await applyReview(table, before, change.fields, row)
 	if (outcome === 'ok') applied++

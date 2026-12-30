@@ -111,6 +111,23 @@ describe('reviewRows', () => {
 	])('filters by %o', (filter, sks) => {
 		expect(reviewRows(bank, filter).map((row) => row.sk)).toEqual(sks)
 	})
+
+	describe('unreviewed', () => {
+		const reviewed = question({ id: 'q4', createdAt: '2026-12-25T00:00:00.000Z', reviewedAt: '2026-12-26T00:00:00.000Z', reviewReason: 'ok' })
+		const hidden = question({ id: 'q5', createdAt: '2026-12-25T00:00:00.000Z', status: QuestionStatus.Hidden })
+		const fresh = question({ id: 'q6', createdAt: '2026-12-25T00:00:00.000Z' })
+		const withReviews = { entities: [JAWS], questions: [...bank.questions, reviewed, hidden, fresh] }
+
+		it.each([
+			[{ unreviewed: true }, ['q#q1', 'q#q2', 'q#q6', 'q#q3']],
+			[{ unreviewed: true, since: '2026-12-22' }, ['q#q6']],
+			[{ unreviewed: true, type: QuestionType.Quote }, ['q#q2']],
+			[{ unreviewed: true, film: '578', since: '2026-12-22' }, ['q#q6']],
+			[{ since: '2026-12-22' }, ['q#q4', 'q#q5', 'q#q6']],
+		])('keeps only active questions never reviewed, with %o', (filter, sks) => {
+			expect(reviewRows(withReviews, filter).map((row) => row.sk)).toEqual(sks)
+		})
+	})
 })
 
 describe('parseApplyLine', () => {
@@ -122,6 +139,21 @@ describe('parseApplyLine', () => {
 		expect(parseApplyLine(JSON.stringify(edit))).toEqual({ row: edit })
 	})
 
+	it('reads an ok row, with or without a reason', () => {
+		const ok = { pk: 'entity#film:578', sk: 'q#q1', action: 'ok', hash: 'abc', updatedAt: null }
+		expect(parseApplyLine(JSON.stringify(ok))).toEqual({ row: ok })
+		expect(parseApplyLine(JSON.stringify({ ...ok, reason: 'Bien' }))).toEqual({ row: { ...ok, reason: 'Bien' } })
+	})
+
+	it.each([
+		[{ body: { kind: 'true-false', text: '¿Sí?', answer: true } }, 'ok: no body or difficulty'],
+		[{ difficulty: 'hard' }, 'ok: no body or difficulty'],
+		[{ hash: undefined }, 'hash: copy it from the export row'],
+	])('refuses an ok row with %o', (extra, problem) => {
+		const parsed = parseApplyLine(JSON.stringify({ pk: 'entity#film:578', sk: 'q#q1', action: 'ok', hash: 'abc', updatedAt: null, ...extra }))
+		expect('problems' in parsed && parsed.problems).toContain(problem)
+	})
+
 	it.each([
 		['not json', 'not JSON'],
 		['[1]', 'not an object'],
@@ -131,7 +163,7 @@ describe('parseApplyLine', () => {
 		[JSON.stringify({ ...good, reason: ' ' }), 'reason: required, up to 300 characters'],
 		[JSON.stringify({ ...good, hash: undefined }), 'hash: copy it from the export row'],
 		[JSON.stringify({ ...good, updatedAt: undefined }), 'updatedAt: copy it from the export row (null when it has none)'],
-		[JSON.stringify({ ...good, action: 'delete' }), 'action: edit or hide'],
+		[JSON.stringify({ ...good, action: 'delete' }), 'action: edit, hide or ok'],
 		[JSON.stringify({ ...good, difficulty: 'easy' }), 'hide: no body or difficulty'],
 		[JSON.stringify({ ...good, action: 'edit' }), 'edit: a body, a difficulty or both'],
 		[JSON.stringify({ ...good, action: 'edit', body: 'texto' }), 'body: an object'],
@@ -152,6 +184,20 @@ describe('unchangedSince', () => {
 })
 
 describe('reviewChange', () => {
+	it('marks an ok question as reviewed and changes nothing else, not even updatedAt', () => {
+		const before = question({ updatedAt: '2026-12-02T00:00:00.000Z' })
+		const { after, fields } = changed(reviewChange(before, applyRow(before, { action: 'ok', reason: undefined }), JAWS, NOW))
+		expect(fields).toEqual({ reviewedAt: NOW, reviewReason: 'ok' })
+		expect(after).toEqual({ ...before, reviewedAt: NOW, reviewReason: 'ok' })
+		expect(reviewDiff(before, after)).toEqual([])
+	})
+
+	it('marks a hidden question ok too, keeping it hidden', () => {
+		const before = question({ status: QuestionStatus.Hidden })
+		const { fields } = changed(reviewChange(before, applyRow(before, { action: 'ok' }), JAWS, NOW))
+		expect(fields).toEqual({ reviewedAt: NOW, reviewReason: 'ok' })
+	})
+
 	it('hides like the admin page and keeps what it replaced', () => {
 		const before = question()
 		const { after, fields } = changed(reviewChange(before, applyRow(before, { action: 'hide', reason: ' Dato falso ' }), JAWS, NOW))

@@ -6,7 +6,8 @@
 // pipeline copy made in between. Every change keeps the question's earlier body, difficulty and status in
 // `previous`, so it can be undone. Hiding is what the admin page's «Retirar» does (status `hidden`,
 // `updatedAt` now); an edit goes through the same body check as every other writer (validateBody), and a
-// question whose answer is the film may not name it (namesFilm, as the write step holds it).
+// question whose answer is the film may not name it (namesFilm, as the write step holds it). An `ok` only
+// marks the question reviewed, so the weekly `--unreviewed` export leaves it out from then on.
 
 import { questionHash } from './fingerprint.js'
 import { Difficulty, type Question, type QuestionBody, QuestionKind, QuestionPurpose, QuestionStatus, type QuestionType, type Source, validateBody } from './model.js'
@@ -54,6 +55,8 @@ export interface ReviewFilter {
 	film?: string
 	/** Only quotes still in English: no dubbed line yet */
 	englishQuotes?: boolean
+	/** Only active questions no review has looked at yet (no `reviewedAt`), for the weekly review */
+	unreviewed?: boolean
 }
 
 // Words that only one of the two languages uses often. Short shared ones («a», «no», «me») are left out.
@@ -168,6 +171,7 @@ function matches(question: Question, filter: ReviewFilter): boolean {
 		if (question.about !== about) return false
 	}
 	if (filter.englishQuotes && !isEnglishQuote(question)) return false
+	if (filter.unreviewed && (question.reviewedAt !== undefined || question.status !== QuestionStatus.Active)) return false
 	return true
 }
 
@@ -209,16 +213,17 @@ export function reviewRows(bank: { entities: EntityItem[]; questions: Question[]
 
 // ── Apply ───────────────────────────────────────────────────────────────────
 
-export type ReviewAction = 'edit' | 'hide'
+export type ReviewAction = 'edit' | 'hide' | 'ok'
 
-/** One decision the owner approved: a new body and/or difficulty, or hide it, and why */
+/** One decision the owner approved: a new body and/or difficulty, hide it, or fine as it is (`ok`), and why */
 export interface ApplyRow {
 	pk: string
 	sk: string
 	action: ReviewAction
 	body?: QuestionBody
 	difficulty?: Difficulty
-	reason: string
+	/** Required for an edit or a hide; an `ok` is stored with the reason «ok» */
+	reason?: string
 	/** From the export row, unchanged */
 	hash: string
 	updatedAt: string | null
@@ -249,16 +254,17 @@ export function parseApplyLine(text: string): { row: ApplyRow } | { problems: st
 	if (unknown.length) problems.push(`unknown fields: ${unknown.join(', ')}`)
 	if (typeof value.pk !== 'string' || !/^entity#[^#]+$/.test(value.pk)) problems.push('pk: entity#<id>')
 	if (typeof value.sk !== 'string' || !/^q#[^#]+$/.test(value.sk)) problems.push('sk: q#<id>')
-	if (!isText(value.reason) || (value.reason as string).length > REASON_MAX) problems.push(`reason: required, up to ${REASON_MAX} characters`)
+	const needsReason = value.action !== 'ok' || value.reason !== undefined
+	if (needsReason && (!isText(value.reason) || (value.reason as string).length > REASON_MAX)) problems.push(`reason: required, up to ${REASON_MAX} characters`)
 	if (!isText(value.hash)) problems.push('hash: copy it from the export row')
 	if (value.updatedAt !== null && !isText(value.updatedAt)) problems.push('updatedAt: copy it from the export row (null when it has none)')
 	if (value.difficulty !== undefined && !(Object.values(Difficulty) as unknown[]).includes(value.difficulty)) problems.push('difficulty: easy, medium or hard')
-	if (value.action === 'hide') {
-		if (value.body !== undefined || value.difficulty !== undefined) problems.push('hide: no body or difficulty')
+	if (value.action === 'hide' || value.action === 'ok') {
+		if (value.body !== undefined || value.difficulty !== undefined) problems.push(`${value.action}: no body or difficulty`)
 	} else if (value.action === 'edit') {
 		if (value.body === undefined && value.difficulty === undefined) problems.push('edit: a body, a difficulty or both')
 		if (value.body !== undefined && !isRecord(value.body)) problems.push('body: an object')
-	} else problems.push('action: edit or hide')
+	} else problems.push('action: edit, hide or ok')
 	return problems.length ? { problems } : { row: value as unknown as ApplyRow }
 }
 
@@ -272,7 +278,13 @@ export type ReviewFields = Partial<Pick<Question, 'body' | 'difficulty' | 'lang'
 
 /** The question after the row is applied and the fields that change, or why the row can't apply to it */
 export function reviewChange(before: Question, row: ApplyRow, entity: EntityItem | null, now: string): { after: Question; fields: ReviewFields } | { problem: string } {
-	const stamp = { updatedAt: now, reviewedAt: now, reviewReason: row.reason.trim(), previous: { body: before.body, difficulty: before.difficulty, status: before.status } }
+	// Looked at and fine: only marked, so the next weekly export skips it. Not `updatedAt`, which says the
+	// status or content changed (an import elsewhere would take this copy as newer for nothing).
+	if (row.action === 'ok') {
+		const fields: ReviewFields = { reviewedAt: now, reviewReason: 'ok' }
+		return { after: { ...before, ...fields }, fields }
+	}
+	const stamp = { updatedAt: now, reviewedAt: now, reviewReason: (row.reason ?? '').trim(), previous: { body: before.body, difficulty: before.difficulty, status: before.status } }
 	if (row.action === 'hide') {
 		if (before.status !== QuestionStatus.Active) return { problem: `already retired (${before.status})` }
 		const fields: ReviewFields = { status: QuestionStatus.Hidden, ...stamp }

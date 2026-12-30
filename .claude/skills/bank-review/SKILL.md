@@ -1,6 +1,6 @@
 ---
 name: bank-review
-description: Review and improve the question bank's questions on a stage together with the owner, in this conversation. Use when the owner asks to review, check, clean up or fix bank questions (trivia, quotes, emoji clues, soundtracks), or to dub the quotes still in English.
+description: Review and improve the question bank's questions on a stage together with the owner, in this conversation. Use when the owner asks for the weekly bank review, or to review, check, clean up or fix bank questions (trivia, quotes, emoji clues, soundtracks), or to dub the quotes still in English.
 ---
 
 # Reviewing the question bank
@@ -24,9 +24,21 @@ Claude's own, in the conversation.
 
 ## 1. Export
 
+**The weekly review** (the default when the owner just asks for "the review"): only the questions added
+in the last 7 days that no review has looked at yet. Work out the date 7 days before today:
+
 ```bash
-npm run quiz:review-export -- --stage prod <scratchpad>/review.jsonl [--since 2026-12-01] [--type trivia|quote|emoji-plot|soundtrack] [--film 578] [--english-quotes]
+npm run quiz:review-export -- --stage prod <scratchpad>/review.jsonl --unreviewed --since <today minus 7 days, YYYY-MM-DD>
 ```
+
+`--unreviewed` keeps only `active` questions with no `reviewedAt`. It combines with every other filter:
+
+```bash
+npm run quiz:review-export -- --stage prod <scratchpad>/review.jsonl [--unreviewed] [--since 2026-12-01] [--type trivia|quote|emoji-plot|soundtrack] [--film 578] [--english-quotes]
+```
+
+Without `--unreviewed` the export has every status and earlier reviews too; use that only when the
+owner asks for a wider pass.
 
 Read-only. One JSON row per question, grouped by entity: `pk`, `sk`, `about`, `title`, `originalTitle`,
 `year` (from the entity), `type`, `status`, `difficulty`, `purpose`, `lang`, `prompt`, `quality`, `body`,
@@ -38,8 +50,8 @@ questions are generated). `--english-quotes` keeps only quotes with no dubbed li
 
 Read the file in chunks (for example with `Read` and `offset`/`limit`), a film's questions together.
 Skip rows that are not `active`, and rows with a recent `reviewedAt` unless the owner asks for them.
-For each batch of **10 to 20 rows**, apply the rubric and show the owner a short table of **only the
-rows with a problem**:
+For each batch of **10 to 20 rows**, apply the rubric and show the owner a short table of **the rows with
+a problem**, followed by one line listing the rows you found fine (they become `ok` rows):
 
 | # | Film | Question (short) | Problem | Proposal | Sure? |
 | --- | --- | --- | --- | --- | --- |
@@ -47,7 +59,10 @@ rows with a problem**:
 | 7 | Matrix (1999) | «🕶️💊🐇» | Literal, plot too obvious | edit: difficulty easy | medium |
 | 9 | … | … | Fact not confirmable | hide | low |
 
-Then **wait** for the owner: they approve all, some, or change a proposal. Only then go on.
+Fine: #1, #2, #4–6, #8, #10–15 → `ok`.
+
+Then **wait** for the owner: they approve all, some, or change a proposal (or move a "fine" row to a
+proposal). Only then go on.
 
 ### The rubric
 
@@ -80,15 +95,21 @@ Then **wait** for the owner: they approve all, some, or change a proposal. Only 
 
 ## 3. Apply
 
-Write the approved rows, and only those, to `<scratchpad>/apply-<batch>.jsonl`, one JSON object per line:
+Write the batch's approved rows, and only those, to `<scratchpad>/apply-<batch>.jsonl`, one JSON object
+per line: the approved edits and hides, **and an `ok` row for every reviewed row the owner accepted as
+fine**, so it is marked reviewed and the next weekly `--unreviewed` export leaves it out. A row the owner
+left undecided gets no line at all (it comes back next week).
 
 ```json
+{"pk":"entity#film:578","sk":"q#…","action":"ok","hash":"…","updatedAt":null}
 {"pk":"entity#film:578","sk":"q#…","action":"edit","body":{…the whole new body…},"difficulty":"medium","reason":"Opción que delata el título","hash":"…","updatedAt":null}
 {"pk":"entity#film:603","sk":"q#…","action":"hide","reason":"Dato no comprobable","hash":"…","updatedAt":"2026-12-20T…"}
 ```
 
-- `action`: `edit` (a whole new `body` of the same kind, a `difficulty`, or both) or `hide`.
-- `reason`: short, in Spanish, up to 300 characters. It is stored as `reviewReason`.
+- `action`: `edit` (a whole new `body` of the same kind, a `difficulty`, or both), `hide`, or `ok` (fine
+  as it is: no `body` or `difficulty`).
+- `reason`: short, in Spanish, up to 300 characters, stored as `reviewReason`. Required for `edit` and
+  `hide`; an `ok` needs none and is stored with the reason «ok».
 - `hash` and `updatedAt`: copied **unchanged** from the export row. The write is refused if either has
   changed since (an admin edit, a vote that hid it), so a review never clobbers someone else's change.
 - A soundtrack's body can't be edited (the clip comes from the provider): only its difficulty, or hide.
@@ -106,7 +127,9 @@ end and the run still exits 0: fix the row or drop it, and tell the owner.
 
 What a write does: hiding is the admin page's «Retirar» (status `hidden`, `updatedAt` now); an edit
 updates only the body, difficulty and fingerprint, so votes counted meanwhile are kept. Both record
-`reviewedAt` and `reviewReason` and keep the earlier body, difficulty and status in `previous`.
+`reviewedAt` and `reviewReason` and keep the earlier body, difficulty and status in `previous`. An `ok`
+only sets `reviewedAt` and `reviewReason: "ok"` (not `updatedAt`, not `previous`), with the same
+unchanged-since-export guard.
 **Undo:** an edit row whose `body` and `difficulty` are the ones in `previous` (with the current `hash` and
 `updatedAt` from a fresh export); a hidden question is restored on the admin page («Restaurar»).
 
