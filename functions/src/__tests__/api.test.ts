@@ -332,21 +332,19 @@ describe('the soundtrack lookup', () => {
 		},
 	]
 
-	it('gives the screen a track from iTunes, searched by the film, not by a term the client chose', async () => {
+	it('asks iTunes by the film, not by a term the client chose, and plays none of its tracks before they are judged', async () => {
 		fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ results: ALIEN }), { status: 200 }))
 		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'id=348&title=Alien&year=1979' })
 		expect(status).toBe(200)
-		expect(data.track).toMatchObject({ provider: 'itunes', id: '42', previewUrl: ALIEN[0].previewUrl, link: ALIEN[0].trackViewUrl })
+		expect({ track: data.track, question: data.question }).toEqual({ track: null, question: null })
 		const [url] = fetchMock.mock.calls[0] as unknown as [string]
 		expect(new URL(url).searchParams.get('term')).toBe('Alien soundtrack')
 	})
 
-	it('keeps the track in the bank, so the next game gets it without asking iTunes', async () => {
+	it('keeps the track in the bank, so the next game asks iTunes nothing, and plays it only once the nightly judging gives it a fame', async () => {
 		const { status, data } = await call('GET', '/soundtrack', { token: await hostToken(), query: 'id=348&title=Alien&year=1979' })
 		expect(status).toBe(200)
-		expect(data.track).toMatchObject({ provider: 'itunes', id: '42', previewUrl: ALIEN[0].previewUrl })
-		// The bank question the track is, for the votes on the turn at the end of the game
-		expect(data.question).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]+$/))
+		expect(data.track).toBeNull()
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -359,7 +357,7 @@ describe('the soundtrack lookup', () => {
 	})
 
 	it.each([
-		['a track from the bank', 'id=348&title=Alien&year=1979', null, { outcome: 'bank-hit' }],
+		['kept tracks waiting for their fame', 'id=348&title=Alien&year=1979', null, { outcome: 'unjudged' }],
 		['iTunes refusing the lookup', 'id=2&title=Otra&year=1979', 403, { outcome: 'error', error: 'iTunes answered 403' }],
 		['no track anywhere', 'id=3&title=Otra&year=1979', 200, { outcome: 'none' }],
 	])('logs one line per lookup for %s, with the film and no token', async (_, query, itunesStatus, outcome) => {

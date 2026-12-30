@@ -130,13 +130,12 @@ export function pickStoredTrack(tracks: StoredTrack[]): StoredTrack | null {
 	return [...tracks].sort(rank)[0] ?? null
 }
 
-const judged = (track: StoredTrack) => track.fame !== undefined || !!track.manual
-
 /**
- * Whether the track may play once its film is judged: the admin's switch when set, else a fame of 1 or
- * more. A track kept after the judging has no fame yet and plays, as a fame of 1, until it is judged.
+ * Whether the track may play: the admin's switch when set, else a fame of 1 or more. A track never judged
+ * never plays, however it was kept: an iTunes ranking alone kept obscure score cues for new films (Total
+ * Recall, 2026-12-30), so the nightly judging (newSoundtracks.ts) gives every new track a fame first.
  */
-const playable = (track: StoredTrack) => track.playable ?? (track.fame ?? 1) >= 1
+const playable = (track: StoredTrack) => track.playable ?? (track.fame !== undefined && track.fame >= 1)
 
 /** Its weight in the draw: its fame (at least 1, for a track an admin switched on) × the players' votes, as every bank question's */
 export function trackWeight(track: StoredTrack): number {
@@ -144,12 +143,10 @@ export function trackWeight(track: StoredTrack): number {
 }
 
 /**
- * The track a film's turn plays. Once any of its tracks is judged, a draw among the playable ones weighted
- * by `trackWeight`, so a film with two hits plays both and a fame-0 cue never; null when none may play.
- * Before that, the kept order (`pickStoredTrack`), so the bank plays as it did until the judging runs.
+ * The track a film's turn plays: a draw among the playable ones weighted by `trackWeight`, so a film with
+ * two hits plays both and a fame-0 cue never; null when none may play, as while none is judged.
  */
 export function drawStoredTrack(tracks: StoredTrack[], random: () => number): StoredTrack | null {
-	if (!tracks.some(judged)) return pickStoredTrack(tracks)
 	// A fixed order, so the same random number draws the same track on every screen and in the tests
 	const open = tracks.filter(playable).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
 	const total = open.reduce((sum, track) => sum + trackWeight(track), 0)
@@ -161,21 +158,24 @@ export function drawStoredTrack(tracks: StoredTrack[], random: () => number): St
 	return open.at(-1) ?? null
 }
 
-/** The ids of the film's tracks a turn may play: the playable ones once judged, else the one `pickStoredTrack` plays (for the admin page) */
+/** The ids of the film's tracks a turn may play (for the admin page) */
 export function playingIds(tracks: StoredTrack[]): Set<string> {
-	if (!tracks.some(judged)) return new Set(tracks.length ? [(pickStoredTrack(tracks) as StoredTrack).id] : [])
 	return new Set(tracks.filter(playable).map((track) => track.id))
 }
 
-/** Where a lookup's track came from, for the API's log: a failed provider call is otherwise silent */
-export type SoundtrackOutcome = { outcome: 'bank-hit' | 'provider-hit' | 'none' | 'off' } | { outcome: 'error'; error: string }
+/**
+ * Where a lookup's track came from, for the API's log: a failed provider call is otherwise silent.
+ * `provider-hit`: tracks found and kept, none played yet; `unjudged`: kept tracks wait for their fame;
+ * `off`: every kept track is judged unplayable.
+ */
+export type SoundtrackOutcome = { outcome: 'bank-hit' | 'provider-hit' | 'none' | 'off' | 'unjudged' } | { outcome: 'error'; error: string }
 
 /**
- * A track for the film's turn, with the id of the bank question it is stored as (null when it couldn't
- * be kept): from the bank when it has some, else from the provider, keeping all it finds. A track played from the bank counts as shown, for the bank's numbers.
- * The bank only saves calls: a bank that can't be read or written still lets the turn play. A film whose
- * kept tracks are all judged unplayable (fame 0, or switched off) has no turn ('off'): asking the provider
- * again would only find and keep the same tracks.
+ * A track for the film's turn, with the id of the bank question it is stored as: a playable one from the
+ * bank, which counts as shown, for the bank's numbers. A film with no kept track asks the provider and
+ * keeps all it finds, but plays none of them: they wait for the nightly judging. A film with kept tracks
+ * never asks the provider again, whether they wait for their fame ('unjudged') or are all judged
+ * unplayable ('off'): it would only find and keep the same tracks.
  */
 export async function findSoundtrack(
 	film: BankFilm,
@@ -187,12 +187,13 @@ export async function findSoundtrack(
 		random: () => number
 		report?: (outcome: SoundtrackOutcome) => void
 	},
-): Promise<{ track: SoundtrackTrack; question: string | null } | null> {
+): Promise<{ track: SoundtrackTrack; question: string } | null> {
 	const about = `film:${film.id}`
 	const stored = await deps.store.questions(about).then(storedTracks, (): StoredTrack[] => [])
 	const kept = drawStoredTrack(stored, deps.random)
 	if (stored.length && !kept) {
-		deps.report?.({ outcome: 'off' })
+		const waiting = stored.some((track) => track.fame === undefined && !track.manual)
+		deps.report?.({ outcome: waiting ? 'unjudged' : 'off' })
 		return null
 	}
 	if (kept) {
@@ -205,13 +206,7 @@ export async function findSoundtrack(
 		failure = error instanceof Error ? error.message : String(error)
 		return []
 	})
-	// The first track's question id, when it was kept: the one the game plays, and votes on
-	let question: string | null = null
-	for (const [i, track] of tracks.entries()) {
-		const stored = soundtrackQuestion(film, track, deps)
-		const kept = await deps.store.putQuestion(stored).catch(() => false)
-		if (i === 0 && kept) question = stored.id
-	}
+	for (const track of tracks) await deps.store.putQuestion(soundtrackQuestion(film, track, deps)).catch(() => false)
 	deps.report?.(failure !== null ? { outcome: 'error', error: failure } : { outcome: tracks.length ? 'provider-hit' : 'none' })
-	return tracks[0] ? { track: tracks[0], question } : null
+	return null
 }
