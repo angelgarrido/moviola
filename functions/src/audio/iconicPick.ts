@@ -52,6 +52,8 @@ export interface FameOptions {
 	write: boolean
 	/** Judge again tracks already judged with today's prompt (never a manual one) */
 	redo?: boolean
+	/** Called as each film is done, so a long run can show its progress instead of staying silent */
+	onResult?: (result: FameResult) => void
 }
 
 /** What says whether a track still needs a verdict, as a stored question or a scanned item has it */
@@ -79,22 +81,26 @@ const trackLine = (track: StoredTrack, i: number) => `${i + 1}. «${track.track.
  */
 export async function judgeTrackFame(films: BankFilm[], deps: FameDeps, options: FameOptions): Promise<FameSummary> {
 	const summary: FameSummary = { results: [], usage: emptyUsage() }
+	const record = (result: FameResult) => {
+		summary.results.push(result)
+		options.onResult?.(result)
+	}
 	for (const film of films) {
 		const about = `film:${film.id}`
 		const questions = await deps.store.questions(about)
 		const tracks = storedTracks(questions)
 		if (!tracks.length) {
-			summary.results.push({ film: film.id, outcome: 'no-tracks' })
+			record({ film: film.id, outcome: 'no-tracks' })
 			continue
 		}
 		const byId = new Map(questions.map((question) => [question.id, question]))
 		const unset = tracks.filter((track) => !track.manual)
 		if (!unset.length) {
-			summary.results.push({ film: film.id, outcome: 'manual' })
+			record({ film: film.id, outcome: 'manual' })
 			continue
 		}
 		if (!unset.some((track) => needsFame(byId.get(track.id) as Question, options))) {
-			summary.results.push({ film: film.id, outcome: 'already' })
+			record({ film: film.id, outcome: 'already' })
 			continue
 		}
 		// Every track that isn't manual, judged together: the fame is relative to the film's other pieces
@@ -113,7 +119,7 @@ export async function judgeTrackFame(films: BankFilm[], deps: FameDeps, options:
 				summary.stopped = 'disabled'
 				break
 			}
-			summary.results.push({ film: film.id, outcome: result.reason === 'invalid' ? 'invalid' : 'failed' })
+			record({ film: film.id, outcome: result.reason === 'invalid' ? 'invalid' : 'failed' })
 			continue
 		}
 		summary.usage = addUsage(summary.usage, result)
@@ -126,7 +132,7 @@ export async function judgeTrackFame(films: BankFilm[], deps: FameDeps, options:
 			}
 			await deps.store.recordSpend({ entity: about, day: dayOf(deps.now()), costUsd: estimateCostUsd(addUsage(emptyUsage(), result)), questions: 0 })
 		}
-		summary.results.push({ film: film.id, outcome: options.write ? 'judged' : 'sampled', verdicts })
+		record({ film: film.id, outcome: options.write ? 'judged' : 'sampled', verdicts })
 	}
 	return summary
 }

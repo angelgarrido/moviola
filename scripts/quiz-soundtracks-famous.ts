@@ -26,6 +26,7 @@ import { addFamousSongs, estimateFamousCostUsd, type FamousResult, famousPrompt,
 import { ITUNES_PACE, paced } from '../functions/src/audio/pace'
 import { dynamoStore } from '../functions/src/quiz/dynamoStore'
 import { anthropicProvider } from '../functions/src/quiz/llm/anthropic'
+import { progressLine } from '../functions/src/quiz/progress'
 import { promptLoader } from '../functions/src/quiz/prompts'
 import { stopGate } from '../functions/src/quiz/spend'
 import { estimateCostUsd } from '../functions/src/quiz/usage'
@@ -165,15 +166,3 @@ if (summary.stopped) {
 	process.exitCode = 1
 }
 console.log(`Spent: about $${estimateCostUsd(summary.usage).toFixed(4)}${sample ? ' (not booked: a sample writes nothing)' : ''}`)
-
-/** «[12/475, 3%] 463 left, about 1 h 52 min more, ends about 11:48», from the pace so far */
-function progressLine(done: number, total: number, elapsedMs: number, at: Date): string {
-	const left = total - done
-	const percent = Math.floor((done / total) * 100)
-	if (!left) return `[${done}/${total}, 100%] done`
-	const remainingMs = (elapsedMs / done) * left
-	const minutes = Math.round(remainingMs / 60_000)
-	const more = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`
-	const ends = new Date(at.getTime() + remainingMs).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
-	return `[${done}/${total}, ${percent}%] ${left} left, about ${more} more, ends about ${ends}`
-}

@@ -121,6 +121,17 @@ describe("the model judges the fame of a film's kept tracks", () => {
 		expect(needsFame(marks, options)).toBe(expected)
 	})
 
+	it('reports each film as soon as it is done, in order, with the same result the summary keeps', async () => {
+		const { deps } = await setup(ROCKY_ANSWER)
+		const seen: [number, string][] = []
+		const summary = await judgeTrackFame([{ ...ROCKY, id: 1 }, ROCKY], deps, { write: true, onResult: (result) => seen.push([result.film, result.outcome]) })
+		expect(seen).toEqual([
+			[1, 'no-tracks'],
+			[ROCKY.id, 'judged'],
+		])
+		expect(summary.results.map((result) => [result.film, result.outcome])).toEqual(seen)
+	})
+
 	it('reports a film with no kept track without a call', async () => {
 		const { provider, deps } = await setup(ROCKY_ANSWER)
 		expect((await judgeTrackFame([{ ...ROCKY, id: 1 }], deps, { write: true })).results).toEqual([{ film: 1, outcome: 'no-tracks' }])

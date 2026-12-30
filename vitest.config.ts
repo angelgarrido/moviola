@@ -54,6 +54,7 @@ export default defineConfig({
 				'functions/src/topics.ts',
 				'functions/src/quiz/model.ts',
 				'functions/src/quiz/text.ts',
+				'functions/src/quiz/progress.ts',
 				'functions/src/quiz/robots.ts',
 				'functions/src/quiz/ranking.ts',
 				'functions/src/quiz/queries.ts',

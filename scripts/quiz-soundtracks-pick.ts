@@ -17,9 +17,10 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb'
 import { Resource } from 'sst'
 import type { BankFilm } from '../functions/src/audio/bank'
-import { estimateFameCostUsd, type FameMarks, famePrompt, judgeTrackFame, needsFame } from '../functions/src/audio/iconicPick'
+import { estimateFameCostUsd, type FameMarks, type FameResult, famePrompt, judgeTrackFame, needsFame } from '../functions/src/audio/iconicPick'
 import { dynamoStore } from '../functions/src/quiz/dynamoStore'
 import { anthropicProvider } from '../functions/src/quiz/llm/anthropic'
+import { progressLine } from '../functions/src/quiz/progress'
 import { promptLoader } from '../functions/src/quiz/prompts'
 import { stopGate } from '../functions/src/quiz/spend'
 import { estimateCostUsd } from '../functions/src/quiz/usage'
@@ -97,6 +98,23 @@ for (const id of targets) {
 }
 
 const now = () => new Date()
+const names = new Map(bankFilms.map((film) => [film.id, film.title]))
+const failures: string[] = []
+const started = Date.now()
+let done = 0
+// Each film is printed as soon as it is judged, with how far the run is and when it should end
+const report = (result: FameResult) => {
+	done++
+	const name = `film:${result.film} ${names.get(result.film) ?? ''}`
+	if (!result.verdicts) {
+		console.log(`${name}: ${result.outcome}`)
+		if (result.outcome === 'invalid' || result.outcome === 'failed') failures.push(`${name}: ${result.outcome === 'invalid' ? 'the answer did not give one 0–3 per track' : 'the model call failed'}`)
+	} else {
+		console.log(`${name}:`)
+		for (const verdict of result.verdicts) console.log(`  ${verdict.fame}${verdict.fame === 0 ? ' (not played)' : ''}  «${verdict.title}» — ${verdict.artist}: ${verdict.reason}`)
+	}
+	console.log(progressLine(done, bankFilms.length, Date.now() - started, new Date()))
+}
 const summary = await judgeTrackFame(
 	bankFilms,
 	{
@@ -109,20 +127,8 @@ const summary = await judgeTrackFame(
 		},
 		now,
 	},
-	{ write: !sample, redo },
+	{ write: !sample, redo, onResult: report },
 )
-const names = new Map(bankFilms.map((film) => [film.id, film.title]))
-const failures: string[] = []
-for (const result of summary.results) {
-	const name = `film:${result.film} ${names.get(result.film) ?? ''}`
-	if (!result.verdicts) {
-		console.log(`${name}: ${result.outcome}`)
-		if (result.outcome === 'invalid' || result.outcome === 'failed') failures.push(`${name}: ${result.outcome === 'invalid' ? 'the answer did not give one 0–3 per track' : 'the model call failed'}`)
-		continue
-	}
-	console.log(`${name}:`)
-	for (const verdict of result.verdicts) console.log(`  ${verdict.fame}${verdict.fame === 0 ? ' (not played)' : ''}  «${verdict.title}» — ${verdict.artist}: ${verdict.reason}`)
-}
 const count = (outcome: string) => summary.results.filter((result) => result.outcome === outcome).length
 // A failed film keeps no verdict, so the next run tries it again: not a script error
 if (failures.length) {
