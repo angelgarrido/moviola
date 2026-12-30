@@ -35,6 +35,8 @@ export interface RunItem {
 	misses: number
 	/** Not searched again before this date, unless the admin asks */
 	exhaustedUntil?: string
+	/** The film had fewer TMDB votes than the collect floor (`MIN_VOTES`) when it last came: nothing was spent on it */
+	belowFloor?: { votes: number; floor: number }
 	queuedAt?: string
 	lastRunAt?: string
 	pagesRead: number

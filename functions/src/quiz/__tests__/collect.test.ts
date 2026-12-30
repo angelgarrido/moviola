@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type CollectDeps, collectEntity } from '../collect'
+import { type CollectDeps, collectEntity, MIN_VOTES } from '../collect'
 import { LlmLimitError } from '../llm/limits'
 import type { LlmRequest, SearchRequest } from '../llm/provider'
 import { EntityKind, QuestionKind, Topic } from '../model'
@@ -24,7 +24,7 @@ const PAGES: Record<string, { status: number; body: string }> = {
 
 const FACT = { about: 'film:578', statement: 'El tiburón mecánico de «Tiburón» se llamaba Bruce.', topic: Topic.Production, interest: 4, refersTo: '1975', timeSensitive: false, citesSite: '' }
 
-function setup(options: { search?: string[]; facts?: unknown[]; settings?: Record<string, unknown>; searchFails?: boolean; modelFails?: boolean } = {}) {
+function setup(options: { search?: string[]; facts?: unknown[]; settings?: Record<string, unknown>; searchFails?: boolean; modelFails?: boolean; votes?: number } = {}) {
 	const store = memoryStore(options.settings)
 	const provider = scriptedProvider({
 		byPrompt: (request: LlmRequest) => {
@@ -59,7 +59,7 @@ function setup(options: { search?: string[]; facts?: unknown[]; settings?: Recor
 			fetched.push(url)
 			return PAGES[url] ?? { status: 404, body: '' }
 		},
-		resolveFilm: async (tmdbId) => (tmdbId === 578 ? { film: JAWS, related: [SPIELBERG] } : null),
+		resolveFilm: async (tmdbId) => (tmdbId === 578 ? { film: JAWS, related: [SPIELBERG], votes: options.votes ?? 11_000 } : null),
 		resolvePerson: async (tmdbId) => (tmdbId === 488 ? { person: { ...SPIELBERG, year: 1946, tmdbId: 488, related: ['film:578', 'film:329'] }, related: [JAWS, JURASSIC] } : null),
 		queueWrite: async (job) => void writes.push(job),
 		now: clock(),
@@ -182,6 +182,33 @@ describe('collecting facts and quotes for a film', () => {
 	])('skips %s', async (_, entity) => {
 		const { deps } = setup()
 		expect(await collectEntity({ entity, trigger: 'game' }, deps)).toEqual({ outcome: 'unknown' })
+	})
+
+	describe('a film too little known for a party: below the TMDB votes floor', () => {
+		it('is skipped before any paid call, and rested, so neither the nightly job nor the next game retries it', async () => {
+			const { store, provider, deps, fetched, writes } = setup({ votes: MIN_VOTES - 1 })
+			expect(await collectEntity({ entity: 'film:578', trigger: 'seed' }, deps)).toEqual({ outcome: 'obscure', votes: MIN_VOTES - 1 })
+			expect(provider.searches).toHaveLength(0)
+			expect(provider.requests).toHaveLength(0)
+			expect(fetched).toEqual([])
+			expect(writes).toEqual([])
+			expect(store.data.entities.has('film:578')).toBe(false)
+			const run = store.data.runs.get('film:578')
+			expect(run).toMatchObject({ status: RunStatus.Done, misses: 0, belowFloor: { votes: MIN_VOTES - 1, floor: MIN_VOTES }, exhaustedUntil: '2027-03-27T10:00:00.000Z' })
+			expect(await store.waitingRuns(10)).toEqual([])
+			expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toEqual({ outcome: 'exhausted' })
+		})
+
+		it('an admin run is still held to the floor: it is about the film, not about when it ran', async () => {
+			const { provider, deps } = setup({ votes: 12 })
+			expect(await collectEntity({ entity: 'film:578', trigger: 'admin' }, deps)).toEqual({ outcome: 'obscure', votes: 12 })
+			expect(provider.searches).toHaveLength(0)
+		})
+
+		it('a film right at the floor is collected', async () => {
+			const { deps } = setup({ votes: MIN_VOTES })
+			expect(await collectEntity({ entity: 'film:578', trigger: 'game' }, deps)).toMatchObject({ outcome: 'done', facts: 1 })
+		})
 	})
 
 	it('reads at most eight fact pages per run, keeping the other two for quotes', async () => {

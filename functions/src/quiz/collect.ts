@@ -29,6 +29,16 @@ export const STOCK_FACTS = 10
 const MIN_TEXT = 200
 /** Days an entity rests after runs that found nothing: the first time, the second, and from then on */
 const REST_DAYS = [30, 90, 180]
+/**
+ * TMDB votes a film needs before anything is spent on it. 200 is the lowest any game deck asks
+ * (`minVotes` of Pixar, Marvel Studios and Studio Ghibli in web/src/categories.ts; «Cine español» asks
+ * 300, every other deck 800), so the floor never skips a film a game can deal. It keeps out the least
+ * known of the early shorts the year lists bring in (1904–1912); the classics a party knows are far above
+ * it («Viaje a la Luna», «Nosferatu», «Metrópolis», «El chico» and «Casablanca» have thousands of votes).
+ */
+export const MIN_VOTES = 200
+/** Days a film below the floor rests: votes grow slowly, and a newly released film gets another look after this */
+const BELOW_FLOOR_REST_DAYS = 90
 
 export interface CollectJob {
 	/** `film:<tmdb id>` or `person:<tmdb id>` */
@@ -46,7 +56,8 @@ export interface CollectDeps {
 	router: RouterDeps
 	/** The status and body of a URL; null when it could not be fetched at all */
 	fetchText(url: string): Promise<{ status: number; body: string } | null>
-	resolveFilm(tmdbId: number): Promise<{ film: EntityItem; related: EntityItem[] } | null>
+	/** A film, the entities above it, and its TMDB vote count */
+	resolveFilm(tmdbId: number): Promise<{ film: EntityItem; related: EntityItem[]; votes: number } | null>
 	/** A person and their best known films */
 	resolvePerson(tmdbId: number): Promise<{ person: EntityItem; related: EntityItem[] } | null>
 	queueWrite(job: WriteJob): Promise<void>
@@ -63,6 +74,8 @@ export type CollectSummary =
 	| { outcome: 'failed' }
 	/** Enough good facts were waiting: the write step was queued with them, and nothing was read */
 	| { outcome: 'stock'; facts: number }
+	/** The film has fewer TMDB votes than `MIN_VOTES`: nothing is searched, and it rests */
+	| { outcome: 'obscure'; votes: number }
 	| { outcome: 'done'; pages: number; facts: number; corroborated: number; quotes: number; usage: Usage; costUsd: number }
 
 const isQuoteSite = (site: string) => site.endsWith('wikiquote.org')
@@ -146,13 +159,27 @@ async function collectSteps(job: CollectJob, deps: CollectDeps, spent: { usage: 
 		return { outcome: 'stock', facts: stock.length }
 	}
 
-	const resolved =
+	// `votes` is a film's only: a person has no floor
+	const resolved: { entity: EntityItem; related: EntityItem[]; votes?: number } | null =
 		kind === EntityKind.Film
-			? await deps.resolveFilm(tmdbId).then((found) => found && { entity: found.film, related: found.related })
+			? await deps.resolveFilm(tmdbId).then((found) => found && { entity: found.film, related: found.related, votes: found.votes })
 			: await deps.resolvePerson(tmdbId).then((found) => found && { entity: found.person, related: found.related })
 	if (!resolved) {
 		await store.putRun({ ...run, status: RunStatus.Failed, lastRunAt: now.toISOString() })
 		return { outcome: 'unknown' }
+	}
+	// Before the first paid call (the searches). Done, not waiting, so the nightly job leaves it; rested, so a
+	// game or a seed doesn't bring it back every time. Held to the floor even when the admin asks: it is about
+	// the film, not about when it last ran.
+	if (resolved.votes !== undefined && resolved.votes < MIN_VOTES) {
+		await store.putRun({
+			...run,
+			status: RunStatus.Done,
+			lastRunAt: now.toISOString(),
+			belowFloor: { votes: resolved.votes, floor: MIN_VOTES },
+			exhaustedUntil: addDays(now, BELOW_FLOOR_REST_DAYS),
+		})
+		return { outcome: 'obscure', votes: resolved.votes }
 	}
 	// `film` is the entity collected, a film or a person; the steps below don't tell them apart
 	const film = resolved.entity
