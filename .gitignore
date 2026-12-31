@@ -14,3 +14,7 @@ coverage
 # Claude Code: personal local settings, and the worktrees its agents create
 .claude/settings.local.json
 .claude/worktrees/
+
+# Generated locally: SST writes web/sst-env.d.ts (web does not read it), quiz:seed writes the seed file
+web/sst-env.d.ts
+seed.jsonl
