@@ -747,18 +747,23 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		// Nobody can guess any more, so the room may know which film it was; the year is still to place
 		const placeTitle = p.title ? `<p class="place-title">«${esc(p.title)}»</p>${trackHtml(s.solution?.track)}` : ''
 		const aimLabel = aimed && 'label' in aimed ? aimed.label : ''
-		if (!can) {
-			// The whole line at a glance, with the gap the team is pointing at
+		// Just placed: the gap shows its verdict for a moment, on every screen, and takes no more taps
+		const verdict = p.result ? (p.result.ok ? 'ok' : 'ko') : ''
+		const verdictMark = p.result ? (p.result.ok ? '✓' : '✗') : '?'
+		if (!can || p.result) {
+			// The whole line at a glance, with the gap the team is pointing at and the years either side of it lit
+			const aimedAt = p.line.findIndex((item) => 'slot' in item && item.slot === p.aim)
 			const row = p.line
-				.map((item) =>
+				.map((item, i) =>
 					'card' in item
-						? `<div class="chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
-						: `<div class="mark${item.slot === p.aim ? ' aimed' : ''}">${item.slot === p.aim ? '<i>?</i>' : ''}</div>`,
+						? `<div class="chip${aimedAt >= 0 && Math.abs(i - aimedAt) === 1 ? ' near' : ''}"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
+						: `<div class="mark${item.slot === p.aim ? ` aimed ${verdict}` : ''}">${item.slot === p.aim ? `<i>${verdictMark}</i>` : ''}</div>`,
 				)
 				.join('')
+			const who = p.result ? '' : `<p class="muted">Coloca <b style="color:${actor.color}">${esc(actor.name)}</b>${actor.pads && ctx.role !== 'pad' ? ' desde su mando' : ''}.</p>`
 			return `${placeTitle}<p class="${p.tone}">${esc(p.msg)}</p>
-				<p class="muted">Coloca <b style="color:${actor.color}">${esc(actor.name)}</b>${actor.pads && ctx.role !== 'pad' ? ' desde su mando' : ''}.</p>
-				${aimLabel ? `<p class="aim-label" style="--c:${actor.color}">¿${esc(aimLabel)}?</p>` : ''}
+				${who}
+				${aimLabel ? `<p class="aim-label ${verdict}" style="--c:${actor.color}">${p.result ? `${verdictMark} ${esc(aimLabel)}` : `¿${esc(aimLabel)}?`}</p>` : ''}
 				<div class="line-row" style="--c:${actor.color}">${row}</div>`
 		}
 		const line = p.line
@@ -772,12 +777,39 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			p.aim != null
 				? actButton(actor.id, 'slot', 'Colocar aquí', 'primary wide', `data-i="${p.aim}"`)
 				: '<p class="muted">Tocad un hueco para elegirlo; la pantalla lo enseña a todos antes de colocar.</p>'
-		// «No lo sé» above the line, away from the gaps, so a tap meant for a gap never skips the card
+		// «No lo sé» above the line, away from the gaps, so a tap meant for a gap never skips the card.
+		// `data-line`: whose line this is, so a repaint keeps its scroll only for the same line
 		return `${placeTitle}<p class="${p.tone}">${esc(p.msg)}</p>
 			<p class="muted">${esc(p.help)}</p>
 			<div class="row">${actButton(actor.id, 'skip', 'No lo sé', 'ghost')}</div>
-			<div class="strip" style="--c:${actor.color}">${line}</div>
+			<div class="strip" data-line="${s.turn}:${s.kind}:${actor.id}" style="--c:${actor.color}">${line}</div>
 			${confirm}`
+	}
+
+	/**
+	 * In the reveal, each team's try at placing the card: its line with the card where it belongs, and
+	 * where the team put it when that was wrong. The year is public by now.
+	 */
+	function attemptsHtml(s: Snapshot) {
+		const r = s.reveal!
+		return (r.attempts ?? [])
+			.map((attempt) => {
+				const team = s.teams[attempt.team]
+				if (!team) return ''
+				const belongs = attempt.ok && attempt.slot != null ? attempt.slot : attempt.line.filter((card) => card.year <= r.year).length
+				const chip = (year: number, title: string, cls = '') => `<div class="chip${cls}"><b>${year}</b><small>${esc(title)}</small></div>`
+				const items: string[] = []
+				for (let i = 0; i <= attempt.line.length; i++) {
+					if (!attempt.ok && attempt.slot === i) items.push('<div class="mark aimed ko"><i>✗</i></div>')
+					if (i === belongs) items.push(chip(r.year, r.title, attempt.ok ? ' new ok' : ' new'))
+					const card = attempt.line[i]
+					if (card) items.push(chip(card.year, card.title))
+				}
+				const said = attempt.slot == null ? 'no la colocó' : attempt.ok ? 'la colocó bien' : 'la puso en ✗; su sitio es el resaltado'
+				return `<div class="attempt"><p class="muted"><b style="color:${team.color}">${esc(team.name)}</b> ${said}</p>
+					<div class="line-row" style="--c:${team.color}">${items.join('')}</div></div>`
+			})
+			.join('')
 	}
 
 	/**
@@ -826,6 +858,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return `<div class="reveal">${r.poster ? `<img alt="" src="${imageUrl(r.poster, 'w185')}">` : ''}
 			<div><h2>${esc(r.title)}</h2>${akaHtml(r.original)}<p class="muted">Estrenada en ${r.year}${r.saga ? ` · ${esc(r.saga)}` : ''}</p>
 			${r.log.map((line) => `<p class="${line.tone}">${esc(line.text)}</p>`).join('')}</div></div>
+			${attemptsHtml(s)}
 			${canNext ? actButton(owner.id, 'next', r.last ? 'Ver resultado' : 'Siguiente turno', `primary wide${auto.cls}`, `${auto.button} data-at="reveal"`) : ''}
 			${auto.wait}`
 	}
@@ -836,6 +869,22 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		return `<div class="clap"><div class="clap-top"></div><div class="clap-body"><small>Escena ${s.turn + 1} · le toca a</small><strong style="color:${actor.color}">${esc(actor.name)}</strong></div></div>
 			${mine(actor) ? actButton(actor.id, 'ready', '¡Acción!', `primary wide${auto.cls}`, auto.button) : `<p class="status">${s.autoPress?.paused === false ? `${esc(actor.name)} empieza en un momento…` : `Esperando a que ${esc(actor.name)} diga acción…`}</p>`}
 			${auto.wait}`
+	}
+
+	/**
+	 * The phone's timeline scrolls in its own box, and every tap on a gap repaints it: without this it
+	 * would jump back to the top, away from the gap just chosen. Then the chosen gap is kept in view.
+	 */
+	function keepStripScroll(before: { line?: string; top: number } | null) {
+		const strip = root.querySelector<HTMLElement>('#controls .strip')
+		if (!strip) return
+		if (before && before.line === strip.dataset.line) strip.scrollTop = before.top
+		const aimed = strip.querySelector<HTMLElement>('.aimed')
+		if (!aimed) return
+		const box = strip.getBoundingClientRect()
+		const gap = aimed.getBoundingClientRect()
+		if (gap.top < box.top) strip.scrollTop -= box.top - gap.top
+		else if (gap.bottom > box.bottom) strip.scrollTop += gap.bottom - box.bottom
 	}
 
 	function renderControls(s: Snapshot) {
@@ -853,7 +902,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const step = ctx.role === 'pad' && !s.error ? padStep(s, ctx.team) : null
 		if (step) html = `<p class="step ${step.tone}">${esc(step.text)}</p>${html}`
 		tapGuard.shown(html, performance.now())
+		const strip = root.querySelector<HTMLElement>('#controls .strip')
+		const stripScroll = strip ? { line: strip.dataset.line, top: strip.scrollTop } : null
 		const repainted = setHtml('controls', html)
+		if (repainted) keepStripScroll(stripScroll)
 		if (repainted) showGuarded()
 		const msg = root.querySelector('#msg')
 		if (msg) msg.textContent = s.guess?.msg ?? ''
@@ -953,10 +1005,19 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<button class="ghost" data-ui="resetWeights"${isDefault ? ' disabled' : ''}>Restablecer valores por defecto</button>`
 	}
 
+	/**
+	 * A change to the settings: the screen makes it itself, a team's controller asks the screen for it
+	 * (the screen checks it, see `phoneOptions`). Viewers have no settings to change.
+	 */
+	function setOptions(change: Partial<Options>) {
+		if (ctx.host) return ctx.host.setOptions(change)
+		if (ctx.role === 'pad' && ctx.team != null) ctx.act(ctx.team, { a: 'opts', change })
+	}
+
 	/** Steps a kind's weight by `delta`, within 1 to `MAX_WEIGHT`; an off kind keeps it for when it comes back */
 	function stepWeight(o: Options, kind: ClueKind, delta: number) {
 		const weight = Math.min(MAX_WEIGHT, Math.max(1, shownWeight(o, kind) + delta))
-		if (o.weights[kind] > 0) ctx.host?.setOptions({ weights: { ...o.weights, [kind]: weight } })
+		if (o.weights[kind] > 0) setOptions({ weights: { ...o.weights, [kind]: weight } })
 		else {
 			keptWeights.set(kind, weight)
 			if (snap) setHtml('full', lobbyHtml(snap))
@@ -969,9 +1030,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (weight > 0) {
 			if (CLUE_KINDS.filter((k) => o.weights[k.id] > 0).length === 1) return
 			keptWeights.set(kind, weight)
-			return ctx.host?.setOptions({ weights: { ...o.weights, [kind]: 0 } })
+			return setOptions({ weights: { ...o.weights, [kind]: 0 } })
 		}
-		ctx.host?.setOptions({ weights: { ...o.weights, [kind]: shownWeight(o, kind) } })
+		setOptions({ weights: { ...o.weights, [kind]: shownWeight(o, kind) } })
 		keptWeights.delete(kind)
 	}
 
@@ -1045,9 +1106,24 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 						)
 						.join('')
 				: ''
+			// A team's controller can set up and start the game too: easier with a phone in hand than a remote
+			if (me && ctx.role === 'pad' && lobbyStep === 'config') {
+				return `<div class="panel pad-config">
+					<div class="config-head"><h2>Editar partida</h2><button class="primary" data-ui="step" data-step="start">Listo</button></div>
+					${optionsHtml(s.opts)}
+					${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}
+				</div>`
+			}
+			const setup =
+				me && ctx.role === 'pad'
+					? `${summaryHtml(s.opts)}
+				<div class="row play-row">${actButton(me.id, 'start', 'Jugar', 'primary big')}<button class="ghost big" data-ui="step" data-step="config">Editar partida</button></div>
+				${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}`
+					: ''
 			return `<div class="panel"><h2>Sala ${esc(s.room)}</h2>
-				<p>${me ? `Sois <b style="color:${me.color}">${esc(me.name)}</b>. ` : ''}Esperando a que empiece la partida en la pantalla…</p>
+				<p>${me ? `Sois <b style="color:${me.color}">${esc(me.name)}</b>. ` : ''}${setup ? 'Pulsad «Jugar» aquí o en la pantalla cuando estéis todos.' : 'Esperando a que empiece la partida en la pantalla…'}</p>
 				${naming}
+				${setup}
 				${others ? `<p class="muted">${me ? '¿No es vuestro equipo?' : 'Para jugar, elegid equipo:'}</p><div class="seats">${others}</div>` : `<div class="seats">${teams}</div>`}</div>`
 		}
 		// The full settings are a screen of their own, so the start screen stays one look and one OK
@@ -1630,6 +1706,27 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 			return void done.catch(() => {})
 		}
+		// The settings: on the screen, and on a team's controller in the lobby
+		if (data.ui === 'opt') {
+			const value = data.value === 'true' ? true : data.value === 'false' ? false : Number(data.value)
+			return setOptions({ [data.opt as keyof Options]: value })
+		}
+		if (data.ui === 'steals') return setOptions(data.value === 'off' ? { steal: false } : { steal: true, stealsPerTeam: Number(data.value) })
+		if (data.ui === 'cat') {
+			const index = Number(data.i)
+			const cats = snap.opts.cats.includes(index) ? snap.opts.cats.filter((c) => c !== index) : [...snap.opts.cats, index]
+			return setOptions({ cats })
+		}
+		if (data.ui === 'weight') {
+			const delta = (event.target as HTMLElement).closest<HTMLElement>('[data-delta]')?.dataset.delta
+			if (delta) stepWeight(snap.opts, data.kind as ClueKind, Number(delta))
+			else toggleWeight(snap.opts, data.kind as ClueKind)
+			return
+		}
+		if (data.ui === 'resetWeights') {
+			keptWeights.clear()
+			return setOptions({ weights: { ...CLUE_WEIGHTS } })
+		}
 		if (!host) return
 		if (data.ui === 'endGame' || data.ui === 'home' || data.ui === 'confirmNo') {
 			const opener = confirming === 'home' ? 'home' : 'endGame'
@@ -1654,25 +1751,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'start') void host.start()
 		if (data.ui === 'lobby') host.backToLobby()
 		if (data.ui === 'forget') host.forgetPlayed()
-		if (data.ui === 'opt') {
-			const value = data.value === 'true' ? true : data.value === 'false' ? false : Number(data.value)
-			host.setOptions({ [data.opt as keyof Options]: value })
-		}
-		if (data.ui === 'steals') host.setOptions(data.value === 'off' ? { steal: false } : { steal: true, stealsPerTeam: Number(data.value) })
-		if (data.ui === 'cat') {
-			const index = Number(data.i)
-			const cats = snap.opts.cats.includes(index) ? snap.opts.cats.filter((c) => c !== index) : [...snap.opts.cats, index]
-			host.setOptions({ cats })
-		}
-		if (data.ui === 'weight') {
-			const delta = (event.target as HTMLElement).closest<HTMLElement>('[data-delta]')?.dataset.delta
-			if (delta) stepWeight(snap.opts, data.kind as ClueKind, Number(delta))
-			else toggleWeight(snap.opts, data.kind as ClueKind)
-		}
-		if (data.ui === 'resetWeights') {
-			keptWeights.clear()
-			host.setOptions({ weights: { ...CLUE_WEIGHTS } })
-		}
 	})
 
 	// Tapping a team name selects it whole: the made-up name is there to be replaced, not edited

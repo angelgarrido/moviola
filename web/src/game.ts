@@ -36,6 +36,7 @@ import type {
 	LogLine,
 	Options,
 	PerformerSecret,
+	PlaceAttempt,
 	PlayedQuestion,
 	Snapshot,
 	SoundtrackClip,
@@ -77,6 +78,12 @@ export const POSTER_MS = 15000
 export const REBOUND_OFFER_MS = 10000
 /** How long the reveal and the clapperboard wait before their button presses itself */
 export const AUTO_PRESS_MS = 3000
+/**
+ * How long the gap a team placed in stays lit with its verdict before the game goes on. The TV's
+ * «¡Fuera de sitio!» card covers the line for its first 2 s (`CARD_MS` in ui.ts), so this leaves the line in
+ * view for a moment after it.
+ */
+export const PLACED_MS = 3500
 /** Lightning round: time to answer each question, how long its answer stays up, and the round's summary */
 export const LIGHTNING_ASK_MS = 15000
 export const LIGHTNING_SHOW_MS = 3000
@@ -288,6 +295,8 @@ interface Turn {
 	bank?: string[]
 	scores?: number[]
 	answers?: Record<number, boolean>
+	/** Every try at placing the card this turn, for the reveal. Missing in older saves. */
+	attempts?: PlaceAttempt[]
 }
 
 /** Running since `since` (null when stopped) on top of `base`; `run` cancels a superseded tick */
@@ -338,6 +347,42 @@ export const defaultOptions = (): Options => ({
 	noShorts: true,
 	lightning: 2,
 })
+
+/**
+ * The values a phone may pick for each numeric setting: the ones the settings screen offers (`optionsHtml`
+ * in ui.ts), so a phone can't ask for a game the TV couldn't set up.
+ */
+export const OPTION_CHOICES = {
+	rounds: [5, 8, 12],
+	answerTime: [20, 30, 45, 0],
+	depth: [15, 50, 150],
+	stealsPerTeam: [1, 2, 3],
+	lightning: [0, 2, 3],
+} satisfies Partial<Record<keyof Options, number[]>>
+
+const SWITCHES = ['zoom', 'aloud', 'trailer', 'rebound', 'lineRebound', 'steal', 'noShorts'] as const satisfies (keyof Options)[]
+
+/**
+ * The part of a controller's settings change the screen accepts. It comes from a phone, so every value
+ * is checked against what the settings screen offers and anything else is dropped: an unknown key, a
+ * number the screen doesn't offer, a category that doesn't exist, or weights that turn every kind off.
+ */
+export function phoneOptions(change: unknown): Partial<Options> {
+	if (!change || typeof change !== 'object') return {}
+	const given = change as Record<string, unknown>
+	const accepted: Record<string, unknown> = {}
+	for (const [key, values] of Object.entries(OPTION_CHOICES)) {
+		if (Object.hasOwn(given, key) && (values as unknown[]).includes(given[key])) accepted[key] = given[key]
+	}
+	for (const key of SWITCHES) if (typeof given[key] === 'boolean') accepted[key] = given[key]
+	const { cats, weights } = given
+	if (Array.isArray(cats) && cats.every((i) => Number.isInteger(i) && i >= 0 && i < CATEGORIES.length)) accepted.cats = [...new Set(cats)]
+	if (Object.hasOwn(given, 'weights')) {
+		const checked = clueWeights(weights)
+		if (Object.values(checked).some((weight) => weight > 0)) accepted.weights = checked
+	}
+	return accepted as Partial<Options>
+}
 
 /** 2: clocks carry their length; saves from before the time limits are refused, not half-read */
 const SAVE_VERSION = 2
@@ -628,6 +673,8 @@ export class Game {
 			if (turn.act?.pad && turn.clock && !turn.clock.ready && guessing) this.leadIn(turn)
 			if (turn.guest && saved.guestRunning && guessing && this.snap.kind !== 'turn') this.startClock(turn, turn.guest)
 			if (turn.placeClock && saved.placeRunning && this.snap.phase === 'place') this.startClock(turn, turn.placeClock)
+			// The verdict on a gap died with the old page: the game goes on from it at once
+			if (this.snap.phase === 'place' && this.snap.place?.result) this.afterPlaced()
 			// An offer's countdown died with the old page: it starts again, whole
 			if (this.snap.phase === 'rebound' && this.snap.offer) this.armOffer()
 		}
@@ -734,6 +781,14 @@ export class Game {
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)
 			return
 		}
+		if (cmd.a === 'opts' || cmd.a === 'start') {
+			// Any team's controller may set up and start the game, as the screen's own buttons do; only in the lobby
+			if (s.phase !== 'lobby') return
+			if (cmd.a === 'start') return this.start()
+			const change = phoneOptions(cmd.change)
+			if (Object.keys(change).length) this.setOptions(change)
+			return
+		}
 		// A «next» meant for another phase is a repeat or a late tap: the phase it was for is over
 		if (cmd.a === 'next' && cmd.at !== undefined && cmd.at !== s.phase) return
 		if (cmd.a === 'again' || cmd.a === 'setup') {
@@ -749,6 +804,8 @@ export class Game {
 		if (s.phase === 'reveal' && cmd.a === 'next') return this.next()
 		if (s.phase === 'pass' && cmd.a === 'ready' && teamId === s.actor) return this.startTurn()
 		if (s.phase === 'loading' && cmd.a === 'ready' && s.error) return this.startTurn() // reintento tras un error
+		// While the gap just placed in shows its verdict, the line takes nothing more
+		if (s.phase === 'place' && s.place?.result) return
 		if (s.phase === 'place' && cmd.a === 'aim' && teamId === s.actor) return this.aim(cmd.i)
 		if (s.phase === 'place' && cmd.a === 'slot' && teamId === s.actor) return this.place(cmd.i)
 		if (s.phase === 'place' && cmd.a === 'skip' && teamId === s.actor) return this.skipPlace()
@@ -861,6 +918,7 @@ export class Game {
 				bank: picked?.review?.map((item) => item.id),
 				scores: s.teams.map((team) => team.score),
 				answers: {},
+				attempts: [],
 				act: acted ? { kind: acted, pad: null, strokes: [] } : null,
 			}
 		} catch (error) {
@@ -1480,29 +1538,59 @@ export class Game {
 	private place(slot: number) {
 		const s = this.snap
 		const turn = this.current!
-		if (slot < 0 || slot > s.teams[s.actor].timeline.length) return
-		this.endPlaceClock(turn)
 		const team = s.teams[s.actor]
+		// Only a gap the line offers: the number comes from a phone, and anything else (null, 0.5, a gap
+		// between two cards of the same year) would count as a fit and put the card out of order
+		if (!s.place!.line.some((item) => 'slot' in item && item.slot === slot)) return
+		this.endPlaceClock(turn)
 		const year = turn.movie.year
 		const before = team.timeline[slot - 1]
 		const after = team.timeline[slot]
-		if (slot < 0 || slot > team.timeline.length) return
 		const fits = (!before || before.year <= year) && (!after || year <= after.year)
-		if (fits) team.timeline.splice(slot, 0, toCard(turn.movie))
-
+		this.recordAttempt(turn, team, slot, fits)
+		// Named in the log, so the next team (on a line rebound) and the reveal can see where it went
+		const gap = lineItems(team.timeline).find((item) => 'slot' in item && item.slot === slot)
+		const where = gap && 'label' in gap ? `${team.name} la pone ${gap.label.charAt(0).toLowerCase()}${gap.label.slice(1)}` : team.name
 		if (s.kind === 'turn') {
 			this.award(team, turn.ownerPoints + (fits ? POINTS.placed : POINTS.misplaced))
-			this.log(fits ? `${team.name} la coloca bien: +${POINTS.placed} y se la queda.` : `${team.name} la coloca mal: ${POINTS.misplaced}.`, fits ? 'good' : 'bad')
+			this.log(fits ? `${where}: bien, +${POINTS.placed} y se la queda.` : `${where}: mal, ${POINTS.misplaced}.`, fits ? 'good' : 'bad')
 		} else if (s.kind === 'stealLine') {
 			this.award(team, fits ? POINTS.placed : POINTS.stealPenalty)
-			this.log(fits ? `${team.name} la coloca bien: +${POINTS.placed}.` : `${team.name} la coloca mal: ${POINTS.stealPenalty}.`, fits ? 'good' : 'bad')
+			this.log(fits ? `${where}: bien, +${POINTS.placed}.` : `${where}: mal, ${POINTS.stealPenalty}.`, fits ? 'good' : 'bad')
 		} else {
 			if (fits) this.award(team, POINTS.placed)
-			this.log(fits ? `Rebote de línea: ${team.name} se la queda, +${POINTS.placed}.` : `${team.name} tampoco acierta el hueco.`, fits ? 'good' : 'bad')
+			this.log(fits ? `Rebote de línea: ${where}, se la queda, +${POINTS.placed}.` : `Rebote de línea: ${where}, tampoco encaja.`, fits ? 'good' : 'bad')
 		}
 		this.fx(fits ? 'placed' : 'misplaced', team.id)
-		if (fits) return this.reveal()
-		this.missedLine(team.id)
+		// The gap stays lit with its verdict for a moment, so the room sees where the card went
+		const result = { slot, ok: fits }
+		const said = turn.log[turn.log.length - 1]
+		s.place = { ...s.place!, msg: said.text, tone: said.tone, aim: slot, result }
+		this.emit()
+		void this.deps.sleep(PLACED_MS).then(() => {
+			if (this.current !== turn || s.phase !== 'place' || s.place?.result !== result) return
+			this.afterPlaced()
+		})
+	}
+
+	/**
+	 * The verdict on the gap is over: a card that fits joins the line (only now, since the line carries
+	 * the year) and the reveal follows; one that doesn't rebounds as usual
+	 */
+	private afterPlaced() {
+		const s = this.snap
+		const turn = this.current!
+		const team = s.teams[s.actor]
+		const { slot, ok } = s.place!.result!
+		if (!ok) return this.missedLine(team.id)
+		team.timeline.splice(slot, 0, toCard(turn.movie))
+		this.reveal()
+	}
+
+	/** A try at placing the card, with the line as it was, for the reveal */
+	private recordAttempt(turn: Turn, team: Team, slot: number | null, ok: boolean) {
+		turn.attempts ??= []
+		turn.attempts.push({ team: team.id, line: clone(team.timeline), slot, ok })
 	}
 
 	/** «No lo sé» on the timeline: no points for the gap, but the line rebounds as after a wrong one */
@@ -1510,6 +1598,7 @@ export class Game {
 		const s = this.snap
 		const team = s.teams[s.actor]
 		this.endPlaceClock(this.current!)
+		this.recordAttempt(this.current!, team, null, false)
 		if (s.kind === 'turn') this.award(team, this.current!.ownerPoints) // the movie points are still earned
 		this.log(`${team.name} no la coloca.`, 'info')
 		this.missedLine(team.id)
@@ -1536,7 +1625,8 @@ export class Game {
 		s.kind = 'turn'
 		s.clue = undefined
 		s.frame = { path: main, zoomed: false, pos, n: ++this.frameId }
-		s.reveal = { title: movie.title, original: originalTitle(movie), year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length }
+		const { attempts } = this.current!
+		s.reveal = { title: movie.title, original: originalTitle(movie), year: movie.year, poster: movie.poster, saga: movie.saga?.name, log, last: s.turn + 1 >= s.opts.rounds * s.teams.length, attempts }
 		this.armAutoPress()
 		this.emit()
 	}

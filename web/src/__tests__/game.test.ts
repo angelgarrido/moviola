@@ -13,6 +13,7 @@ import {
 	LIGHTNING_END_MS,
 	LIGHTNING_SHOW_MS,
 	lineItems,
+	PLACED_MS,
 	POINTS,
 	POSTER_LEAD_MS,
 	REBOUND_OFFER_MS,
@@ -33,8 +34,11 @@ function seeded(seed: number) {
 	}
 }
 
-/** Time that never moves: sleeps wait forever, so a timed poster's clock stands still */
-const stillTime = () => ({ sleep: () => new Promise<void>(() => {}), now: () => 0 })
+/**
+ * Time that never moves: sleeps wait forever, so a timed poster's clock stands still. Except the verdict
+ * on a placed card, which is over at once: these tests are about what comes after it.
+ */
+const stillTime = () => ({ sleep: (ms: number) => (ms === PLACED_MS ? Promise.resolve() : new Promise<void>(() => {})), now: () => 0 })
 
 /** Time that only moves when the test says so: `advance` wakes the sleeps that are due */
 function steppedTime() {
@@ -1133,6 +1137,7 @@ describe('time to place', () => {
 		const { game, s, clock } = await placing()
 		await clock.advance(10000)
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		await clock.advance(PLACED_MS) // the verdict on the gap
 		await game.command(1, { a: 'wait' }) // so the reveal stays put while time goes by
 		await clock.advance(60000)
 		expect([s.phase, s.teams[0].score, s.timer]).toEqual(['reveal', POINTS.clean + POINTS.placed, undefined])
@@ -1239,11 +1244,12 @@ describe('effects for the TV', () => {
 		expect(kinds(snapshots)).toEqual(['score', 'placed'])
 	})
 
-	it('a wrong placement is a misplacement, followed by the line rebound', async () => {
+	it('a wrong placement is a misplacement, followed by the line rebound once its verdict is over', async () => {
 		const { game, snapshots } = await newGame({ steal: false })
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, false) })
-		expect(kinds(snapshots)).toEqual(['score', 'misplaced', 'rebound'])
+		expect(kinds(snapshots.slice(0, -1))).toEqual(['score', 'misplaced'])
+		expect(kinds(snapshots)).toEqual(['rebound'])
 		expect(snapshots.at(-1)?.fx?.at(-1)?.team).toBe(1)
 	})
 })
@@ -2288,10 +2294,11 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 	})
 
 	it('with two rivals the line rebound is offered with the title, never the year', async () => {
-		const { game, s } = await threeTeams()
+		const { game, s, time } = await threeTeams()
 		const { title, year } = secret(game)
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, false) })
+		await time.advance(PLACED_MS)
 		expect(s.phase).toBe('rebound')
 		expect(s.offer).toEqual({ kind: 'lineRebound', from: 0, title })
 		expect(s.place).toBeUndefined()
@@ -2299,15 +2306,17 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 	})
 
 	it('the first team to ask places the film on its own line, once', async () => {
-		const { game, s } = await threeTeams()
+		const { game, s, time } = await threeTeams()
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, false) })
+		await time.advance(PLACED_MS)
 		await game.command(2, { a: 'rebound' })
 		expect([s.phase, s.actor, s.kind]).toEqual(['place', 2, 'lineRebound'])
 		await game.command(1, { a: 'rebound' })
 		expect(s.actor).toBe(2)
 		// It misses too: the film is revealed, with no second line rebound
 		await game.command(2, { a: 'slot', i: slotFor(game, 2, false) })
+		await time.advance(PLACED_MS)
 		expect(s.phase).toBe('reveal')
 		expect(s.teams.map((team) => team.score)).toEqual([POINTS.clean + POINTS.misplaced, 0, 0])
 	})
@@ -2316,6 +2325,7 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 		const { game, s, time } = await threeTeams()
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, false) })
+		await time.advance(PLACED_MS) // the verdict on the gap, then the offer's own countdown
 		await time.advance(REBOUND_OFFER_MS)
 		expect(s.phase).toBe('reveal')
 		expect(s.offer).toBeUndefined()
@@ -2323,10 +2333,11 @@ describe('a rebound with several rival teams goes to whoever asks first', () => 
 	})
 
 	it('a thief who misplaces offers the line to everyone else, the team in turn included', async () => {
-		const { game, s } = await threeTeams()
+		const { game, s, time } = await threeTeams()
 		await game.command(1, { a: 'steal' })
 		await game.command(1, rightGuess(game))
 		await game.command(1, { a: 'slot', i: slotFor(game, 1, false) })
+		await time.advance(PLACED_MS)
 		expect(s.offer?.from).toBe(1)
 		await game.command(0, { a: 'rebound' })
 		expect([s.phase, s.actor, s.kind]).toEqual(['place', 0, 'lineRebound'])
@@ -3380,12 +3391,13 @@ describe('solo mode («Modo solitario»)', () => {
 	})
 
 	it('aloud, the player uncovers and judges honestly, and scores like a group turn', async () => {
-		const { game, s } = await soloGame()
+		const { game, s, time } = await soloGame()
 		await game.command(0, { a: 'know' })
 		await game.command(0, { a: 'uncover' })
 		await game.command(0, { a: 'judge', v: 'right' })
 		expect([s.phase, s.actor]).toEqual(['place', 0])
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		await time.advance(PLACED_MS)
 		expect(s.teams[0].score).toBe(POINTS.clean + POINTS.placed)
 		expect(s.teams[0].timeline).toHaveLength(2)
 	})
@@ -3896,13 +3908,14 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	})
 
 	it('a repeated or late «next» meant for an earlier phase is ignored: the reveal is never skipped', async () => {
-		const { game, s } = await timedGame({ rebound: false, answerTime: 0 })
+		const { game, s, time } = await timedGame({ rebound: false, answerTime: 0 })
 		await game.command(0, { a: 'giveup' })
 		await game.command(0, { a: 'next', at: 'answer' })
 		expect(s.phase).toBe('place')
 		await game.command(0, { a: 'next', at: 'answer' }) // the same tap, delivered again
 		expect(s.phase).toBe('place')
 		await game.command(0, { a: 'slot', i: 0 })
+		await time.advance(PLACED_MS)
 		expect(s.phase).toBe('reveal')
 		await game.command(0, { a: 'next', at: 'answer' })
 		await game.command(1, { a: 'next', at: 'place' })
@@ -3960,10 +3973,11 @@ describe('the turn shell: every regular turn ends its question the same way', ()
 	})
 
 	it('nothing of the film is in the snapshot while it can still be guessed, and the reveal clears it', async () => {
-		const { game, s, snapshots } = await timedGame({ rebound: false })
+		const { game, s, snapshots, time } = await timedGame({ rebound: false })
 		expect(snapshots.every((snap) => snap.solution === undefined)).toBe(true)
 		await game.command(0, rightGuess(game))
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		await time.advance(PLACED_MS)
 		expect([s.phase, s.solution]).toEqual(['reveal', undefined])
 	})
 })
@@ -4078,6 +4092,7 @@ describe('«Dibújala» and «Mímica» turns', () => {
 		expect([s.phase, s.actor, s.kind, s.place?.title]).toEqual(['place', 0, 'turn', secret(game).title])
 		expect(game.performer()).toBeNull() // the title is public now: no secret left to keep
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		await clock.advance(PLACED_MS)
 		expect([s.phase, s.teams[0].score, s.teams[1].score]).toEqual(['reveal', POINTS.opened + POINTS.placed, 0])
 	})
 
@@ -4291,5 +4306,210 @@ describe('«Dibújala» and «Mímica» turns', () => {
 		await game.command(0, { a: 'skip' })
 		expect(game.snap.phase).toBe('reveal')
 		expect((game as unknown as { played: { kind: string }[] }).played.map((q) => q.kind)).toEqual(['Mímica'])
+	})
+})
+
+describe('setting up and starting the game from a controller', () => {
+	const lobbyGame = () => {
+		const snapshots: Snapshot[] = []
+		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(7), played: new Set(), onChange: (s) => snapshots.push(s) }, 'TEST1')
+		game.setOptions({ weights: only('frame'), lightning: 0, answerTime: 0 })
+		return { game, snapshots, s: game.snap }
+	}
+
+	it.each([0, 1])("team %i's controller changes the settings in the lobby", async (team) => {
+		const { game, s, snapshots } = lobbyGame()
+		const published = snapshots.length
+		await game.command(team, { a: 'opts', change: { rounds: 12, aloud: false, cats: [1, 2], weights: { ...only('frame'), poster: 4 } } })
+		expect([s.opts.rounds, s.opts.aloud, s.opts.cats, s.opts.weights.poster, s.opts.weights.frame]).toEqual([12, false, [1, 2], 4, CLUE_WEIGHTS.frame])
+		expect(snapshots.length).toBe(published + 1)
+	})
+
+	it.each([
+		['a number of rounds the settings do not offer', { rounds: 7 }],
+		['rounds as text', { rounds: '8' }],
+		['an answer time below zero', { answerTime: -5 }],
+		['a huge depth', { depth: 1e9 }],
+		['too many steals', { stealsPerTeam: 9 }],
+		['a lightning round every 5 rounds', { lightning: 5 }],
+		['a switch that is not true or false', { aloud: 'yes' }],
+		['a category that does not exist', { cats: [0, 999] }],
+		['a category that is not a whole number', { cats: [0.5] }],
+		['categories that are not a list', { cats: '0' }],
+		['every clue kind off', { weights: only() }],
+		['a setting the game does not have', { room: 'HACK1' }],
+		['no change at all', null],
+	])('ignores %s', async (_, change) => {
+		const { game, s, snapshots } = lobbyGame()
+		const before = structuredClone(s.opts)
+		const published = snapshots.length
+		await game.command(0, { a: 'opts', change: change as unknown as Partial<Options> })
+		expect(s.opts).toEqual(before)
+		expect(s.room).toBe('TEST1')
+		expect(snapshots.length).toBe(published)
+	})
+
+	it('keeps the valid settings of a change and drops the rest', async () => {
+		const { game, s } = lobbyGame()
+		await game.command(0, { a: 'opts', change: { rounds: 5, depth: 3 } as Partial<Options> })
+		expect([s.opts.rounds, s.opts.depth]).toEqual([5, defaultOptions().depth])
+	})
+
+	it('does not change the settings once the game has started', async () => {
+		const { game, s } = await newGame({ rounds: 3 })
+		await game.command(0, { a: 'opts', change: { rounds: 12 } })
+		expect(s.opts.rounds).toBe(3)
+	})
+
+	it('a controller starts the game from the lobby', async () => {
+		const { game, s } = lobbyGame()
+		await game.command(1, { a: 'start' })
+		expect([s.phase, s.turn, s.owner, s.actor]).toEqual(['guess', 0, 0, 0])
+		expect(s.teams.map((team) => team.timeline.length)).toEqual([1, 1])
+	})
+
+	it('«start» does nothing once the game is under way', async () => {
+		const { game, s } = await newGame({ steal: false })
+		await game.command(0, rightGuess(game))
+		const timelines = s.teams.map((team) => [...team.timeline])
+		await game.command(1, { a: 'start' })
+		expect([s.phase, s.turn]).toEqual(['place', 0])
+		expect(s.teams.map((team) => team.timeline)).toEqual(timelines)
+	})
+})
+
+describe('seeing the gap a team chose', () => {
+	/** The gap's label on a team's line, as the controls show it («Antes de 1999») */
+	const gapLabel = (game: Game, teamId: number, slot: number) => {
+		const gap = lineItems(game.snap.teams[teamId].timeline).find((item) => 'slot' in item && item.slot === slot)
+		return gap && 'label' in gap ? gap.label : ''
+	}
+	const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+
+	it('a wrong gap is named in the log, so the rebound team and the reveal see where it went', async () => {
+		const { game, s } = await newGame({ steal: false })
+		await game.command(0, rightGuess(game))
+		const slot = slotFor(game, 0, false)
+		const label = lower(gapLabel(game, 0, slot))
+		await game.command(0, { a: 'slot', i: slot })
+		const line = `${s.teams[0].name} la pone ${label}: mal, ${POINTS.misplaced}.`
+		expect([s.phase, s.kind, s.place?.msg, s.place?.tone]).toEqual(['place', 'lineRebound', line, 'bad'])
+		await game.command(1, { a: 'slot', i: slotFor(game, 1, true) })
+		expect(s.reveal?.log.map((l) => l.text)).toContain(line)
+	})
+
+	it('a right gap is named in the log too', async () => {
+		const { game, s } = await newGame({ steal: false })
+		await game.command(0, rightGuess(game))
+		const slot = slotFor(game, 0, true)
+		const label = lower(gapLabel(game, 0, slot))
+		await game.command(0, { a: 'slot', i: slot })
+		expect(s.reveal?.log.at(-1)).toEqual({ text: `${s.teams[0].name} la pone ${label}: bien, +${POINTS.placed} y se la queda.`, tone: 'good' })
+	})
+
+	describe('the chosen gap stays on screen for a moment with its verdict', () => {
+		const placing = async () => {
+			const clock = manualClock()
+			const game = await newGame({ steal: false }, 2, { sleep: clock.sleep, now: clock.now })
+			await game.game.command(0, rightGuess(game.game))
+			return { ...game, clock }
+		}
+
+		it.each([
+			['right', true],
+			['wrong', false],
+		])('a %s gap: the line shows the verdict on it, then the game goes on', async (_, fits) => {
+			const { game, s, clock } = await placing()
+			const slot = slotFor(game, 0, fits)
+			await game.command(0, { a: 'slot', i: slot })
+			expect([s.phase, s.actor, s.kind, s.place?.result]).toEqual(['place', 0, 'turn', { slot, ok: fits }])
+			expect(s.place?.aim).toBe(slot)
+			expect([s.place?.msg, s.place?.tone]).toEqual([expect.stringMatching(fits ? /: bien, / : /: mal, /), fits ? 'good' : 'bad'])
+			// Never the year before the reveal: a right card joins the line only once the verdict is over
+			expect(s.teams[0].timeline).toHaveLength(1)
+			expect(s.reveal).toBeUndefined()
+			await clock.advance(PLACED_MS - 1)
+			expect(s.phase).toBe('place')
+			await clock.advance(1)
+			expect([s.phase, s.actor, s.kind]).toEqual(fits ? ['reveal', 0, 'turn'] : ['place', 1, 'lineRebound'])
+			expect(s.teams[0].timeline).toHaveLength(fits ? 2 : 1)
+		})
+
+		it.each<[string, Command]>([
+			['another gap', { a: 'slot', i: 0 }],
+			['«No lo sé»', { a: 'skip' }],
+			['another aim', { a: 'aim', i: 0 }],
+		])('ignores %s while the verdict shows', async (_, cmd) => {
+			const { game, s, clock } = await placing()
+			const slot = slotFor(game, 0, false)
+			await game.command(0, { a: 'slot', i: slot })
+			const score = s.teams[0].score
+			await game.command(0, cmd)
+			expect([s.teams[0].score, s.place?.result, s.place?.aim]).toEqual([score, { slot, ok: false }, slot])
+			await clock.advance(PLACED_MS)
+			expect([s.phase, s.actor, s.kind]).toEqual(['place', 1, 'lineRebound'])
+		})
+
+		it('a game ended during the verdict stays in the lobby', async () => {
+			const { game, s, clock } = await placing()
+			await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+			game.backToLobby()
+			await clock.advance(PLACED_MS)
+			expect([s.phase, s.reveal]).toEqual(['lobby', undefined])
+		})
+
+		it('a screen reloaded during the verdict carries on', async () => {
+			const { game } = await placing()
+			await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+			const again = new Game({ tmdb: demoTmdb, ...stillTime(), random: seeded(3), played: new Set(), onChange: () => {} }, 'TEST1')
+			expect(await again.restore(JSON.parse(JSON.stringify(game.save())))).toBe(true)
+			expect([again.snap.phase, again.snap.teams[0].timeline.length, again.snap.teams[0].score]).toEqual(['reveal', 2, POINTS.clean + POINTS.placed])
+		})
+	})
+
+	it('the reveal lists every attempt: the line it was tried on, the gap and whether it fit', async () => {
+		const { game, s } = await newGame({ steal: false })
+		await game.command(0, rightGuess(game))
+		const wrong = slotFor(game, 0, false)
+		const ownLine = structuredClone(s.teams[0].timeline)
+		await game.command(0, { a: 'slot', i: wrong })
+		const right = slotFor(game, 1, true)
+		const rivalLine = structuredClone(s.teams[1].timeline)
+		await game.command(1, { a: 'slot', i: right })
+		expect(s.phase).toBe('reveal')
+		expect(s.reveal?.attempts).toEqual([
+			{ team: 0, line: ownLine, slot: wrong, ok: false },
+			{ team: 1, line: rivalLine, slot: right, ok: true },
+		])
+	})
+
+	it.each([[null], ['x'], [0.5], [undefined], [-1], [9]])('ignores a gap that is not one the line offers (%j)', async (slot) => {
+		const { game, s } = await newGame({ steal: false })
+		await game.command(0, rightGuess(game))
+		const line = structuredClone(s.teams[0].timeline)
+		const score = s.teams[0].score
+		await game.command(0, { a: 'slot', i: slot as unknown as number })
+		expect([s.phase, s.actor, s.teams[0].score, s.place?.result, s.place?.aim]).toEqual(['place', 0, score, undefined, undefined])
+		expect(s.teams[0].timeline).toEqual(line)
+	})
+
+	it('ignores a gap between two cards of the same year, which the line does not offer', async () => {
+		const { game, s } = await newGame({ steal: false })
+		s.teams[0].timeline = [
+			{ year: 1990, title: 'A' },
+			{ year: 1990, title: 'B' },
+		]
+		await game.command(0, rightGuess(game))
+		const score = s.teams[0].score
+		await game.command(0, { a: 'slot', i: 1 })
+		expect([s.phase, s.actor, s.kind, s.teams[0].score, s.place?.result]).toEqual(['place', 0, 'turn', score, undefined])
+	})
+
+	it('«No lo sé» is an attempt with no gap', async () => {
+		const { game, s } = await newGame({ steal: false, lineRebound: false })
+		await game.command(0, rightGuess(game))
+		const line = structuredClone(s.teams[0].timeline)
+		await game.command(0, { a: 'skip' })
+		expect(s.reveal?.attempts).toEqual([{ team: 0, line, slot: null, ok: false }])
 	})
 })

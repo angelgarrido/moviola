@@ -302,6 +302,31 @@ button.slot.aimed { background: color-mix(in srgb, var(--c) 40%, transparent); b
 .mark.aimed i { font-style: normal; font-family: var(--display); font-size: clamp(24px, 3vw, 40px); color: var(--c); animation: aim-bob 1.2s ease-in-out infinite alternate; }
 @keyframes aim-bob { to { transform: translateY(-5px); } }
 .aim-label { font-family: var(--display); font-size: clamp(26px, 3.4vw, 44px); letter-spacing: .04em; color: var(--c); margin: 4px 0; }
+/* The gap aimed at is plain from the sofa: wider, glowing, and the years either side of it lit */
+.mark.aimed { width: clamp(64px, 8vw, 120px); animation: aim-glow 1s ease-in-out infinite alternate; }
+@keyframes aim-glow { from { box-shadow: 0 0 12px -4px var(--c); } to { box-shadow: 0 0 36px 4px var(--c); } }
+.chip.near { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+/* Just placed: the gap's verdict, right or wrong, before the game goes on */
+.mark.aimed.ok { --c: var(--ok); animation: none; }
+.mark.aimed.ko { --c: var(--red); animation: none; }
+.mark.aimed.ok i, .mark.aimed.ko i { animation: none; }
+.aim-label.ok { color: var(--ok); }
+.aim-label.ko { color: var(--red); }
+/* In the reveal, each team's try: its line with the card where it belongs */
+.attempt { display: flex; flex-direction: column; gap: 4px; }
+.attempt p { margin: 0; }
+.chip.new { border: 2px solid var(--amber); background: color-mix(in srgb, var(--amber) 18%, var(--solid)); }
+.chip.new.ok { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--solid)); }
+.chip.new small { color: var(--text); }
+/* Several tries must fit the TV's side panel without scrolling: smaller lines than while placing */
+.attempt .line-row { padding: 4px 6px; border-top-width: 5px; border-bottom-width: 5px; }
+.attempt .chip { padding: 2px 4px; }
+.attempt .chip b { font-size: clamp(15px, 1.7vw, 24px); }
+.attempt .mark.aimed { width: clamp(36px, 4vw, 60px); }
+.attempt .mark.aimed i { font-size: clamp(18px, 2vw, 28px); }
+/* On the TV, while a team places, the years are big enough to read across the room */
+html.tv-game [data-phase="place"] .line-row .chip b { font-size: clamp(22px, 3vw, 46px); }
+html.tv-game [data-phase="place"] .line-row .chip small { font-size: clamp(11px, 1.1vw, 16px); }
 .reveal { display: flex; gap: 14px; align-items: flex-start; }
 .reveal img { width: 96px; border-radius: 8px; flex: none; box-shadow: 0 14px 30px -14px #000; animation: flip .7s ease-out both; }
 /* A soundtrack turn's track, under the title once the question is over */
@@ -587,6 +612,8 @@ html.pad-game button.blitz-pick { padding: 12px 16px; }
    that takes the height its text needs, instead of the TV's 16:9 box that cut them off. The controls
    below give way and scroll, so the whole question is always there to read. */
 html.pad-game .stage:has(.phone-card:not([hidden])) { flex: none; container-type: normal; }
+/* A long text (a synopsis) scrolls inside its card instead of pushing the controls off the screen */
+html.pad-game .phone-card { max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 html.pad-game .screen-box:has(.phone-card:not([hidden])) { height: auto; min-height: 0; }
 .phone-card { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px;
 	text-align: center; border-radius: 16px; border: 3px solid #05070c; background: radial-gradient(80% 70% at 50% 40%, #16213a, #05070c); box-shadow: 0 0 0 2px var(--team); }

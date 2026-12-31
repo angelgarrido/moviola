@@ -36,9 +36,11 @@ export function tvLine(s: Snapshot): Narration | null {
 	if (s.phase === 'place' && s.place) {
 		// The movie's result stays up while the card is placed: a fail shouldn't vanish with the card
 		const mark = s.place.tone === 'good' ? '✓ ' : s.place.tone === 'bad' ? '✗ ' : ''
-		const next = s.kind === 'lineRebound' ? `rebote de línea para ${actor}` : `ahora coloca ${actor}`
 		const result = s.place.msg.replace(/\.$/, '') // the log line's period would sit oddly before «·»
 		const title = s.place.title ? `«${s.place.title}» · ` : ''
+		// While the gap just placed in shows its verdict, the verdict is the news: who places next comes after it
+		if (s.place.result) return { text: `${title}${mark}${result}`, tone: s.place.tone }
+		const next = s.kind === 'lineRebound' ? `rebote de línea para ${actor}` : `ahora coloca ${actor}`
 		return { text: `${title}${mark}${result ? `${result} · ` : ''}${next}`, tone: s.place.tone }
 	}
 	if (s.phase === 'guess' && s.guess) {
@@ -76,6 +78,7 @@ export function padStep(s: Snapshot, team: number | null): Narration | null {
 		return info(s.offer.kind === 'rebound' ? 'Si la sabéis, pulsad «¡Rebote!»: solo se lo lleva el primero.' : 'Si creéis que encaja en vuestra línea, pulsad «¡Rebote!»: solo el primero.')
 	}
 	if (s.phase === 'answer') return info(ours ? 'Era esta película. Pulsad «Continuar» para colocarla en vuestra línea.' : `Era esta película. Ahora la coloca ${actor}.`)
+	if (s.phase === 'place' && s.place?.result) return { text: s.place.msg, tone: s.place.tone }
 	if (s.phase === 'place') return info(ours ? 'Colocad la película en vuestra línea: tocad un hueco y confirmad.' : `${actor} está colocando la película.`)
 	if (s.phase !== 'guess' || !s.guess) return null
 	const g = s.guess
