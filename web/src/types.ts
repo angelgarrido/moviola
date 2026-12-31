@@ -177,6 +177,8 @@ export interface Snapshot {
 		aim?: number
 		/** The movie's title, public once the guessing is over; the year stays secret until the reveal */
 		title?: string
+		/** The gap just placed in and whether the card fits there, shown for a moment before the game goes on */
+		result?: { slot: number; ok: boolean }
 	}
 	/**
 	 * The film, from the end of its question to the reveal, however the question ended: title, poster and,
@@ -196,7 +198,7 @@ export interface Snapshot {
 	 * then only the button goes on.
 	 */
 	autoPress?: { total: number; paused: boolean }
-	reveal?: { title: string; original?: string; year: number; poster?: string; saga?: string; log: LogLine[]; last: boolean }
+	reveal?: { title: string; original?: string; year: number; poster?: string; saga?: string; log: LogLine[]; last: boolean; attempts?: PlaceAttempt[] }
 	/**
 	 * The lightning round in course: the question as everyone sees it (never its answer, until `reveal`),
 	 * who has answered, and at the end how many each team got right and who took the bonus.
@@ -247,6 +249,17 @@ export interface Snapshot {
 	 * its way out, never by the engine, and never drawn on the TV.
 	 */
 	secret?: Sealed
+}
+
+/**
+ * A team's try at placing the turn's card: its line as it was then (without the card), the gap it chose
+ * (null for «No lo sé» or when time ran out) and whether the card fit. Only in the reveal, with the year.
+ */
+export interface PlaceAttempt {
+	team: number
+	line: Card[]
+	slot: number | null
+	ok: boolean
 }
 
 /** An encrypted message for one phone: AES-GCM, base64 */
@@ -328,6 +341,10 @@ export type Command =
 	| { a: 'setup' }
 	/** Lobby only: a controller renames its own team */
 	| { a: 'rename'; name: string }
+	/** Lobby only, from any team's controller: a change to the settings, checked by the screen (see `phoneOptions`) */
+	| { a: 'opts'; change: Partial<Options> }
+	/** Lobby only, from any team's controller: «Jugar» */
+	| { a: 'start' }
 	/** «Dibujo yo» / «Actúo yo»: this phone draws or acts the film; `ratio`, its paper's width over its height */
 	| { a: 'perform'; ratio?: number }
 	/** «Dibújala», from the performer's phone only: more of stroke `id` (see `drawing.ts`) */

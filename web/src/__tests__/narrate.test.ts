@@ -89,6 +89,15 @@ describe('TV line', () => {
 		expect(tvLine(s)?.text).toBe('✗ Rojos la coloca mal: -1 · rebote de línea para Azules')
 	})
 
+	it.each([
+		['right', 'good', '«Tiburón» · ✓ Rojos la pone antes de 1990: bien, +1 y se la queda'],
+		['wrong', 'bad', '«Tiburón» · ✗ Rojos la pone antes de 1990: mal, -1'],
+	] as const)('during the verdict on a %s gap, says the verdict and not who places next', (_, tone, text) => {
+		const msg = tone === 'good' ? 'Rojos la pone antes de 1990: bien, +1 y se la queda.' : 'Rojos la pone antes de 1990: mal, -1.'
+		const s = snapshot({ phase: 'place', guess: undefined, place: { msg, tone, help: '', line: [], title: 'Tiburón', aim: 0, result: { slot: 0, ok: tone === 'good' } } })
+		expect(tvLine(s)).toEqual({ text, tone })
+	})
+
 	it.each([['lobby'], ['end']] as const)('says nothing in the %s', (phase) => {
 		expect(tvLine(snapshot({ phase, guess: undefined }))).toBeNull()
 	})
@@ -183,6 +192,11 @@ describe('step on each phone', () => {
 		const s = snapshot()
 		s.teams[1].steals = 0
 		expect(padStep(s, 1)?.text).toBe('Responde Rojos. Esperad vuestro turno.')
+	})
+
+	it.each([0, 1])('during the verdict on a gap, phone %i reads the verdict instead of being asked to place', (team) => {
+		const place = { msg: 'Rojos la pone antes de 1990: mal, -1.', tone: 'bad' as const, help: '', line: [], aim: 0, result: { slot: 0, ok: false } }
+		expect(padStep(snapshot({ phase: 'place', guess: undefined, place }), team)).toEqual({ text: place.msg, tone: 'bad' })
 	})
 
 	it('says nothing to a phone that has not picked a team', () => {

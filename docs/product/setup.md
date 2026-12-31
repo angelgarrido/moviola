@@ -1,6 +1,10 @@
 # Setting up a game
 
-Only the host screen (the TV) sets up a game; phones and viewers see the settings but never change them.
+The host screen (the TV) and any team's controller set up a game; viewers only see the settings.
+
+## From a controller
+
+In the lobby, a phone that plays for a team shows the same summary, «Jugar» and «Editar partida» as the TV, because a phone is easier to use than a remote. «Editar partida» opens the same settings, and «Listo» comes back. The phone only asks: it sends each change as an `opts` command and «Jugar» as `start`, and the screen applies them, only in the lobby. A change from a phone is checked against what the settings screen offers (`phoneOptions` in `game.ts`): an unknown setting, a value the screen doesn't offer, a category that doesn't exist, or weights that turn every kind off are dropped. The TV saves the options a phone changed, as it saves its own.
 
 ## The lobby: one screen, one OK
 
