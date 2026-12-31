@@ -7,6 +7,8 @@
 	--text: #eef2f7; --muted: #93a4bd;
 	--amber: #f6b93b; --hot: #ff7a45; --red: #e5484d; --ok: #3ecf8e;
 	--team: var(--amber);
+	/* 1% of the film screen's width and height. Use these and not cqw/cqh: old TVs lack them (end of this file) */
+	--cqw: 1cqw; --cqh: 1cqh;
 	--display: "Bebas Neue", "Arial Narrow", Impact, sans-serif;
 	--body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -461,7 +463,7 @@ button.team-pick { display: flex; align-items: center; gap: 12px; text-align: le
 /* Quiz clues: shown on the screen instead of the frame */
 .clue { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.2vh; padding: 3% 5%; text-align: center; overflow: hidden;
 	background: radial-gradient(80% 70% at 50% 40%, #16213a, #05070c); container-type: size; }
-.clue-kind { font-family: var(--display); font-size: clamp(14px, 3.4cqw, 34px); letter-spacing: .12em; text-transform: uppercase; color: var(--amber); }
+.clue-kind { font-family: var(--display); font-size: clamp(14px, 3.4 * var(--cqw), 34px); letter-spacing: .12em; text-transform: uppercase; color: var(--amber); }
 .clue-poster { height: 82%; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 3px #05070c, 0 0 0 5px var(--line); }
 .clue-poster img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(1.12); transition: filter .9s ease-out; }
 .clue-poster.blur-2 img { filter: blur(26px) saturate(1.2); }
@@ -522,26 +524,26 @@ button.team-pick { display: flex; align-items: center; gap: 12px; text-align: le
 /* On the phone, against the clock: the button to stop it can't be missed */
 button.stop { font-size: 26px; padding: 20px; animation: stopPulse .9s ease-in-out infinite; }
 @keyframes stopPulse { 50% { transform: scale(1.04); box-shadow: 0 0 34px -4px var(--hot); } }
-.clue-cast { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 2cqw; margin: 0; padding: 0; }
-.clue-cast li { position: relative; width: 13cqw; display: flex; flex-direction: column; align-items: center; gap: 1cqh; animation: clueIn .5s ease-out both; }
+.clue-cast { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(2 * var(--cqw)); margin: 0; padding: 0; }
+.clue-cast li { position: relative; width: calc(13 * var(--cqw)); display: flex; flex-direction: column; align-items: center; gap: calc(1 * var(--cqh)); animation: clueIn .5s ease-out both; }
 .clue-cast img, .clue-cast .no-photo { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: #1b2740; box-shadow: 0 0 0 2px var(--line); }
-.clue-cast b { font-size: clamp(11px, 1.9cqw, 22px); font-weight: 500; line-height: 1.15; }
+.clue-cast b { font-size: clamp(11px, 1.9 * var(--cqw), 22px); font-weight: 500; line-height: 1.15; }
 /* As big as one row allows: the fewer faces, the bigger each one (three are almost twice the old size) */
-.clue-cast[data-count="3"] li, .clue-cast[data-count="2"] li, .clue-cast[data-count="1"] li { width: 24cqw; }
-.clue-cast[data-count="4"] li, .clue-cast[data-count="5"] li { width: 16cqw; }
-.clue-cast[data-count="6"] li { width: 13.5cqw; }
-.clue-cast[data-count="3"] b, .clue-cast[data-count="2"] b, .clue-cast[data-count="1"] b { font-size: clamp(14px, 2.8cqw, 34px); }
-.clue-cast[data-count="4"] b, .clue-cast[data-count="5"] b { font-size: clamp(12px, 2.2cqw, 26px); }
+.clue-cast[data-count="3"] li, .clue-cast[data-count="2"] li, .clue-cast[data-count="1"] li { width: calc(24 * var(--cqw)); }
+.clue-cast[data-count="4"] li, .clue-cast[data-count="5"] li { width: calc(16 * var(--cqw)); }
+.clue-cast[data-count="6"] li { width: calc(13.5 * var(--cqw)); }
+.clue-cast[data-count="3"] b, .clue-cast[data-count="2"] b, .clue-cast[data-count="1"] b { font-size: clamp(14px, 2.8 * var(--cqw), 34px); }
+.clue-cast[data-count="4"] b, .clue-cast[data-count="5"] b { font-size: clamp(12px, 2.2 * var(--cqw), 26px); }
 .clue-text { max-width: 30em; text-wrap: balance; animation: clueIn .5s ease-out both; }
 /* On the photo, so a voice role doesn't push its name below the others */
-.clue-cast .voice { position: absolute; top: .6cqh; left: 50%; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0, 0, 0, .5); font-size: clamp(9px, 1.4cqw, 16px); letter-spacing: .12em; text-transform: uppercase; padding: .1em .7em; border-radius: 999px; background: var(--amber); color: #05070c; }
-.clue-characters { list-style: none; display: flex; flex-direction: column; align-items: center; gap: 1.4cqh; margin: 0; padding: 0; }
-.clue-characters li { font-family: var(--display); font-size: clamp(20px, 5.4cqw, 64px); line-height: 1.02; letter-spacing: .03em; max-width: 24em; text-wrap: balance; animation: clueIn .5s ease-out both; }
-.clue-curiosities { list-style: none; display: flex; flex-direction: column; gap: 1.4cqh; margin: 0; padding: 0; max-width: 34em; }
-.clue-curiosities li { font-size: clamp(14px, 2.7cqw, 32px); line-height: 1.3; text-wrap: balance; animation: clueIn .5s ease-out both; }
-.clue-synopsis { font-size: clamp(14px, 2.9cqw, 34px); line-height: 1.35; }
-.clue-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.2cqw; }
-.clue-extra span { font-size: clamp(12px, 2.2cqw, 24px); padding: .3em 1em; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); animation: clueIn .5s ease-out both; }
+.clue-cast .voice { position: absolute; top: calc(.6 * var(--cqh)); left: 50%; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0, 0, 0, .5); font-size: clamp(9px, 1.4 * var(--cqw), 16px); letter-spacing: .12em; text-transform: uppercase; padding: .1em .7em; border-radius: 999px; background: var(--amber); color: #05070c; }
+.clue-characters { list-style: none; display: flex; flex-direction: column; align-items: center; gap: calc(1.4 * var(--cqh)); margin: 0; padding: 0; }
+.clue-characters li { font-family: var(--display); font-size: clamp(20px, 5.4 * var(--cqw), 64px); line-height: 1.02; letter-spacing: .03em; max-width: 24em; text-wrap: balance; animation: clueIn .5s ease-out both; }
+.clue-curiosities { list-style: none; display: flex; flex-direction: column; gap: calc(1.4 * var(--cqh)); margin: 0; padding: 0; max-width: 34em; }
+.clue-curiosities li { font-size: clamp(14px, 2.7 * var(--cqw), 32px); line-height: 1.3; text-wrap: balance; animation: clueIn .5s ease-out both; }
+.clue-synopsis { font-size: clamp(14px, 2.9 * var(--cqw), 34px); line-height: 1.35; }
+.clue-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(1.2 * var(--cqw)); }
+.clue-extra span { font-size: clamp(12px, 2.2 * var(--cqw), 24px); padding: .3em 1em; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); animation: clueIn .5s ease-out both; }
 @keyframes clueIn { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Home: which version is loaded and the button to fetch the latest */
@@ -735,29 +737,29 @@ button.weight.off .weight-state { background: var(--line); color: var(--muted); 
 /* ── Ronda relámpago ─────────────────────────────────────────────────────────
    On the screen the question takes the clue's place: big enough to read from the sofa, A–D in two
    columns, the right one lit at the reveal. On a phone, four large buttons. */
-.clue-music { margin: 0; font-size: clamp(64px, 22cqh, 220px); line-height: 1; animation: pulse 2.4s ease-in-out infinite; }
-.clue-emojis { margin: 0; font-size: clamp(48px, 18cqh, 180px); line-height: 1.1; letter-spacing: .08em; text-align: center; }
-.clue-credit { margin: 0; font-size: clamp(12px, 1.6cqw, 18px); opacity: 0.75; }
+.clue-music { margin: 0; font-size: clamp(64px, 22 * var(--cqh), 220px); line-height: 1; animation: pulse 2.4s ease-in-out infinite; }
+.clue-emojis { margin: 0; font-size: clamp(48px, 18 * var(--cqh), 180px); line-height: 1.1; letter-spacing: .08em; text-align: center; }
+.clue-credit { margin: 0; font-size: clamp(12px, 1.6 * var(--cqw), 18px); opacity: 0.75; }
 .blitz { display: flex; flex-direction: column; align-items: center; gap: 1.6vh; width: 100%; max-width: 1100px; }
-.blitz-film { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: clamp(18px, 4cqw, 40px); letter-spacing: .04em; }
-.blitz-film img { height: clamp(48px, 14cqh, 120px); border-radius: 6px; box-shadow: 0 0 0 2px #05070c; }
+.blitz-film { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: clamp(18px, 4 * var(--cqw), 40px); letter-spacing: .04em; }
+.blitz-film img { height: clamp(48px, 14 * var(--cqh), 120px); border-radius: 6px; box-shadow: 0 0 0 2px #05070c; }
 .blitz-img { display: block; border-radius: 10px; box-shadow: 0 0 0 2px #05070c; object-fit: cover; }
-.blitz-img.frame { width: min(100%, 900px); max-height: 46cqh; aspect-ratio: 16 / 9; }
-.blitz-img.face { height: clamp(120px, 40cqh, 420px); aspect-ratio: 2 / 3; }
+.blitz-img.frame { width: min(100%, 900px); max-height: calc(46 * var(--cqh)); aspect-ratio: 16 / 9; }
+.blitz-img.face { height: clamp(120px, 40 * var(--cqh), 420px); aspect-ratio: 2 / 3; }
 .blitz-pad-img { display: block; max-width: 100%; max-height: 28vh; margin: 0 auto 10px; border-radius: 8px; }
-.blitz-q { font-weight: 700; font-size: clamp(18px, 4.2cqw, 46px); line-height: 1.15; text-wrap: balance; margin: 0; }
-.blitz-hint { font-style: italic; opacity: 0.8; font-size: clamp(14px, 2.4cqw, 26px); margin: 6px 0 0; text-wrap: balance; }
-.blitz-quote { margin: 0; font-style: italic; font-size: clamp(18px, 4cqw, 44px); line-height: 1.2; text-align: center; text-wrap: balance; }
+.blitz-q { font-weight: 700; font-size: clamp(18px, 4.2 * var(--cqw), 46px); line-height: 1.15; text-wrap: balance; margin: 0; }
+.blitz-hint { font-style: italic; opacity: 0.8; font-size: clamp(14px, 2.4 * var(--cqw), 26px); margin: 6px 0 0; text-wrap: balance; }
+.blitz-quote { margin: 0; font-style: italic; font-size: clamp(18px, 4 * var(--cqw), 44px); line-height: 1.2; text-align: center; text-wrap: balance; }
 .blitz-quote small { display: block; margin-top: .5em; font-size: .55em; opacity: .7; }
 .blitz-options { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2vh 1.2vw; width: 100%; }
-.blitz-opt { display: flex; align-items: center; gap: 12px; text-align: left; padding: 1vh 1.2vw; border-radius: 12px; background: rgba(13, 21, 36, .85); border: 2px solid var(--line); font-size: clamp(14px, 2.8cqw, 32px); transition: opacity .3s, border-color .3s, background .3s; }
+.blitz-opt { display: flex; align-items: center; gap: 12px; text-align: left; padding: 1vh 1.2vw; border-radius: 12px; background: rgba(13, 21, 36, .85); border: 2px solid var(--line); font-size: clamp(14px, 2.8 * var(--cqw), 32px); transition: opacity .3s, border-color .3s, background .3s; }
 .blitz-opt span { font-family: var(--display); color: var(--amber); font-size: 1.2em; min-width: 1em; }
 .blitz-opt.right { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 22%, #0d1524); }
 .blitz-opt.dim { opacity: .35; }
 .blitz-teams { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; }
-.blitz-team { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--c); color: var(--c); font-weight: 700; font-size: clamp(12px, 2cqw, 20px); }
+.blitz-team { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--c); color: var(--c); font-weight: 700; font-size: clamp(12px, 2 * var(--cqw), 20px); }
 .blitz-score { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: min(80%, 520px); }
-.blitz-score li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 14px; border-radius: 10px; border-left: 6px solid var(--c); background: rgba(13, 21, 36, .85); font-size: clamp(14px, 2.6cqw, 28px); }
+.blitz-score li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 14px; border-radius: 10px; border-left: 6px solid var(--c); background: rgba(13, 21, 36, .85); font-size: clamp(14px, 2.6 * var(--cqw), 28px); }
 .blitz-who { font-weight: 700; margin: 0; }
 /* The results screen's bank questions: compact, so a phone only scrolls with many of them */
 /* The results' list of every question: it scrolls inside the page, big enough to read from the sofa */
@@ -780,7 +782,7 @@ button.blitz-pick b { font-family: var(--display); color: var(--amber); font-siz
    The plain rules are the final state and the animations start from the neutral look, so with
    prefers-reduced-motion (every animation off, top of this file) the final state simply appears. */
 .blitz-chips { display: flex; gap: 4px; margin-left: auto; }
-.blitz-chip { display: block; width: clamp(28px, 5cqw, 56px); aspect-ratio: 1; }
+.blitz-chip { display: block; width: clamp(28px, 5 * var(--cqw), 56px); aspect-ratio: 1; }
 .blitz-chip svg { display: block; width: 100%; height: 100%; }
 .blitz-options.revealing .blitz-opt.right { transform: scale(1.08); }
 .blitz-options.revealing .blitz-opt.dim { filter: grayscale(1); }
@@ -807,7 +809,7 @@ button.blitz-pick b { font-family: var(--display); color: var(--amber); font-siz
 /* «Dibújala» and «Mímica»: the drawing on the TV (and the phones' copies), and the performer's phone */
 .ink-box { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
 .ink-view { display: block; border-radius: 8px; box-shadow: 0 0 0 3px #05070c, 0 0 0 5px var(--line); background: #fbf8f1; }
-.clue-act { margin: 0; font-size: clamp(64px, 26cqh, 240px); line-height: 1; }
+.clue-act { margin: 0; font-size: clamp(64px, 26 * var(--cqh), 240px); line-height: 1; }
 /* The performer draws with a finger: nothing under it may scroll, bounce or zoom */
 html.performing, html.performing body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .act { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 6px; padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
@@ -828,3 +830,51 @@ html.performing, html.performing body { height: 100%; overflow: hidden; overscro
 .act-controls { flex: none; display: flex; flex-direction: column; gap: 6px; text-align: center; }
 .act-status { font-size: 14px; color: var(--muted); }
 .act-controls .row { justify-content: center; }
+
+/* ── Older TV browsers ───────────────────────────────────────────────────────
+   They drop the CSS they don't know, so what the rules above leave without a size or a colour gets it
+   here. Newer browsers skip these blocks. */
+
+/* No container units (Chrome before 105): the film screen's width worked out from the window's.
+   A clue measures itself without its padding (3% and 5% of that width): 90% of the width, and 9/16 less 6% of it for the height */
+@supports not (width: 1cqw) {
+	:root { --film: calc(100vw - 32px); --cqw: calc(var(--film) * .9 / 100); --cqh: calc(var(--film) * .5025 / 100); }
+	@media (min-width: 900px) {
+		/* The wide column of `.layout`: the window less the padding and the gap */
+		:root { --film: min(calc((100vw - 72px) * 2.3 / 3.3), calc(100vw - 412px)); }
+	}
+	@media (min-width: 900px) and (orientation: landscape) {
+		html.tv-game { --film: min(calc((100vw - 56px) * 2.3 / 3.3), calc(100vw - 396px), calc((100vh - 200px) * 16 / 9)); --cqw: calc(var(--film) * .9 / 100); --cqh: calc(var(--film) * .5025 / 100); }
+	}
+}
+
+/* No aspect-ratio (Chrome before 88): without a height the film screen closed up, curtain and frame included */
+@supports not (aspect-ratio: 1) {
+	.screen::before { content: ''; display: block; padding-top: 56.25%; }
+	.leader::before { height: min(var(--film) * .4, 220px); }
+	.card-in .hero { height: clamp(90px, 16vw, 200px); }
+	.verdict .mark { height: 1.6em; }
+	/* 82% of the clue's height, at 2:3 */
+	.clue-poster { width: calc(82 * var(--cqh) * 2 / 3); }
+	.spot { height: calc(34% * 2 / 3); }
+	/* One and a half times the width its row gives each face */
+	.clue-cast img, .clue-cast .no-photo { height: calc(19.5 * var(--cqw)); }
+	.clue-cast[data-count="3"] img, .clue-cast[data-count="2"] img, .clue-cast[data-count="1"] img,
+	.clue-cast[data-count="3"] .no-photo, .clue-cast[data-count="2"] .no-photo, .clue-cast[data-count="1"] .no-photo { height: calc(36 * var(--cqw)); }
+	.clue-cast[data-count="4"] img, .clue-cast[data-count="5"] img,
+	.clue-cast[data-count="4"] .no-photo, .clue-cast[data-count="5"] .no-photo { height: calc(24 * var(--cqw)); }
+	.clue-cast[data-count="6"] img, .clue-cast[data-count="6"] .no-photo { height: calc(20.25 * var(--cqw)); }
+	.blitz-img.frame { height: min(56.25 * var(--cqw), 506px); }
+	.blitz-img.face { width: calc(clamp(120px, 40 * var(--cqh), 420px) * 2 / 3); }
+	.blitz-chip { flex: none; height: clamp(28px, 5 * var(--cqw), 56px); }
+}
+
+/* No color-mix (Chrome before 111): the team's plain colour where the mix carried the box itself, not just a tint */
+@supports not (color: color-mix(in srgb, red, blue)) {
+	button.steal { background: var(--c); box-shadow: 0 8px 0 #05070c, 0 0 34px -6px var(--c); }
+	.strip { border-left: 10px dashed var(--c); border-right: 10px dashed var(--c); }
+	.line-row { border-top: 8px dashed var(--c); border-bottom: 8px dashed var(--c); }
+	.seat.on, .chip.new, .chip.new.ok { background: var(--solid); }
+	.bar i { background: var(--c); opacity: .45; }
+	.flash { background: var(--c); }
+}
