@@ -9,6 +9,7 @@ declare module 'sst' {
 		SecretAdminKey: { type: 'sst.sst.Secret'; value: string }
 		SecretAnthropicKey: { type: 'sst.sst.Secret'; value: string }
 		Data: { name: string; type: 'sst.aws.Dynamo' }
+		PosterMail: { configSet: string; sender: string; type: 'sst.aws.Email' }
 		QuizCollectQueue: { type: 'sst.aws.Queue'; url: string }
 		QuizWriteQueue: { type: 'sst.aws.Queue'; url: string }
 	}
