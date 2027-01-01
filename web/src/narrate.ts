@@ -128,6 +128,66 @@ export function attentionKey(s: Snapshot, team: number | null): string | null {
 }
 
 /**
+ * Where the turn is, for the header on the TV and the phones: whose turn it is, which of its two steps
+ * (guess the film, then place it on the timeline) is on, and, when another team is the one acting, why.
+ * Rebounds and steals hand the turn around, and the room lost track of who was placing.
+ */
+export interface TurnStage {
+	owner: number
+	step: 'guess' | 'place' | 'done'
+	note: string | null
+	/** One player: no team to name, and nobody else ever acts */
+	solo: boolean
+}
+
+export function turnStage(s: Snapshot): TurnStage | null {
+	const actor = s.teams[s.actor]?.name ?? ''
+	const stage = (step: TurnStage['step'], note: string | null = null): TurnStage => ({ owner: s.owner, step, note, solo: s.teams.length === 1 })
+	if (s.phase === 'guess') {
+		if (s.kind === 'steal') return stage('guess', `Robo de ${actor}`)
+		if (s.kind === 'rebound') return stage('guess', `Rebote: juega ${actor}`)
+		return stage('guess')
+	}
+	if (s.phase === 'rebound') return s.offer?.kind === 'lineRebound' ? stage('place', '¡Rebote de línea en juego!') : stage('guess', '¡Rebote en juego!')
+	if (s.phase === 'answer') return stage('guess')
+	if (s.phase === 'place') {
+		if (s.kind === 'stealLine') return stage('place', `${actor} robó la película`)
+		if (s.kind === 'lineRebound') return stage('place', `Rebote de línea: coloca ${actor}`)
+		return stage('place')
+	}
+	if (s.phase === 'reveal') return stage('done')
+	return null
+}
+
+export interface StageCard {
+	/** Changes when another team takes the card, so the card shows once per team that places */
+	key: string
+	headline: string
+	detail: string
+	team: number
+}
+
+/**
+ * The card that opens the timeline, on the TV and the phones: says that the guessing is over and who
+ * places now, in its colour. `team`: the phone's own team, which is told it is its move; null on the TV.
+ */
+export function stageCard(s: Snapshot, team: number | null): StageCard | null {
+	if (s.phase !== 'place' || !s.place || s.place.result) return null
+	const actor = s.teams[s.actor]?.name ?? ''
+	const card = (headline: string, detail: string): StageCard => ({ key: `${s.turn}:${s.kind}:${s.actor}`, headline, detail, team: s.actor })
+	// One player: spoken to as «tú», with no team name, as the rest of the solo game does
+	if (s.teams.length === 1) return team === s.actor ? card('¡Te toca colocar!', 'En tu línea de tiempo') : card('Línea de tiempo', 'Colócala en tu línea')
+	if (team === s.actor) {
+		if (s.kind === 'stealLine') return card('¡Os toca colocar!', 'La habéis robado: a vuestra línea')
+		if (s.kind === 'lineRebound') return card('¡Os toca colocar!', 'Rebote de línea: en vuestra línea')
+		return card('¡Os toca colocar!', 'En vuestra línea de tiempo')
+	}
+	if (s.kind === 'stealLine') return card('Línea de tiempo', `${actor} robó la película: la coloca en su línea`)
+	if (s.kind === 'lineRebound') return card('Rebote de línea', `Ahora coloca ${actor}`)
+	return card('Línea de tiempo', `Coloca ${actor}`)
+}
+
+/**
  * What the move in play is worth, in a few words for a badge on the TV and the phones, so everyone
  * knows what is at stake: «Por 3 puntos», «Robo por 3 · −2 si falla», «Colocar: +2 · −1 si falla».
  * Nothing while a verdict is showing or between turns.

@@ -12,7 +12,7 @@ import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
-import { attentionKey, padStep, stakes, tvLine } from './narrate'
+import { attentionKey, padStep, stageCard, stakes, turnStage, tvLine } from './narrate'
 import { PendingOptions } from './pendingOptions'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
@@ -60,6 +60,7 @@ const SKELETON = `
 <header class="marquee" id="marquee"></header>
 <div class="layout" id="layout">
 	<section class="stage">
+		<div class="turn-stage" id="turnStage"></div>
 		<p class="stakes tv-stakes" id="stakes"></p>
 		<p class="tv-line" id="tvLine" role="status"></p>
 		<div class="screen-box"><div class="screen closed" id="screen">
@@ -68,7 +69,7 @@ const SKELETON = `
 			<div class="big-line" id="bigLine" hidden></div>
 			<div class="trailer" id="trailer"></div>
 			<div class="curtain left"></div><div class="curtain right"></div>
-			<div class="leader" id="leader" hidden><span id="leaderNumber"></span></div>
+			<div class="leader" id="leader" hidden><b id="leaderName"></b><span id="leaderNumber"></span></div>
 			<div class="burn" id="burn" hidden></div>
 		</div><div class="phone-card" id="phoneCard" hidden></div><div class="timebar" id="timebar" hidden><i></i></div></div>
 	</section>
@@ -275,6 +276,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	async function runLeader() {
 		leaderRunning = true
+		// The curtain says which game is about to start: a poster, a song, a drawing…
+		const kind = snap?.clue?.kind ?? 'frame'
+		$('leaderName').textContent = CLUE_KINDS.find((k) => k.id === kind)?.name ?? ''
 		$('leader').hidden = false
 		if (ctx.role === 'host') playSound('reel')
 		for (const n of [3, 2, 1]) {
@@ -1385,24 +1389,43 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (!fits()) headline.style.overflowWrap = ''
 	}
 
-	function showAnnouncement(s: Snapshot, card: Announcement) {
-		const face = card.team != null ? s.teams[card.team] : undefined
-		const moodSet = card.tone === 'good' ? 'correct' : card.tone === 'bad' ? 'wrong' : card.kind === 'steal' ? 'stealing' : 'eager'
-		const color = face?.color ?? 'var(--amber)'
+	/** When the card on screen goes away: a stage card waits for it rather than cover the news */
+	let cardUntil = 0
+
+	/** Puts a card up for `CARD_MS`, replacing any card already up */
+	function openCard(html: string) {
 		const box = $('announce')
-		box.innerHTML = `<div class="card-in ${card.tone} act-${card.kind}" style="--c:${color}">
-			${face ? `<div class="hero">${chr(face, pickMood(moodSet, card.id))}</div>` : ''}
-			<strong>${esc(card.headline)}</strong>
-			${card.detail ? `<span>${esc(card.detail)}</span>` : ''}
-		</div>`
+		box.innerHTML = html
 		box.hidden = false
 		fitHeadline(box.firstElementChild as HTMLElement)
 		replay(box.firstElementChild, 'pop')
 		clearTimeout(cardTimer)
+		cardUntil = performance.now() + CARD_MS
 		// A timer rather than animationend: with reduced motion there is no animation to end
 		cardTimer = window.setTimeout(() => {
 			box.hidden = true
 		}, CARD_MS)
+	}
+
+	/** A burst of gold stars behind a right answer's card; none with reduced motion */
+	function starsHtml() {
+		if (!MOTION) return ''
+		const stars = Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg;--d:${(i % 4) * 70}ms">★</i>`).join('')
+		return `<div class="stars" aria-hidden="true">${stars}</div>`
+	}
+
+	function showAnnouncement(s: Snapshot, card: Announcement) {
+		const face = card.team != null ? s.teams[card.team] : undefined
+		const moodSet = card.tone === 'good' ? 'correct' : card.tone === 'bad' ? 'wrong' : card.kind === 'steal' ? 'stealing' : 'eager'
+		// Right is gold and wrong is red whatever the team: a team's colour never reads as a verdict.
+		// The team is still there, in its character's colour.
+		const color = card.tone === 'good' ? 'var(--gold)' : card.tone === 'bad' ? 'var(--red)' : (face?.color ?? 'var(--amber)')
+		openCard(`<div class="card-in ${card.tone} act-${card.kind}" style="--c:${color}">
+			${card.tone === 'good' ? starsHtml() : ''}
+			${face ? `<div class="hero">${chr(face, pickMood(moodSet, card.id))}</div>` : ''}
+			<strong>${esc(card.headline)}</strong>
+			${card.detail ? `<span>${esc(card.detail)}</span>` : ''}
+		</div>`)
 
 		if (MOTION && card.big) {
 			const wash = $('flash')
@@ -1422,6 +1445,56 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			}, 1500)
 		}
 		if (ctx.role === 'host') playSound(card.kind, card.id)
+	}
+
+	let lastStageKey = ''
+	let stageTimer = 0
+
+	/**
+	 * Opens the timeline with a card that says who places now, once per team that takes the card: the
+	 * team in turn, a thief, or a line rebound. It waits for the verdict card on screen to go first.
+	 */
+	function showStage(s: Snapshot) {
+		const mine = ctx.role === 'pad' ? ctx.team : null
+		const card = stageCard(s, mine)
+		if (!card || card.key === lastStageKey) return
+		lastStageKey = card.key
+		clearTimeout(stageTimer)
+		stageTimer = window.setTimeout(
+			function open() {
+				// Only if the same team is still about to place: a quick placement makes it old news
+				if (!snap || stageCard(snap, mine)?.key !== card.key) return
+				// Another card came up while this one waited: wait for that one too
+				const left = cardUntil - performance.now()
+				if (left > 0) {
+					stageTimer = window.setTimeout(open, left)
+					return
+				}
+				const face = snap.teams[card.team]
+				openCard(`<div class="card-in info act-stage" style="--c:${face.color}">
+					<div class="hero">${chr(face, pickMood('eager', snap.turn))}</div>
+					<strong>${esc(card.headline)}</strong>
+					<span>${esc(card.detail)}</span>
+				</div>`)
+			},
+			Math.max(0, cardUntil - performance.now()),
+		)
+	}
+
+	/** Whose turn it is, which of its two steps is on, and who acts when it is another team */
+	function turnStageHtml(s: Snapshot) {
+		const stage = turnStage(s)
+		const owner = stage ? s.teams[stage.owner] : undefined
+		if (!stage || !owner) return ''
+		const order = ['guess', 'place', 'done']
+		const step = (id: 'guess' | 'place', label: string) => {
+			const at = order.indexOf(stage.step) - order.indexOf(id)
+			return `<li class="${at === 0 ? 'on' : at > 0 ? 'done' : ''}">${label}</li>`
+		}
+		const actor = s.teams[s.actor]
+		const note = stage.note ? `<span class="note" style="--n:${s.phase === 'rebound' ? 'var(--amber)' : (actor?.color ?? 'var(--amber)')}">${esc(stage.note)}</span>` : ''
+		const whose = stage.solo ? '' : `<b>Turno de ${esc(owner.name)}</b>`
+		return `<div class="turn-stage-in${note ? ' noted' : ''}" style="--c:${owner.color}">${whose}<ol>${step('guess', '1 · Adivinar')}${step('place', '2 · Colocar')}</ol>${note}</div>`
 	}
 
 	// ── «Dibújala» and «Mímica» ─────────────────────────────────────────────────
@@ -1886,6 +1959,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		$('full').hidden = inGame
 		renderMarquee(s)
 		if (inGame) {
+			setHtml('turnStage', turnStageHtml(s))
 			const line = tvLine(s)
 			setHtml('tvLine', line ? `<span class="${line.tone}">${esc(line.text)}</span>` : '')
 			const stake = stakes(s)
@@ -1922,6 +1996,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 					if (card) showAnnouncement(s, card)
 				}
 			}
+			// After the verdict's card, which it waits for
+			showStage(s)
 		},
 		/** The screen's new invite: only the lobby shows it, so only the lobby is drawn again */
 		setJoin(joinUrl: string, joinCode: string) {
