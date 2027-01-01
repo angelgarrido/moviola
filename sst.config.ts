@@ -1,10 +1,11 @@
 /// <reference path="./.sst/platform/config.d.ts" />
 
-// Moviola: static web, a small API, a real-time channel and the question bank. The resources are
+// Robaplanos: static web, a small API, a real-time channel and the question bank. The resources are
 // in infra/ (one file per concern); this file keeps only the app settings.
 export default $config({
 	app(input) {
 		return {
+			// The game's former name. Never change it: SST would create a new app, with an empty table and no secrets
 			name: 'moviola',
 			removal: 'remove',
 			home: 'aws',

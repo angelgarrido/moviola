@@ -102,7 +102,7 @@ function withParams(extra: Record<string, string>) {
 }
 
 function showMessage(title: string, text: string, action?: { label: string; href: string }) {
-	app.innerHTML = `<div class="home"><h1><img src="/logo.svg" alt="Moviola"></h1><div class="panel"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<a href="${action.href}"><button class="primary wide">${esc(action.label)}</button></a>` : ''}</div></div>`
+	app.innerHTML = `<div class="home"><h1><img src="/logo.svg" alt="Robaplanos"></h1><div class="panel"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<a href="${action.href}"><button class="primary wide">${esc(action.label)}</button></a>` : ''}</div></div>`
 }
 
 const HOST_CODE_KEY = 'moviolaHostCode'
@@ -129,7 +129,7 @@ function saveHostCode(code: string) {
 
 function home() {
 	app.innerHTML = `<div class="home">
-		<h1><img src="/logo.svg" alt="Moviola"></h1>
+		<h1><img src="/logo.svg" alt="Robaplanos"></h1>
 		<p class="muted">Adivina la película por un fotograma, colócala en tu línea de tiempo y roba cuando puedas.</p>
 		<button class="ghost wide" id="guide" data-guide-open>¿Cómo se juega?</button>
 		<div class="panel">
@@ -138,7 +138,7 @@ function home() {
 			<label id="hostCodeField" hidden><span><span class="beta">BETA</span> Código de anfitrión</span>
 				<span class="code-row"><input id="hostCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
 				<button type="button" class="ghost small" id="showCode" aria-label="Enseñar el código" aria-pressed="false">👁</button></span>
-				<small class="muted">Moviola está en beta: para crear una partida hace falta un código.</small></label>
+				<small class="muted">Robaplanos está en beta: para crear una partida hace falta un código.</small></label>
 			<button class="primary wide big" id="create">Crear partida</button>
 			<p class="bad" id="createError" hidden></p>
 		</div>
@@ -653,7 +653,7 @@ async function join(room: string, invite: string | undefined) {
 	function showPicker(snapshot: Snapshot) {
 		// A team can only be added while the teams are being set up, and up to the room's limit
 		const canAdd = snapshot.phase === 'lobby' && snapshot.teams.length < MAX_TEAMS
-		app.innerHTML = `<div class="home"><h1><img src="/logo.svg" alt="Moviola"></h1><div class="panel"><h2>Sala ${esc(room)}</h2><p>¿Con qué equipo jugáis?</p>
+		app.innerHTML = `<div class="home"><h1><img src="/logo.svg" alt="Robaplanos"></h1><div class="panel"><h2>Sala ${esc(room)}</h2><p>¿Con qué equipo jugáis?</p>
 			<div class="teams-pick">${snapshot.teams.map((t) => `<button class="team-pick" data-team="${t.id}" style="--c:${t.color}"><span class="token">${characterSvg(t.avatar, t.color, 'happy')}</span>${esc(t.name)}</button>`).join('')}
 			${canAdd ? '<button class="ghost" data-add-team>Añadir otro equipo</button>' : ''}
 			<button data-team="viewer">Solo mirar (espectador)</button></div>

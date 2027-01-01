@@ -1,6 +1,6 @@
 /// <reference path="../.sst/platform/config.d.ts" />
 
-// Moviola's infrastructure, one file per concern. sst.config.ts keeps only the app settings.
+// Robaplanos's infrastructure, one file per concern. sst.config.ts keeps only the app settings.
 
 import { api } from './api.js'
 import { realtime } from './realtime.js'

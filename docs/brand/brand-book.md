@@ -1,8 +1,8 @@
-# Moviola: libro de marca
+# Robaplanos: libro de marca
 
 Versión 1, diciembre de 2026. Es un documento vivo: lo que aquí se decide manda sobre lo que haya en el código, y si el juego cambia, se actualiza en el mismo cambio.
 
-![Logo de Moviola](../../assets/brand/logo-vista-previa.png)
+![Logo de Robaplanos](../../assets/brand/logo-vista-previa.png)
 
 ## 1. Esencia
 
@@ -22,7 +22,7 @@ Consecuencias prácticas:
 
 ## 2. Personalidad
 
-Moviola es **el amigo que organiza la noche de cine**: sabe de películas pero no presume, anima a todos, pica un poco a quien va ganando y se ríe con quien falla, nunca de él.
+Robaplanos es **el amigo que organiza la noche de cine**: sabe de películas pero no presume, anima a todos, pica un poco a quien va ganando y se ríe con quien falla, nunca de él.
 
 | Es | No es |
 | --- | --- |
@@ -86,20 +86,22 @@ Juegos de palabras con el cine y el sofá, en plural o con artículo, que se pue
 
 ## 4. Nombre
 
-**Moviola** era la máquina de montaje con la que se revisaba la película fotograma a fotograma. Describe el juego (mirar un fotograma, ordenar en el tiempo) y da su grito propio: "¡a la moviola!" para pedir la pista.
+Un **robaplanos** es quien se come la escena aunque no sea el protagonista. Describe el juego dos veces: se adivina por un **plano** y se **roba** el turno al equipo de al lado.
 
-- Se escribe **Moviola**, con mayúscula inicial. En el logo va en mayúsculas.
-- Aviso legal: MOVIOLA es marca registrada en Estados Unidos (Filmtools Inc., clase 41). Sirve como nombre de trabajo y para uso privado. Antes de publicar o monetizar hay que revisarlo; alternativas con el mismo guiño: *La Moviola*, *Moviolazo*.
+- Se escribe **Robaplanos**, en una sola palabra y con mayúscula inicial. En el logo va en mayúsculas.
+- Hasta enero de 2027 el juego se llamó Moviola. Se cambió porque MOVIOLA es marca registrada en Estados Unidos (Filmtools Inc., clase 41).
+- **La moviola** sigue siendo el nombre de la pista, con su grito: "¡a la moviola!". Era la máquina de montaje con la que se revisaba la película fotograma a fotograma. Se usa solo para eso, nunca como nombre del juego.
+- Aviso legal: falta buscar Robaplanos en los registros de marcas (OEPM, EUIPO y USPTO) antes de vender nada.
 
 ## 5. Logo
 
 ### El símbolo
 
-Una **M hecha con tira de película** que es, a la vez, **una persona con los brazos en alto**. Cine y celebración en un solo trazo. Las perforaciones recorren la tira; el punto de arriba es la cabeza y también la luz del proyector.
+Una **R hecha con tira de película** que es, a la vez, **alguien que sale corriendo con el plano robado**. Cine y robo en un solo trazo. Las perforaciones recorren la tira; el punto de arriba es la cabeza y también la luz del proyector.
 
 ### La palabra
 
-MOVIOLA en Bebas Neue, con la **primera O convertida en bobina**. La segunda O se queda como letra para que la palabra se lea de un golpe.
+ROBAPLANOS en Bebas Neue, con la **primera O convertida en bobina**. La segunda O se queda como letra para que la palabra se lea de un golpe.
 
 ### Archivos (`assets/brand/`)
 
@@ -116,7 +118,7 @@ La web usa copias en `web/public/` (`logo.svg`, `favicon.svg`). Si cambia un ori
 
 ### Normas
 
-- **Zona de respeto:** alrededor del logo, un margen igual al diámetro de la cabeza de la M.
+- **Zona de respeto:** alrededor del logo, un margen igual al diámetro de la cabeza de la R.
 - **Tamaño mínimo:** símbolo, 16 px; versión horizontal, 96 px de ancho. Por debajo de 24 px se usa solo el símbolo.
 - **Fondos:** el degradado ámbar va sobre tinta oscura. Sobre claro, la versión `ink`. Sobre fotos, la versión `mono` con un velo oscuro detrás.
 - **No se hace:** cambiar los colores del degradado, girarlo, deformarlo, añadirle sombras o contornos, escribir la palabra con otra tipografía ni convertir en bobina la segunda O.
@@ -258,7 +260,7 @@ Solo suena la pantalla, nunca los móviles. Los sonidos se generan en el navegad
 
 Asumidas para avanzar y fáciles de cambiar:
 
-1. **Nombre definitivo**, por la marca registrada (apartado 4).
+1. **Registro de la marca** Robaplanos, sin buscar todavía (apartado 4).
 2. **Tratamiento:** se habla de vosotros, pensando en España. Para otros países habría que revisarlo.
 3. **Sin emojis** en la interfaz, ahora que los personajes son propios.
 4. **Eslogan.** Propuesta: "Adivina, coloca y roba". Alternativa: "La noche de cine se juega".

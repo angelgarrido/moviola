@@ -22,7 +22,7 @@ import { writeWithEmoji } from './write.js'
 import { collectYears } from './yearEvents.js'
 
 /** Who we are when we read a page; sites can find us and block us in their robots.txt */
-const USER_AGENT = 'MoviolaQuizBot/1.0 (+https://moviola.agp.cat)'
+const USER_AGENT = 'RobaplanosQuizBot/1.0 (+https://robaplanos.agp.cat)'
 /** Pages bigger than this are cut before they are read */
 const MAX_PAGE_BYTES = 2_000_000
 const FETCH_TIMEOUT_MS = 15_000
