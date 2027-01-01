@@ -1587,6 +1587,77 @@ describe('the content-aware draw: a listed kind draws from every film the bank h
 	})
 })
 
+describe('scene turns («Escenas de sofá»): a famous scene acted out by the characters', () => {
+	const HINT = 'Aquí manda quien tiene el mando.'
+	/** The demo's 40 films all fit the chosen categories once their details carry votes and a frame */
+	const withDetails: Tmdb = async (path, params) => {
+		const data = await demoTmdb(path, params)
+		const id = Number(/^\/movie\/(\d+)$/.exec(path)?.[1])
+		return id ? { ...data, belongs_to_collection: null, title: `Película ${id}`, backdrop_path: `demo:${id}:0`, vote_count: 5000, runtime: 100 } : data
+	}
+	const scenesOf = (...films: number[]): Deps['scenes'] => new Map(films.map((film) => [film, { scene: film + 100, hint: HINT }]))
+	const sceneGame = (films: number[], options: Partial<Options> = {}, deps: Partial<Deps> = {}) =>
+		newGame({ weights: only('scene'), ...options }, 2, { tmdb: withDetails, scenes: scenesOf(...films), ...deps })
+
+	it('opens from a close-up to the whole scene with a hint, for 3, 2 and 1 points', async () => {
+		const { game, s } = await sceneGame([31, 32, 33])
+		const scene = secret(game).id + 100
+		expect(s.clue).toEqual({ kind: 'scene', scene, level: 0, extra: [] })
+		expect(s.guess?.worth).toBe(3)
+		await game.command(0, { a: 'open' })
+		expect(s.clue).toEqual({ kind: 'scene', scene, level: 1, extra: [] })
+		expect(s.guess?.worth).toBe(2)
+		await game.command(0, { a: 'hint' })
+		expect(s.clue).toEqual({ kind: 'scene', scene, level: 2, extra: [HINT] })
+		expect(s.guess?.worth).toBe(1)
+		expect(s.frame).toBeUndefined()
+	})
+
+	it('pays what the scene was worth when guessed, and keeps the title and the year out until then', async () => {
+		const { game, s } = await sceneGame([31, 32, 33])
+		const { id, title, year } = secret(game)
+		const seen = JSON.stringify({ ...s, teams: undefined })
+		expect(seen).not.toContain(title)
+		expect(seen).not.toContain(String(year))
+		await game.command(0, { a: 'open' })
+		await game.command(0, { a: 'guess', id, title })
+		await game.command(0, { a: 'skip' })
+		expect(s.teams.map((team) => team.score)).toEqual([2, 0])
+	})
+
+	it('draws the films that have a scene, and each only once a game', async () => {
+		const { game, s } = await sceneGame([31, 34, 37], { rounds: 1, steal: false, rebound: false, lineRebound: false })
+		const first = secret(game).id
+		await game.command(0, { a: 'giveup' })
+		await game.command(0, { a: 'skip' })
+		await game.command(0, { a: 'next' })
+		await game.command(1, { a: 'ready' })
+		const second = secret(game).id
+		expect([31, 34, 37]).toEqual(expect.arrayContaining([first, second]))
+		expect(second).not.toBe(first)
+		expect(s.clue?.kind).toBe('scene')
+	})
+
+	it.each([
+		['no film of the chosen categories has a scene', { scenes: new Map() }],
+		['the screen has no scenes', { scenes: undefined }],
+	])('plays another kind when %s', async (_, deps) => {
+		const { s } = await sceneGame([], { weights: only('scene', 'synopsis') }, deps)
+		expect(s.clue?.kind).toBe('synopsis')
+	})
+
+	it('is named in the results', async () => {
+		const { game, s } = await sceneGame([31, 32, 33, 34, 35, 36], { rounds: 1, steal: false, rebound: false, lineRebound: false })
+		for (let turn = 0; turn < 2; turn++) {
+			await game.command(s.actor, { a: 'giveup' })
+			await game.command(s.actor, { a: 'skip' })
+			await game.command(s.owner, { a: 'next' })
+			if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+		}
+		expect(s.played?.map((question) => question.kind)).toEqual(['Escenas de sofá', 'Escenas de sofá'])
+	})
+})
+
 describe('a game with only the looked-up kinds («Banda sonora» and «Emojis»)', () => {
 	const CLIP = { url: 'https://audio-ssl.itunes.apple.com/a.m4a', by: 'iTunes' }
 	const PLOT = '🦈🩸🏖️👥'
@@ -2037,7 +2108,7 @@ describe('quiz clues', () => {
 
 	it('weighs the kinds with the defaults', () => {
 		const game = new Game({ tmdb: demoTmdb, ...instantTime(), random: seeded(1), played: new Set(), onChange: () => {} }, 'TEST1')
-		expect(game.snap.opts.weights).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2 })
+		expect(game.snap.opts.weights).toEqual({ frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2, scene: 3 })
 	})
 
 	it('options saved before the weights existed load with the default weights', () => {

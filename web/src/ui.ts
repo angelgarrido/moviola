@@ -16,6 +16,7 @@ import { attentionKey, padStep, stageCard, stakes, turnStage, tvLine } from './n
 import { PendingOptions } from './pendingOptions'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
+import { paintScene, preloadScenes, sceneHtml } from './scenes/view'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
 import { createSouvenirView, type SouvenirActions } from './souvenirView'
 import { arrowDirection } from './spatial'
@@ -96,6 +97,7 @@ const KICKER: Record<string, string> = {
 export function createUi(root: HTMLElement, ctx: UiContext) {
 	root.innerHTML = SKELETON
 	root.classList.add(`role-${ctx.role}`)
+	preloadScenes()
 	const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!
 	let snap: Snapshot | null = null
 	let status: ChannelStatus = 'online'
@@ -426,6 +428,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	function clueHtml(clue: Clue, phone = false) {
 		// An «Emojis» clue says what its emojis draw, the title or the plot (older snapshots have no variant)
 		const name = clue.kind === 'emoji' ? (EMOJI_KICKERS[clue.variant] ?? EMOJI_KICKERS.plot) : CLUE_KINDS.find((kind) => kind.id === clue.kind)?.name
+		if (clue.kind === 'scene') return sceneHtml(esc(name ?? ''))
 		const kicker = `<p class="clue-kind">${esc(name ?? '')}</p>`
 		if (clue.kind === 'poster') {
 			const src = esc(imageUrl(clue.path, 'w780'))
@@ -581,6 +584,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		clue.hidden = !clueMarkup
 		if (ctx.role === 'pad') renderPhoneCard(s)
+		if (s.clue?.kind === 'scene') void paintScene(clue, s.clue)
 		paintInk(s)
 		syncClocks(s)
 
