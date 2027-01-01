@@ -995,3 +995,8 @@ html.performing, html.performing body { height: 100%; overflow: hidden; overscro
 	.bar i { background: var(--c); opacity: .45; }
 	.flash { background: var(--c); }
 }
+
+/* The TV can't play sound until someone taps it or presses OK: says so, over everything, until they do */
+.sound-hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 12; padding: 12px 22px; border-radius: 999px;
+	font-size: clamp(16px, 1.8vw, 26px); font-weight: 700; color: #1a1204; background: var(--amber); border: 0; box-shadow: 0 10px 30px -8px #000; animation: hintPulse 1.6s ease-in-out infinite alternate; }
+@keyframes hintPulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.05); } }
