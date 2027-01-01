@@ -64,6 +64,7 @@ const SKELETON = `
 		<div class="screen-box"><div class="screen closed" id="screen">
 			<div class="img" id="img"></div>
 			<div class="clue" id="clue" hidden></div>
+			<div class="big-line" id="bigLine" hidden></div>
 			<div class="trailer" id="trailer"></div>
 			<div class="curtain left"></div><div class="curtain right"></div>
 			<div class="leader" id="leader" hidden><span id="leaderNumber"></span></div>
@@ -564,6 +565,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			lastFrame = 0
 		}
 
+		// On the TV, placing the card is its own stage: the screen becomes the placing team's timeline
+		const bigLine = $('bigLine')
+		const bigLineMarkup = ctx.role !== 'pad' && s.phase === 'place' && s.place ? bigLineHtml(s) : ''
+		if (bigLine.dataset.html !== bigLineMarkup) {
+			bigLine.dataset.html = bigLineMarkup
+			bigLine.innerHTML = bigLineMarkup
+		}
+		bigLine.hidden = !bigLineMarkup
+
 		const clue = $('clue')
 		// The lightning round's question takes the clue's place on the screen
 		const clueMarkup = s.phase === 'lightning' && s.lightning ? lightningStageHtml(s) : s.clue ? clueHtml(s.clue) : ''
@@ -785,6 +795,32 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="row">${actButton(actor.id, 'skip', 'No lo sé', 'ghost')}</div>
 			<div class="strip" data-line="${s.turn}:${s.kind}:${actor.id}" style="--c:${actor.color}">${line}</div>
 			${confirm}`
+	}
+
+	/**
+	 * The placing team's timeline across the whole TV screen, for the room to argue over from the sofa:
+	 * big years, the gap the team is pointing at, and its verdict once placed. The title is public from
+	 * the placement on (`place.title`); the year never shows before the reveal.
+	 */
+	function bigLineHtml(s: Snapshot) {
+		const p = s.place!
+		const actor = s.teams[s.actor]
+		const verdict = p.result ? (p.result.ok ? ' ok' : ' ko') : ''
+		const mark = p.result ? (p.result.ok ? '✓' : '✗') : '?'
+		const cards = p.line.filter((item) => 'card' in item).length
+		const row = p.line
+			.map((item) =>
+				'card' in item
+					? `<div class="big-chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
+					: `<div class="big-gap${item.slot === p.aim ? ` aimed${verdict}` : ''}">${item.slot === p.aim ? `<i>${mark}</i>` : ''}</div>`,
+			)
+			.join('')
+		const what = p.title ? `«${esc(p.title)}»` : 'la película'
+		return `<div class="big-line-in" style="--c:${actor.color};--n:${cards}">
+			<p class="big-line-title">¿Dónde va ${what}?</p>
+			<div class="big-row">${row}</div>
+			<p class="big-line-who">Coloca <b>${esc(actor.name)}</b></p>
+		</div>`
 	}
 
 	/**

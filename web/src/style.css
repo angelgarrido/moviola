@@ -307,6 +307,34 @@ button.slot.aimed { background: color-mix(in srgb, var(--c) 40%, transparent); b
 /* The gap aimed at is plain from the sofa: wider, glowing, and the years either side of it lit */
 .mark.aimed { width: clamp(64px, 8vw, 120px); animation: aim-glow 1s ease-in-out infinite alternate; }
 @keyframes aim-glow { from { box-shadow: 0 0 12px -4px var(--c); } to { box-shadow: 0 0 36px 4px var(--c); } }
+
+/* TV, placing the card: the screen becomes the placing team's timeline, years readable from the sofa */
+.big-line { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 3% 3.5%; background: #05070c; }
+.role-pad .big-line { display: none; }
+.big-line-in { width: 100%; display: flex; flex-direction: column; align-items: center; gap: calc(3 * var(--cqh)); }
+.big-line-title { margin: 0; font-family: var(--display); font-size: clamp(22px, 4.2 * var(--cqw), 58px); letter-spacing: .04em; text-align: center; text-wrap: balance; }
+.big-line-who { margin: 0; font-size: clamp(16px, 2.4 * var(--cqw), 32px); }
+.big-line-who b { color: var(--c); }
+.big-row { display: flex; align-items: stretch; justify-content: center; gap: calc(.8 * var(--cqw)); width: 100%; }
+.big-chip { flex: 1 1 0; min-width: 0; max-width: calc(22 * var(--cqw)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(.6 * var(--cqh));
+	padding: calc(2.4 * var(--cqh)) calc(.8 * var(--cqw)); border-radius: 14px; background: rgba(13, 21, 36, .9); border: 2px solid var(--line); }
+/* The years shrink as the line grows, so a long line still fits in one row */
+.big-chip b { font-family: var(--display); font-weight: 400; line-height: 1; color: var(--amber); font-size: clamp(26px, min(9 * var(--cqw), 64 * var(--cqw) / var(--n)), 124px); }
+.big-chip small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: clamp(11px, 1.6 * var(--cqw), 22px); }
+.big-gap { flex: none; width: max(10px, calc(1.2 * var(--cqw))); border-radius: 8px; background: color-mix(in srgb, var(--c) 30%, transparent); display: grid; place-items: center; transition: width .3s; }
+.big-gap.aimed { width: calc(8 * var(--cqw)); background: color-mix(in srgb, var(--c) 55%, transparent); animation: aim-glow 1s ease-in-out infinite alternate; }
+.big-gap.aimed.ok { --c: var(--gold, var(--ok)); }
+.big-gap.aimed.ko { --c: var(--red); }
+.big-gap i { font-style: normal; font-family: var(--display); color: #fff; font-size: clamp(24px, 5.5 * var(--cqw), 84px); }
+
+/* TV, guessing and the lightning round: the clue and the answers bigger, the screen is theirs */
+@media (min-width: 900px) and (orientation: landscape) {
+	html.tv-game [data-phase="guess"] .clue-text, html.tv-game [data-phase="lightning"] .blitz-q, html.tv-game [data-phase="guess"] .blitz-q { font-size: clamp(22px, 5.2 * var(--cqw), 60px); }
+	html.tv-game [data-phase="guess"] .blitz-opt, html.tv-game [data-phase="lightning"] .blitz-opt { font-size: clamp(18px, 3.6 * var(--cqw), 44px); padding: 1.6vh 1.6vw; }
+	html.tv-game [data-phase="guess"] .clue-synopsis { font-size: clamp(16px, 3.3 * var(--cqw), 40px); }
+	html.tv-game [data-phase="guess"] .clue-curiosities li { font-size: clamp(16px, 3.2 * var(--cqw), 38px); }
+	html.tv-game [data-phase="guess"] .clue-extra span { font-size: clamp(14px, 2.7 * var(--cqw), 30px); }
+}
 .chip.near { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
 /* Just placed: the gap's verdict, right or wrong, before the game goes on */
 .mark.aimed.ok { --c: var(--ok); animation: none; }
