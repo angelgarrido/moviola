@@ -34,6 +34,7 @@ export default defineConfig({
 				'web/src/onboarding.ts',
 				'web/src/tmdbCache.ts',
 				'web/src/pendingOptions.ts',
+				'web/src/lineRows.ts',
 				'web/src/invite.ts',
 				'web/src/spatial.ts',
 				'web/src/lightning.ts',

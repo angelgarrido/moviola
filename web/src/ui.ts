@@ -12,6 +12,7 @@ import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
+import { lineRows } from './lineRows'
 import { attentionKey, padStep, stageCard, stakes, turnStage, tvLine } from './narrate'
 import { PendingOptions } from './pendingOptions'
 import { phoneStage } from './phoneCard'
@@ -21,7 +22,7 @@ import { isMuted, onSoundChange, playSound, setMuted, soundOn, unlockSound } fro
 import { createSouvenirView, type SouvenirActions } from './souvenirView'
 import { arrowDirection } from './spatial'
 import { beat, clockTicks, REVEAL_DONE } from './tempo'
-import type { Clue, ClueKind, Command, Fx, Options, PerformerSecret, Role, Snapshot, Stroke, Team, Tmdb, TrackInfo } from './types'
+import type { Clue, ClueKind, Command, Fx, LineItem, Options, PerformerSecret, Role, Snapshot, Stroke, Team, Tmdb, TrackInfo } from './types'
 
 export interface UiContext {
 	role: Role
@@ -822,18 +823,21 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const actor = s.teams[s.actor]
 		const verdict = p.result ? (p.result.ok ? ' ok' : ' ko') : ''
 		const mark = p.result ? (p.result.ok ? '✓' : '✗') : '?'
-		const cards = p.line.filter((item) => 'card' in item).length
-		const row = p.line
-			.map((item) =>
-				'card' in item
-					? `<div class="big-chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
-					: `<div class="big-gap${item.slot === p.aim ? ` aimed${verdict}` : ''}">${item.slot === p.aim ? `<i>${mark}</i>` : ''}</div>`,
-			)
-			.join('')
+		// A long line goes on two or three rows, so the years keep a size that reads (see lineRows.ts)
+		const rows = lineRows(p.line)
+		const perRow = Math.max(1, ...rows.map((row) => row.filter((item) => 'card' in item).length))
+		const rowHtml = (row: LineItem[]) =>
+			row
+				.map((item) =>
+					'card' in item
+						? `<div class="big-chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
+						: `<div class="big-gap${item.slot === p.aim ? ` aimed${verdict}` : ''}">${item.slot === p.aim ? `<i>${mark}</i>` : ''}</div>`,
+				)
+				.join('')
 		const what = p.title ? `«${esc(p.title)}»` : 'la película'
-		return `<div class="big-line-in" style="--c:${actor.color};--n:${cards}">
+		return `<div class="big-line-in" style="--c:${actor.color};--per:${perRow};--rows:${rows.length}">
 			<p class="big-line-title">¿Dónde va ${what}?</p>
-			<div class="big-row">${row}</div>
+			<div class="big-rows">${rows.map((row) => `<div class="big-row">${rowHtml(row)}</div>`).join('')}</div>
 			<p class="big-line-who">Coloca <b>${esc(actor.name)}</b></p>
 		</div>`
 	}
