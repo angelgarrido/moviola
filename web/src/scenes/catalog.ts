@@ -108,6 +108,30 @@ export const SCENE_CARDS: SceneCard[] = [
 	card(78, 602, 'Han venido de muy lejos, y justo el cuatro de julio, a la casa blanca.'),
 	card(79, 607, 'Mirad aquí, por favor. No habéis visto a ningún marciano.'),
 	card(80, 37165, 'Navegó hasta el horizonte y le rascó la pintura.'),
+	// Atrapado en el tiempo · El sexto sentido · Joker · La La Land (La ciudad de las estrellas) · Spider-Man
+	card(81, 137, 'Suena la misma canción de ayer. Y de anteayer. Y el roedor sigue ahí'),
+	card(82, 745, 'Un niño ve a gente que no debería estar. Y han cogido número'),
+	card(83, 475557, 'Unas escaleras, una cara pintada y un baile que nadie ha pedido'),
+	card(84, 313369, 'Zapatos de claqué, un vestido amarillo y nadie se acuerda de dónde aparcó'),
+	card(85, 557, 'Un beso boca abajo bajo la lluvia. Se le cae todo de los bolsillos'),
+	// Superman · Mad Max: Furia en la carretera · Speed (Máxima potencia) · Thelma & Louise · La tentación vive arriba
+	card(86, 1924, 'Se cambia de ropa en una cabina y hay cola para llamar'),
+	card(87, 76341, 'Atasco en el desierto, pero con guitarrista en llamas'),
+	card(88, 1637, 'Un autobús que no puede frenar, y alguien ha pedido parada'),
+	card(89, 1541, 'Dos amigas, un descapotable y un navegador que ya no sabe qué decir'),
+	card(90, 10653, 'Una rejilla del metro, mucho aire y un vestido blanco con vida propia'),
+	// Desayuno con diamantes · Los pájaros · El gran dictador · Náufrago · Coco
+	card(91, 164, 'Gafas de sol, collar de perlas y un cruasán frente al escaparate'),
+	card(92, 571, 'Todo empezó con una patata frita. Ahora quieren el kétchup'),
+	card(93, 914, 'Baila con el mundo entero, hasta que alguien trae un alfiler'),
+	card(94, 8358, 'Su mejor amigo es redondo y nunca le da la razón'),
+	card(95, 354912, 'Un puente de pétalos, una guitarra prestada y la familia en los huesos'),
+	// Mi vecino Totoro · El club de los poetas muertos · Jungla de cristal · Sonrisas y lágrimas · El doctor Frankenstein
+	card(96, 8392, 'Llueve, el autobús no llega y el de al lado ocupa toda la parada'),
+	card(97, 207, 'El profe se sube a la mesa. ¿Por los versos o por el ratón?'),
+	card(98, 562, 'Fiesta de Navidad en la oficina, y él gateando por el conducto del aire'),
+	card(99, 15121, 'Canta en la montaña con los brazos abiertos. Las cabras hacen los coros'),
+	card(100, 3035, 'Un rayo, un laboratorio y alguien que pide cinco minutos más'),
 ]
 
 /** The scenes by their film, as the engine asks for them (`Deps.scenes`) */
