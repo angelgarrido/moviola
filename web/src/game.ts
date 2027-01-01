@@ -566,7 +566,15 @@ export class Game {
 	cycleAvatar(id: number) {
 		const team = this.snap.teams[id]
 		if (!team) return
-		team.avatar = AVATARS[(AVATARS.indexOf(team.avatar) + 1) % AVATARS.length]
+		// The next character no other team has: two teams with the same one can't be told apart
+		const taken = new Set(this.snap.teams.filter((other) => other.id !== id).map((other) => other.avatar))
+		const start = AVATARS.indexOf(team.avatar)
+		for (let step = 1; step < AVATARS.length; step++) {
+			const next = AVATARS[(start + step) % AVATARS.length]
+			if (taken.has(next)) continue
+			team.avatar = next
+			break
+		}
 		this.emit()
 	}
 

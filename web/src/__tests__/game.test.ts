@@ -20,6 +20,7 @@ import {
 } from '../game'
 import { GUARD_MS } from '../guard'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
+import { AVATARS } from '../names'
 import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
 /** Azar determinista para que cada prueba sea repetible */
@@ -4384,9 +4385,16 @@ describe('setting up and starting the game from a controller', () => {
 		expect(s.teams[0].avatar).toBe(before[0])
 		expect(s.teams[1].avatar).not.toBe(before[1])
 		const chosen = s.teams[1].avatar
+		// However many taps, never the character another team already has
+		for (let i = 0; i < AVATARS.length * 2; i++) {
+			await game.command(1, { a: 'avatar' })
+			expect(s.teams[1].avatar).not.toBe(s.teams[0].avatar)
+		}
 		await game.command(1, { a: 'start' })
+		const started = s.teams[1].avatar
 		await game.command(1, { a: 'avatar' })
-		expect(s.teams[1].avatar).toBe(chosen)
+		expect(s.teams[1].avatar).toBe(started)
+		expect(chosen).not.toBe(before[1])
 	})
 })
 
