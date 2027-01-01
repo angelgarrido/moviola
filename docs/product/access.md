@@ -26,12 +26,12 @@ Only the screen's token reaches the bank's routes: `POST /quiz/questions` (up to
 
 ## The results screen
 
-Everyone in the room sees the night's poster. Any team's controller can write who played and change the poster, for everyone; a viewer can't, and the screen can only when no team has a phone. Every device but a screen with phones can save the poster, email it and leave a message.
+Everyone in the room sees the night's poster. Any team's controller can write who played and change the poster, for everyone; a viewer can't, and the screen can only when no team has a phone. Every device but a screen with phones can save the poster and leave a message.
 
 Two routes take any valid room token, whatever its role:
 
 - `POST /feedback`: a message of up to 1,000 characters, stored with its date and nothing about the room or the sender. Only the admin page reads them. At most 20 per room.
-- `POST /poster-email`: the poster, as a JPEG the device draws, to one address, at most 10 per room. The text is ours. The address is stored only when the sender ticks the box that asks for the merchandise, and it is never logged. The server can't tell what the picture shows, which is why the allowance is small.
+- `POST /poster-email` (switched off for now, with its «Compartir» button: `posterEmail` in `infra/mail.ts`; it answers 404): the poster, as a JPEG the device draws, to one address, at most 10 per room. The text is ours. The address is stored only when the sender ticks the box that asks for the merchandise, and it is never logged. The server can't tell what the picture shows, which is why the allowance is small.
 
 ## Real time
 

@@ -91,7 +91,7 @@
 
 - Al acabar, la tele y los móviles enseñan el póster de la noche: una parodia de un cartel de cine, distinta cada vez, con el equipo ganador de protagonista, el mejor robo de la partida, su línea de tiempo, los puntos de todos y la fecha. El mejor robo es el que más puntos dio en un solo turno.
 - Desde el mando de cualquier equipo se escribe quién ha jugado («¿Quién ha jugado?»), y sale en el póster de la tele mientras se escribe. «Otro póster» cambia de cartel para todos.
-- «Guardar» guarda el póster como imagen en ese móvil. «Compartir» lo manda a la dirección de correo que escribáis; si marcáis la casilla, además os escribiremos con merchandising de nicho.
+- «Guardar» guarda el póster como imagen en ese móvil.
 - Si ningún equipo tiene mando, todo esto se hace desde la propia pantalla.
 - «¿Qué os ha parecido?» es un buzón: lo que escribáis nos llega tal cual, sin decir de quién ni de qué sala viene.
 

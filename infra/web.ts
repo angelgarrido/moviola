@@ -1,6 +1,7 @@
 /// <reference path="../.sst/platform/config.d.ts" />
 
 import { api } from './api.js'
+import { posterEmail } from './mail.js'
 import { realtime } from './realtime.js'
 import { domain, formerDomain, topicPrefix } from './stage.js'
 
@@ -46,6 +47,8 @@ export const web = new sst.aws.StaticSite('Web', {
 		VITE_TOPIC_PREFIX: topicPrefix,
 		// The home screen offers «Recargar la última versión» on every stage but prod
 		VITE_STAGE: $app.stage,
+		// Whether the results screen offers «Compartir»
+		VITE_POSTER_EMAIL: posterEmail,
 		// Shown on the home screen, to tell at a glance whether a TV is running the latest deploy
 		VITE_BUILD_TIME: new Date().toISOString(),
 		// Shown in every footer: the release tag on prod (v1.0.0), the short commit on dev; empty on a laptop deploy

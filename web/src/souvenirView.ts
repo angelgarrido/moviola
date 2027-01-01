@@ -8,8 +8,8 @@ import type { Command, Snapshot } from './types'
 
 export interface SouvenirActions {
 	sendMessage: (text: string) => Promise<void>
-	/** `image`: a JPEG in base64; `merch`: they ticked the box that asks for the merchandise */
-	emailPoster: (email: string, image: string, merch: boolean) => Promise<void>
+	/** `image`: a JPEG in base64; `merch`: they ticked the box that asks for the merchandise. Missing: no «Compartir». */
+	emailPoster?: (email: string, image: string, merch: boolean) => Promise<void>
 }
 
 /** Typing reaches the TV at most this often */
@@ -32,6 +32,15 @@ export function createSouvenirView(root: HTMLElement, team: (s: Snapshot) => num
 	let sharing = false
 	let drafts = { email: '', message: '' }
 
+	const shareHtml = `<form class="share" data-souvenir="shareForm" novalidate hidden>
+				<p><b>Os lo mandamos por correo.</b> Y además del póster, ¡merchandising de nicho!</p>
+				<label>Correo electrónico<input type="email" data-souvenir="email" data-keep="1" autocomplete="email" inputmode="email" placeholder="nombre@correo.com"></label>
+				<label class="check"><input type="checkbox" data-souvenir="merch">Sí, quiero recibir también el merchandising</label>
+				<p class="muted">Solo guardamos la dirección si marcáis la casilla, y solo para eso.</p>
+				<button class="primary" type="submit">Enviar el póster</button>
+				<p data-souvenir="shared" role="status"></p>
+			</form>`
+
 	/** The poster and its controls */
 	function posterHtml(s: Snapshot, device: 'tv' | 'phone') {
 		if (!s.souvenir) return ''
@@ -41,16 +50,9 @@ export function createSouvenirView(root: HTMLElement, team: (s: Snapshot) => num
 		const cast = writes ? `<label>¿Quién ha jugado?<input type="text" data-souvenir="cast" data-keep="1" maxlength="${MAX_CAST}" autocomplete="off" placeholder="Ana, Luis, la abuela…"></label>` : ''
 		return `<div class="souvenir"><div class="poster" data-souvenir="poster"></div>
 			${cast}
-			<div class="souvenir-actions">${writes ? '<button class="ghost" data-souvenir="another">Otro póster</button>' : ''}<button data-souvenir="save">Guardar</button><button data-souvenir="share" aria-expanded="false">Compartir</button></div>
+			<div class="souvenir-actions">${writes ? '<button class="ghost" data-souvenir="another">Otro póster</button>' : ''}<button data-souvenir="save">Guardar</button>${actions.emailPoster ? '<button data-souvenir="share" aria-expanded="false">Compartir</button>' : ''}</div>
 			<p class="muted" data-souvenir="saved" role="status"></p>
-			<form class="share" data-souvenir="shareForm" novalidate hidden>
-				<p><b>Os lo mandamos por correo.</b> Y además del póster, ¡merchandising de nicho!</p>
-				<label>Correo electrónico<input type="email" data-souvenir="email" data-keep="1" autocomplete="email" inputmode="email" placeholder="nombre@correo.com"></label>
-				<label class="check"><input type="checkbox" data-souvenir="merch">Sí, quiero recibir también el merchandising</label>
-				<p class="muted">Solo guardamos la dirección si marcáis la casilla, y solo para eso.</p>
-				<button class="primary" type="submit">Enviar el póster</button>
-				<p data-souvenir="shared" role="status"></p>
-			</form></div>`
+			${actions.emailPoster ? shareHtml : ''}</div>`
 	}
 
 	/** One box for anything they want to tell us */
@@ -181,7 +183,8 @@ export function createSouvenirView(root: HTMLElement, team: (s: Snapshot) => num
 				field.value = ''
 			})
 		}
-		if (name === 'shareForm') {
+		const { emailPoster } = actions
+		if (name === 'shareForm' && emailPoster) {
 			const field = find<HTMLInputElement>('email')!
 			const status = find('shared')!
 			if (!field.value.trim() || !field.checkValidity()) {
@@ -192,7 +195,7 @@ export function createSouvenirView(root: HTMLElement, team: (s: Snapshot) => num
 			const email = field.value.trim()
 			const merch = find<HTMLInputElement>('merch')!.checked
 			const data = posterData(snap)
-			void work(button, status, 'Enviando…', `Enviado a ${email}.`, async () => actions.emailPoster(email, await mailedPoster(data), merch))
+			void work(button, status, 'Enviando…', `Enviado a ${email}.`, async () => emailPoster(email, await mailedPoster(data), merch))
 		}
 	})
 
