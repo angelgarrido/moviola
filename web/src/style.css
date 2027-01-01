@@ -345,11 +345,14 @@ button.slot.aimed { background: color-mix(in srgb, var(--c) 40%, transparent); b
 .big-line-title { margin: 0; font-family: var(--display); font-size: clamp(22px, 4.2 * var(--cqw), 58px); letter-spacing: .04em; text-align: center; text-wrap: balance; }
 .big-line-who { margin: 0; font-size: clamp(16px, 2.4 * var(--cqw), 32px); }
 .big-line-who b { color: var(--c); }
+.big-rows { display: flex; flex-direction: column; gap: calc(2 * var(--cqh)); width: 100%; }
 .big-row { display: flex; align-items: stretch; justify-content: center; gap: calc(.8 * var(--cqw)); width: 100%; }
-.big-chip { flex: 1 1 0; min-width: 0; max-width: calc(22 * var(--cqw)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(.6 * var(--cqh));
+/* Every card as wide as in a full row, so the last, shorter row lines up with the others */
+.big-chip { flex: 0 1 calc(76 * var(--cqw) / var(--per, 1)); min-width: 0; max-width: calc(22 * var(--cqw)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(.6 * var(--cqh));
 	padding: calc(2.4 * var(--cqh)) calc(.8 * var(--cqw)); border-radius: 14px; background: rgba(13, 21, 36, .9); border: 2px solid var(--line); }
-/* The years shrink as the line grows, so a long line still fits in one row */
-.big-chip b { font-family: var(--display); font-weight: 400; line-height: 1; color: var(--amber); font-size: clamp(26px, min(9 * var(--cqw), 64 * var(--cqw) / var(--n)), 124px); }
+/* The year as big as its card's width and its row's height allow: a full row of 6 still reads from the sofa */
+.big-chip b { font-family: var(--display); font-weight: 400; line-height: 1; color: var(--amber);
+	font-size: clamp(22px, min(8 * var(--cqw), 46 * var(--cqw) / var(--per, 1), 24 * var(--cqh) / var(--rows, 1)), 124px); }
 .big-chip small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: clamp(11px, 1.6 * var(--cqw), 22px); }
 .big-gap { flex: none; width: max(10px, calc(1.2 * var(--cqw))); border-radius: 8px; background: color-mix(in srgb, var(--c) 30%, transparent); display: grid; place-items: center; transition: width .3s; }
 .big-gap.aimed { width: calc(8 * var(--cqw)); background: color-mix(in srgb, var(--c) 55%, transparent); animation: aim-glow 1s ease-in-out infinite alternate; }
