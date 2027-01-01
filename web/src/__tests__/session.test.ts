@@ -97,7 +97,6 @@ describe('what a closing screen answers a phone', () => {
 	it.each([
 		['a command', { t: 'cmd', pad: 'p1', team: 0, cmd: { a: 'giveup' } }],
 		['adding a team', { t: 'addTeam', pad: 'p1' }],
-		['a vote', { t: 'vote', pad: 'p1', q: 'q1', v: 'like' }],
 	] as [string, PadMessage][])('answers nothing to %s', (_, message) => {
 		expect(closingReply(message, live)).toBeNull()
 	})

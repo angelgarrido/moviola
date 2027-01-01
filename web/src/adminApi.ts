@@ -61,6 +61,13 @@ export interface FeedbackRow {
 	wrong: number
 }
 
+/** What players wrote in the results screen's box */
+export interface PlayerMessage {
+	id: string
+	text: string
+	createdAt: string
+}
+
 /** A stored question as the API sends it; the body's fields depend on its kind */
 export interface AdminQuestion {
 	id: string
@@ -178,6 +185,8 @@ export interface AdminApi {
 	edit(token: string, about: string, id: string, edit: QuestionEdit): Promise<void>
 	setStatus(token: string, about: string, id: string, status: 'active' | 'retired'): Promise<void>
 	feedback(token: string, sort: AdminSort): Promise<FeedbackRow[]>
+	/** The newest first */
+	messages(token: string): Promise<PlayerMessage[]>
 }
 
 const remote: AdminApi = {
@@ -193,6 +202,7 @@ const remote: AdminApi = {
 	edit: async (token, about, id, edit) => void (await call('POST', questionPath(about, id), token, edit)),
 	setStatus: async (token, about, id, status) => void (await call('POST', `${questionPath(about, id)}/status`, token, { status })),
 	feedback: async (token, sort) => (await call<{ rows: FeedbackRow[] }>('GET', `admin/feedback?sort=${sort}`, token)).rows,
+	messages: async (token) => (await call<{ messages: PlayerMessage[] }>('GET', 'admin/messages', token)).messages,
 }
 
 // ─── Demo ──────────────────────────────────────────────────────────────────────────────────────────
@@ -359,6 +369,10 @@ const demo: AdminApi = {
 		if (question) question.status = status === 'active' ? 'active' : 'hidden'
 	},
 	feedback: async () => [{ kind: 'frame', film: 1, shown: 4, likes: 1, dislikes: 2, wrong: 0 }],
+	messages: async () => [
+		{ id: 'm2', text: 'Más pelis de los 80, por favor.\nY el robo, ¡genial!', createdAt: '2027-01-01T21:30:00.000Z' },
+		{ id: 'm1', text: 'La abuela pide la letra más grande.', createdAt: '2026-12-31T22:10:00.000Z' },
+	],
 }
 
 export const adminApi: AdminApi = DEMO ? demo : remote

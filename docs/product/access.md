@@ -22,7 +22,16 @@ The proxy refuses any route or parameter the game doesn't use, so a new category
 
 ## The question bank
 
-Only the screen's token reaches the bank's routes: `POST /quiz/questions` (up to 100 TMDB ids; the questions come with their answers, so a phone must never get them, and the curiosities of a «Curiosidades» turn, whose answer is the film), `POST /quiz/content-films` (only the TMDB ids of the films with an emoji plot, a quiz question or two curiosities) and `POST /quiz/votes` (a game's counts, sent once when its results screen closes or the game is ended). Phones vote through the screen, over the room's channel, never through the API: the screen counts one vote per phone and question and sends only the totals (the results screen shows the same totals, never who voted what), so votes are anonymous and a phone can't stuff them.
+Only the screen's token reaches the bank's routes: `POST /quiz/questions` (up to 100 TMDB ids; the questions come with their answers, so a phone must never get them, and the curiosities of a «Curiosidades» turn, whose answer is the film), `POST /quiz/content-films` (only the TMDB ids of the films with an emoji plot, a quiz question or two curiosities) and `POST /quiz/votes` (how often each thing was shown in a game, sent once when its results screen closes or the game is ended). Nobody votes on questions any more: the route still takes votes, and the bank keeps the ones it has.
+
+## The results screen
+
+Everyone in the room sees the night's poster. Any team's controller can write who played and change the poster, for everyone; a viewer can't, and the screen can only when no team has a phone. Every device but a screen with phones can save the poster, email it and leave a message.
+
+Two routes take any valid room token, whatever its role:
+
+- `POST /feedback`: a message of up to 1,000 characters, stored with its date and nothing about the room or the sender. Only the admin page reads them. At most 20 per room.
+- `POST /poster-email`: the poster, as a JPEG the device draws, to one address, at most 10 per room. The text is ours. The address is stored only when the sender ticks the box that asks for the merchandise, and it is never logged. The server can't tell what the picture shows, which is why the allowance is small.
 
 ## Real time
 
@@ -30,7 +39,7 @@ The screen is the only one that can publish the game state; controllers only sen
 
 ## The admin page
 
-`/admin` lets whoever knows both the host code and the admin key (`SecretAdminKey`) see and edit the question bank: list and search questions with their votes, edit a question's text, answer, options and difficulty, retire or restore it, and read the votes on turns built from TMDB. Its «Emojis» screen lists every emoji clue with its emojis, film, variant (title or plot), difficulty, the check's quality score, status, votes and whether the check fixed it, filtered by variant, status and quality; a clue is edited (the emojis, with the same 2–6 or 3–6 rule as the pipeline) and retired or restored like any question. Its «Banda sonora» screen groups the soundtrack tracks by film: each track's name, artist, album cover, the model's fame (0–3) and reason, its votes, a 30-second preview (only from Apple's preview host) and whether a turn plays it. The admin can set a track's fame (0–3) and switch it on or off («Se juega»); either change marks it «manual», and the judging script never touches it again. Players never see it.
+`/admin` lets whoever knows both the host code and the admin key (`SecretAdminKey`) see and edit the question bank: list and search questions with their votes, edit a question's text, answer, options and difficulty, retire or restore it, and read the votes on turns built from TMDB. Its «Emojis» screen lists every emoji clue with its emojis, film, variant (title or plot), difficulty, the check's quality score, status, votes and whether the check fixed it, filtered by variant, status and quality; a clue is edited (the emojis, with the same 2–6 or 3–6 rule as the pipeline) and retired or restored like any question. Its «Banda sonora» screen groups the soundtrack tracks by film: each track's name, artist, album cover, the model's fame (0–3) and reason, its votes, a 30-second preview (only from Apple's preview host) and whether a turn plays it. The admin can set a track's fame (0–3) and switch it on or off («Se juega»); either change marks it «manual», and the judging script never touches it again. Its «Mensajes» screen shows the latest 200 messages from the results screen. Players never see it.
 
 - **Login.** Both values go to the server once (`POST /admin/login`) and are compared in constant time; a wrong or missing one gets the same answer, which doesn't say which. Neither is stored in the browser. After 5 failed logins in a 15-minute window, every login (even with the right values) gets 429 «Demasiados intentos. Prueba más tarde.» until the window ends; the counter is global, because the API sees no client IP it can trust, and a successful login doesn't reset it.
 - **Admin key.** It must be a random value of at least 24 characters; a shorter one lets nobody in.

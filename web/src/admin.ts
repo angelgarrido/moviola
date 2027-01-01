@@ -153,16 +153,17 @@ const filter: AdminFilter = { sort: 'dislikes', page: 1, kind: '', status: '', f
 /** The «Emojis» screen's own filters: always emoji clues, newest first unless asked */
 const emojiFilter: AdminFilter = { sort: 'newest', page: 1, kind: 'emoji-plot', status: '', film: '', q: '', variant: '', quality: '' }
 /** Which screen the list, its pager and an edit's refresh belong to */
-let view: 'questions' | 'emojis' | 'soundtracks' = 'questions'
+let view: 'questions' | 'emojis' | 'soundtracks' | 'messages' = 'questions'
 const currentFilter = () => (view === 'emojis' ? emojiFilter : filter)
 
-/** The two screens, as tabs under the header */
+/** The screens, as tabs under the header */
 function tabs(): HTMLElement {
 	const nav = el('nav', { class: 'tabs' })
 	for (const [to, label, show] of [
 		['questions', 'Preguntas', showBank],
 		['emojis', 'Emojis', showEmojis],
 		['soundtracks', 'Banda sonora', showSoundtracks],
+		['messages', 'Mensajes', showMessages],
 	] as const) {
 		const button = el('button', { class: view === to ? '' : 'ghost', type: 'button', text: label })
 		button.onclick = show
@@ -195,6 +196,28 @@ function showBank() {
 	feedbackButton.onclick = () => void loadFeedback(feedback)
 	root.replaceChildren(header(), tabs(), form, el('main', { class: 'panes' }, list, detail), el('div', { class: 'below' }, feedbackButton, feedback))
 	void loadList(list, detail)
+}
+
+/** What players wrote in the results screen's box, the newest first */
+function showMessages() {
+	view = 'messages'
+	stopPreview()
+	const list = el('section', { class: 'list messages' })
+	root.replaceChildren(header(), tabs(), list)
+	void loadMessages(list)
+}
+
+async function loadMessages(list: HTMLElement) {
+	if (!token) return showLogin()
+	list.replaceChildren(el('p', { class: 'muted', text: 'Cargando…' }))
+	try {
+		const messages = await adminApi.messages(token)
+		if (!messages.length) return list.replaceChildren(el('p', { class: 'muted', text: 'Aún no hay mensajes.' }))
+		const when = (iso: string) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })
+		list.replaceChildren(...messages.map((message) => el('article', {}, el('p', { class: 'meta', text: when(message.createdAt) }), el('p', { text: message.text }))))
+	} catch (error) {
+		handle(error, list)
+	}
 }
 
 const QUALITY_LABELS = { '1': 'Calidad 1', '2': 'Calidad ≤ 2', '3': 'Calidad ≤ 3', '4': 'Calidad ≤ 4', '5': 'Calidad ≤ 5', none: 'Sin calidad' }
