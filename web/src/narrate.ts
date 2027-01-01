@@ -136,11 +136,13 @@ export interface TurnStage {
 	owner: number
 	step: 'guess' | 'place' | 'done'
 	note: string | null
+	/** One player: no team to name, and nobody else ever acts */
+	solo: boolean
 }
 
 export function turnStage(s: Snapshot): TurnStage | null {
 	const actor = s.teams[s.actor]?.name ?? ''
-	const stage = (step: TurnStage['step'], note: string | null = null): TurnStage => ({ owner: s.owner, step, note })
+	const stage = (step: TurnStage['step'], note: string | null = null): TurnStage => ({ owner: s.owner, step, note, solo: s.teams.length === 1 })
 	if (s.phase === 'guess') {
 		if (s.kind === 'steal') return stage('guess', `Robo de ${actor}`)
 		if (s.kind === 'rebound') return stage('guess', `Rebote: juega ${actor}`)
@@ -173,6 +175,8 @@ export function stageCard(s: Snapshot, team: number | null): StageCard | null {
 	if (s.phase !== 'place' || !s.place || s.place.result) return null
 	const actor = s.teams[s.actor]?.name ?? ''
 	const card = (headline: string, detail: string): StageCard => ({ key: `${s.turn}:${s.kind}:${s.actor}`, headline, detail, team: s.actor })
+	// One player: spoken to as «tú», with no team name, as the rest of the solo game does
+	if (s.teams.length === 1) return team === s.actor ? card('¡Te toca colocar!', 'En tu línea de tiempo') : card('Línea de tiempo', 'Colócala en tu línea')
 	if (team === s.actor) {
 		if (s.kind === 'stealLine') return card('¡Os toca colocar!', 'La habéis robado: a vuestra línea')
 		if (s.kind === 'lineRebound') return card('¡Os toca colocar!', 'Rebote de línea: en vuestra línea')

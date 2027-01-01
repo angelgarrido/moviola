@@ -299,26 +299,42 @@ describe('where the turn is', () => {
 	const placing = (extra: Partial<Snapshot> = {}) => snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] }, ...extra })
 
 	it.each([
-		['the team in turn guessing', snapshot(), { owner: 0, step: 'guess', note: null }],
-		['a steal', snapshot({ actor: 2, kind: 'steal' }), { owner: 0, step: 'guess', note: 'Robo de Verdes' }],
-		['a film rebound', snapshot({ actor: 1, kind: 'rebound' }), { owner: 0, step: 'guess', note: 'Rebote: juega Azules' }],
-		['a rebound on offer', snapshot({ phase: 'rebound', guess: undefined, offer: { kind: 'rebound', from: 0 } }), { owner: 0, step: 'guess', note: '¡Rebote en juego!' }],
+		['the team in turn guessing', snapshot(), { owner: 0, step: 'guess', note: null, solo: false }],
+		['a steal', snapshot({ actor: 2, kind: 'steal' }), { owner: 0, step: 'guess', note: 'Robo de Verdes', solo: false }],
+		['a film rebound', snapshot({ actor: 1, kind: 'rebound' }), { owner: 0, step: 'guess', note: 'Rebote: juega Azules', solo: false }],
+		['a rebound on offer', snapshot({ phase: 'rebound', guess: undefined, offer: { kind: 'rebound', from: 0 } }), { owner: 0, step: 'guess', note: '¡Rebote en juego!', solo: false }],
 		[
 			'a line rebound on offer',
 			snapshot({ phase: 'rebound', guess: undefined, offer: { kind: 'lineRebound', from: 0, title: 'Tiburón' } }),
-			{ owner: 0, step: 'place', note: '¡Rebote de línea en juego!' },
+			{ owner: 0, step: 'place', note: '¡Rebote de línea en juego!', solo: false },
 		],
-		['«Era esta película»', snapshot({ phase: 'answer', guess: undefined, solution: { title: 'Tiburón' } }), { owner: 0, step: 'guess', note: null }],
-		['the team in turn placing', placing(), { owner: 0, step: 'place', note: null }],
-		['a thief placing', placing({ actor: 2, kind: 'stealLine' }), { owner: 0, step: 'place', note: 'Verdes robó la película' }],
-		['a line rebound', placing({ actor: 1, kind: 'lineRebound' }), { owner: 0, step: 'place', note: 'Rebote de línea: coloca Azules' }],
-		['the reveal', snapshot({ phase: 'reveal', guess: undefined, reveal: { title: 'Tiburón', year: 1975, log: [], last: false } }), { owner: 0, step: 'done', note: null }],
+		['«Era esta película»', snapshot({ phase: 'answer', guess: undefined, solution: { title: 'Tiburón' } }), { owner: 0, step: 'guess', note: null, solo: false }],
+		['the team in turn placing', placing(), { owner: 0, step: 'place', note: null, solo: false }],
+		['a thief placing', placing({ actor: 2, kind: 'stealLine' }), { owner: 0, step: 'place', note: 'Verdes robó la película', solo: false }],
+		['a line rebound', placing({ actor: 1, kind: 'lineRebound' }), { owner: 0, step: 'place', note: 'Rebote de línea: coloca Azules', solo: false }],
+		['the reveal', snapshot({ phase: 'reveal', guess: undefined, reveal: { title: 'Tiburón', year: 1975, log: [], last: false } }), { owner: 0, step: 'done', note: null, solo: false }],
 	] as const)('%s', (_, s, stage) => {
 		expect(turnStage(s)).toEqual(stage)
 	})
 
 	it.each(['lobby', 'pass', 'loading', 'lightning', 'end'] as const)('has no turn to show in %s', (phase) => {
 		expect(turnStage(snapshot({ phase, guess: undefined }))).toBeNull()
+	})
+})
+
+describe('the turn and its card in solo mode', () => {
+	const solo = (extra: Partial<Snapshot> = {}) => {
+		const s = snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] }, ...extra })
+		return { ...s, teams: s.teams.slice(0, 1) }
+	}
+
+	it('the card speaks to the one player, without a team name', () => {
+		expect(stageCard(solo(), null)).toEqual({ key: '0:turn:0', headline: 'Línea de tiempo', detail: 'Colócala en tu línea', team: 0 })
+		expect(stageCard(solo(), 0)).toEqual({ key: '0:turn:0', headline: '¡Te toca colocar!', detail: 'En tu línea de tiempo', team: 0 })
+	})
+
+	it('the header shows the steps with no team to name', () => {
+		expect(turnStage(solo())).toEqual({ owner: 0, step: 'place', note: null, solo: true })
 	})
 })
 

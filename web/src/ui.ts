@@ -1408,9 +1408,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		lastStageKey = card.key
 		clearTimeout(stageTimer)
 		stageTimer = window.setTimeout(
-			() => {
+			function open() {
 				// Only if the same team is still about to place: a quick placement makes it old news
 				if (!snap || stageCard(snap, mine)?.key !== card.key) return
+				// Another card came up while this one waited: wait for that one too
+				const left = cardUntil - performance.now()
+				if (left > 0) {
+					stageTimer = window.setTimeout(open, left)
+					return
+				}
 				const face = snap.teams[card.team]
 				openCard(`<div class="card-in info act-stage" style="--c:${face.color}">
 					<div class="hero">${chr(face, pickMood('eager', snap.turn))}</div>
@@ -1434,7 +1440,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		const actor = s.teams[s.actor]
 		const note = stage.note ? `<span class="note" style="--n:${s.phase === 'rebound' ? 'var(--amber)' : (actor?.color ?? 'var(--amber)')}">${esc(stage.note)}</span>` : ''
-		return `<div class="turn-stage-in" style="--c:${owner.color}"><b>Turno de ${esc(owner.name)}</b><ol>${step('guess', '1 · Adivinar')}${step('place', '2 · Colocar')}</ol>${note}</div>`
+		const whose = stage.solo ? '' : `<b>Turno de ${esc(owner.name)}</b>`
+		return `<div class="turn-stage-in${note ? ' noted' : ''}" style="--c:${owner.color}">${whose}<ol>${step('guess', '1 · Adivinar')}${step('place', '2 · Colocar')}</ol>${note}</div>`
 	}
 
 	// ── «Dibújala» and «Mímica» ─────────────────────────────────────────────────

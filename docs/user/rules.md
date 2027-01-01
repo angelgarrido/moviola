@@ -67,7 +67,7 @@
 
 ### Línea del tiempo
 
-- Al pasar a la línea de tiempo, la tele enseña un cartel con el color y el personaje del equipo que coloca: «Línea de tiempo · Coloca …», «Rebote de línea · Ahora coloca …» o «… robó la película: la coloca en su línea». Sale otra vez cada vez que la carta pasa a otro equipo, después del cartel del acierto o el fallo. En el móvil de ese equipo, el cartel dice «¡Os toca colocar!».
+- Al pasar a la línea de tiempo, la tele enseña un cartel con el color y el personaje del equipo que coloca: «Línea de tiempo · Coloca …», «Rebote de línea · Ahora coloca …» o «… robó la película: la coloca en su línea». Sale otra vez cada vez que la carta pasa a otro equipo, después del cartel del acierto o el fallo. En el móvil de ese equipo, el cartel dice «¡Os toca colocar!». En solitario no nombra a ningún equipo: «Colócala en tu línea» («¡Te toca colocar!» en el móvil).
 - Línea de tiempo: +2 si la colocas en el hueco correcto por año, y te la quedas; −1 si el hueco es otro; «No lo sé» no suma ni resta. En el móvil se toca un hueco para elegirlo, la pantalla lo enseña a todos para que se pueda discutir y «Colocar aquí» lo confirma. Al colocarla, el hueco elegido se queda unos segundos marcado con ✓ o ✗ en la tele y en los móviles antes de seguir, y el registro dice dónde la puso cada equipo («la pone entre 1990 y 2000: mal, −1»). Al final del turno, la tele enseña la línea de cada equipo que intentó colocarla, con la carta en su sitio y una ✗ donde la puso si falló.
 
 ### Rebotes y robos
