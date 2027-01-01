@@ -13,7 +13,7 @@ describe('guardedKeys', () => {
 
 	it('finds the buttons that change the turn or the score', () => {
 		const html = `${button('know', 0)}${button('open', 0)}${button('hint', 0)}${button('giveup', 0)}${button('skip', 1)}${button('slot', 1)}${button('aim', 1)}`
-		expect(guardedKeys(html)).toEqual(['open:0', 'hint:0', 'giveup:0', 'skip:1', 'slot:1'])
+		expect(guardedKeys(html)).toEqual(['open:0', 'hint:0', 'giveup:0', 'skip:1'])
 	})
 
 	it.each([
@@ -39,7 +39,7 @@ describe('TapGuard', () => {
 	it('never holds back the buttons it does not guard', () => {
 		const guard = new TapGuard()
 		guard.shown(`${button('steal', 2)}${button('know', 2)}${button('rebound', 2)}`, 0)
-		for (const act of ['steal', 'know', 'rebound', 'aim', 'next']) expect(guard.blocks(act, 2, 0)).toBe(false)
+		for (const act of ['steal', 'know', 'rebound', 'aim', 'slot', 'next']) expect(guard.blocks(act, 2, 0)).toBe(false)
 	})
 
 	it('does not start again while the button stays on screen, however often it is repainted', () => {
