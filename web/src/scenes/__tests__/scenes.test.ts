@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { between, shotAt, viewBox } from '../camera'
 import { demoScenes, SCENE_CARDS, SCENES } from '../catalog'
-import { scenes as first } from '../drawings/scenes-001-020'
+import { scenes as to020 } from '../drawings/scenes-001-020'
+import { scenes as to040 } from '../drawings/scenes-021-040'
 
-const drawn = { ...first }
+const drawn = { ...to020, ...to040 }
 const numbers = Object.keys(drawn).map(Number)
 
 /** The films' titles, in the scenes' order: a hint may not use any of their words */
@@ -22,8 +23,10 @@ const TITLES = [
 		'La Cenicienta',
 		'La bella y la bestia',
 	],
+	...['La sirenita', 'Aladdin', 'Toy Story', 'Buscando a Nemo', 'Up', 'Ratatouille', 'WALL·E', 'Frozen: El reino del hielo', 'Shrek', 'Monstruos, S.A.'],
+	...['101 dálmatas', 'Peter Pan', 'El libro de la selva', 'Pinocho', 'Dumbo', 'Matrix', 'Forrest Gump', 'Pulp Fiction', 'El padrino', 'El silencio de los corderos'],
 ]
-const SMALL_WORDS = ['el', 'la', 'los', 'las', 'de', 'del', 'en', 'y', 'e', 't', 'lo', 'que', 'se']
+const SMALL_WORDS = ['a', 's', 'el', 'la', 'los', 'las', 'de', 'del', 'en', 'y', 'e', 't', 'lo', 'que', 'se']
 const wordsOf = (text: string) =>
 	text
 		.toLowerCase()
