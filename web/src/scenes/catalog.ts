@@ -84,6 +84,30 @@ export const SCENE_CARDS: SceneCard[] = [
 	card(58, 694, 'Un hotel vacío todo el invierno, y faltan dos para el parchís.'),
 	card(59, 9552, 'La niña no se encuentra bien. El puré de guisantes, tampoco.'),
 	card(60, 346364, 'En esta alcantarilla regalan globos. Tú no cojas ninguno.'),
+	// La máscara · Señora Doubtfire, papá de por vida · Jumanji · Harry Potter y la piedra filosofal · El señor de los anillos: La comunidad del anillo
+	card(61, 854, 'Era un soso de banco hasta que se puso algo verde en la cara.'),
+	card(62, 788, 'La niñera no es quien dice ser. Tampoco es mascarilla: es la tarta.'),
+	card(63, 8844, 'Te toca tirar. Si sale un cinco, los rinocerontes entran en el salón.'),
+	card(64, 671, 'Le dijeron que atravesara el muro. Era la otra columna.'),
+	card(65, 120, '«¡No puedes pasar!» Al menos, sin pagar el peaje.'),
+	// Gladiator (El gladiador) · 300 · Piratas del Caribe: La maldición de la Perla Negra · El gran Lebowski · Trainspotting
+	card(66, 98, 'Lo perdió todo y acabó en la arena. Su vida depende de un «me gusta».'),
+	card(67, 1271, '«¡Esto es Esparta!» Y eso, el parque de bolas.'),
+	card(68, 22, 'Capitán, por favor: «capitán». El barco acaba de aparcar del todo.'),
+	card(69, 115, 'Solo quería que le devolvieran la alfombra. Y jugar a los bolos.'),
+	card(70, 627, 'El peor váter de Escocia. Y se le ha caído algo dentro.'),
+	// Amélie · El laberinto del fauno · Origen · Del revés (Inside Out) · 2001: Una odisea del espacio
+	card(71, 194, 'Placeres pequeños de París: romper la costra. Con martillo, hoy.'),
+	card(72, 1417, 'No toques las uvas. Duerme, pero lo ve todo con las manos.'),
+	card(73, 27205, 'Una siesta dentro de otra siesta. Si la peonza no cae, sigue durmiendo.'),
+	card(74, 150540, 'Cinco vocecitas en la cabeza y un solo mando para todas.'),
+	card(75, 62, 'El amanecer de la humanidad: alguien ha inventado la nevera.'),
+	// El planeta de los simios · Encuentros en la tercera fase · Independence Day · Men in Black (Hombres de negro) · El show de Truman
+	card(76, 871, 'Creía estar muy lejos de casa. Ella lleva siglos tomando el sol.'),
+	card(77, 840, 'Este puré significa algo. Cinco notas y vienen a buscarlo.'),
+	card(78, 602, 'Han venido de muy lejos, y justo el cuatro de julio, a la casa blanca.'),
+	card(79, 607, 'Mirad aquí, por favor. No habéis visto a ningún marciano.'),
+	card(80, 37165, 'Navegó hasta el horizonte y le rascó la pintura.'),
 ]
 
 /** The scenes by their film, as the engine asks for them (`Deps.scenes`) */
