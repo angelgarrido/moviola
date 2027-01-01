@@ -23,6 +23,7 @@ import { clone } from './clone'
 import { turnClip } from './clues'
 import { deviceName, joinMessage } from './device'
 import { Game, MAX_TEAMS, type PlayedMovies, type QuestionBank } from './game'
+import { GUARD_MS } from './guard'
 import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
@@ -283,6 +284,7 @@ async function host(session: Session, saved?: unknown) {
 			tmdb,
 			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 			now: () => performance.now(),
+			tapGuardMs: GUARD_MS,
 			random: Math.random,
 			played: playedMovies(),
 			onChange: publish,
