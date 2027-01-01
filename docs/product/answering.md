@@ -1,6 +1,6 @@
 # How a team answers
 
-Moviola is played in one room, out loud: people talk, shout the answer and steal. Typing a title on a phone is slow and quiets the room, so it is the alternative, never the default.
+Robaplanos is played in one room, out loud: people talk, shout the answer and steal. Typing a title on a phone is slow and quiets the room, so it is the alternative, never the default.
 
 - **Voice aloud («En voz alta») is the default.** The team that knows presses «¡Lo sé!» and says the title.
 - **A rival judges.** A rival presses «Destapar», sees the title and decides «Acertó» or «Falló». Nobody judges their own answer. If no rival has a phone, the buttons appear on the screen.

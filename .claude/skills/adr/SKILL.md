@@ -3,7 +3,7 @@ name: adr
 description: Decide whether something is an ADR and write it. Use before adding or changing a file in docs/adr/, or when a change picks a service, a data store, a deployment method or a pattern the rest of the code will follow.
 ---
 
-# ADRs in Moviola
+# ADRs in Robaplanos
 
 An ADR records a choice about how the system is built, not what the game does.
 

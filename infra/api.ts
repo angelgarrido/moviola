@@ -8,11 +8,12 @@ import { table } from './data.js'
 import { posterMail } from './mail.js'
 import { collectQueue } from './quiz.js'
 import { adminKey, hostCode, roomTokenKey, tmdbToken } from './secrets.js'
-import { domain } from './stage.js'
+import { domain, formerDomain } from './stage.js'
 
 export const api = new sst.aws.Function('Api', {
 	handler: 'functions/src/api.handler',
 	link: [tmdbToken, roomTokenKey, hostCode, adminKey, table, collectQueue, posterMail],
 	timeout: '15 seconds',
-	url: { cors: { allowOrigins: [`https://${domain}`, 'http://localhost:5173'] } },
+	// The former domain too: a screen that was open there when the redirect arrived can finish its game
+	url: { cors: { allowOrigins: [`https://${domain}`, `https://${formerDomain}`, 'http://localhost:5173'] } },
 })

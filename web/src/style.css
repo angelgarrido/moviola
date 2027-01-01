@@ -71,7 +71,7 @@ button.pick[aria-pressed="true"]::before { content: "✓ "; }
 .marquee::before, .marquee::after { content: ""; position: absolute; left: 14px; right: 14px; height: 6px; background: radial-gradient(circle, var(--team) 2.4px, transparent 3px) 0 0 / 18px 6px repeat-x; animation: bulbs 1.2s steps(2) infinite; }
 .marquee::before { top: 3px; } .marquee::after { bottom: 3px; animation-delay: .6s; }
 @keyframes bulbs { 50% { opacity: .35; } }
-.brand { height: 26px; width: auto; display: block; }
+.brand { height: 22px; width: auto; display: block; }
 .turn { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
 /* Sized by height too: a TV's short viewport needs the room for the screen */
 .kicker { font-family: var(--display); font-size: clamp(14px, min(1.8vw, 3.4vh), 26px); letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }

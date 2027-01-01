@@ -16,7 +16,7 @@ import { estimateCostUsd } from '../functions/src/quiz/usage'
 import { collectYears, estimateYearEventsCostUsd, FIRST_EVENT_YEAR, storedEvents } from '../functions/src/quiz/yearEvents'
 
 /** The same bot name the workers use, so sites can find us and block us in their robots.txt */
-const USER_AGENT = 'MoviolaQuizBot/1.0 (+https://moviola.agp.cat)'
+const USER_AGENT = 'RobaplanosQuizBot/1.0 (+https://robaplanos.agp.cat)'
 const TIMEOUT_MS = 15_000
 const USAGE = 'Usage: npm run quiz:year-events -- --stage <dev|prod> [--from 1900] [--to <this year>] [--refresh] [--dry-run] [--yes]'
 /** With --refresh, a year with fewer stored events than this is asked again */

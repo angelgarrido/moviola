@@ -2,7 +2,7 @@
 
 How it works, step by step, with a diagram: [question-bank-flow.md](question-bank-flow.md).
 
-Status: **being built.** The core, the storage and the workers are in `functions/src/quiz/` and `infra/` (see "What is built"); the game's route, the rounds and the admin screen come next, one PR each. This design follows La Gira's (`la-gira/docs/design/question-bank.md`, issue [la-gira#12](https://github.com/angelgarrido/la-gira/issues/12)) and records where Moviola differs. The architecture is in ADRs [0005](../adr/0005-few-simple-lambdas.md), [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md), [0015](../adr/0015-llm-router.md) and [0016](../adr/0016-audio-provider-port.md).
+Status: **being built.** The core, the storage and the workers are in `functions/src/quiz/` and `infra/` (see "What is built"); the game's route, the rounds and the admin screen come next, one PR each. This design follows La Gira's (`la-gira/docs/design/question-bank.md`, issue [la-gira#12](https://github.com/angelgarrido/la-gira/issues/12)) and records where Robaplanos differs. The architecture is in ADRs [0005](../adr/0005-few-simple-lambdas.md), [0006](../adr/0006-light-dynamodb.md), [0007](../adr/0007-async-question-generation.md), [0015](../adr/0015-llm-router.md) and [0016](../adr/0016-audio-provider-port.md).
 
 ## Goal
 
@@ -12,7 +12,7 @@ New kinds of rounds that TMDB can't give: **trivia** about films and the people 
 
 | # | Decision | Date |
 | --- | --- | --- |
-| 1 | Built in Moviola, in `functions/src/quiz/`, game-neutral: question kinds, items, ranking, router and prompts know nothing about films. Only the entity kinds, the query templates, the sites and the collectors do. It can move into a shared package or service later without a rewrite. | 2026-12-27 |
+| 1 | Built in Robaplanos, in `functions/src/quiz/`, game-neutral: question kinds, items, ranking, router and prompts know nothing about films. Only the entity kinds, the query templates, the sites and the collectors do. It can move into a shared package or service later without a rewrite. | 2026-12-27 |
 | 2 | Every model call goes through a general router: a provider port and a task registry ([0015](../adr/0015-llm-router.md)). The first provider is Anthropic's API with a key (`SecretAnthropicKey`, linked only to the workers); the provider can change later. | 2026-12-27 |
 | 3 | Claude Opus 5.5 for every task to start; the model is per task in the registry, and a change goes out with a deploy. | 2026-12-27 |
 | 4 | Prompts are versioned files in `functions/prompts/` (`<task>.v<N>.md`). | 2026-12-27 |
@@ -31,7 +31,7 @@ New kinds of rounds that TMDB can't give: **trivia** about films and the people 
 | `person` | TMDB person id | Steven Spielberg |
 | `saga` | TMDB collection id | «Tiburón» saga |
 
-The game already has TMDB ids for every film it plays, so Moviola needs no alias resolution: an entity's id is its TMDB id (`film:578`). A film's `related` entities are its saga, its director and its two or three leads, copied at write time, so a question about the director can come up when any of their films is played. A person's `related` entities are their five best known films (acted in or directed, the most voted on TMDB first), and their `year` is the year they were born.
+The game already has TMDB ids for every film it plays, so Robaplanos needs no alias resolution: an entity's id is its TMDB id (`film:578`). A film's `related` entities are its saga, its director and its two or three leads, copied at write time, so a question about the director can come up when any of their films is played. A person's `related` entities are their five best known films (acted in or directed, the most voted on TMDB first), and their `year` is the year they were born.
 
 ### People
 
@@ -84,7 +84,7 @@ Shared with La Gira (`model.ts`). Each kind carries what it needs, and `validate
 | `emoji` | 3–6 emojis that tell the plot, the film and 0 or 3 wrong films | 🦈🩸🏖️👥 |
 | `audio` | a track (provider, id, title, artist; album, preview and store links when kept from a lookup), the film and 0 or 3 wrong films | A clip of the theme |
 
-Besides its kind (the body's shape), every stored question has a **category** and a **type** within it, so a game can ask for one sort of question whatever its shape. Categories (`QuestionCategory`): `cinema` for everything in Moviola, `music` for La Gira. Types (`QuestionType`): `trivia` (written from facts), `quote` (collected lines), `soundtrack` (kept iTunes tracks), `emoji-plot` (the plot in emojis), with room for `title`, `actor-photo`, `frame`, `higher-lower`, `odd-one-out` and `match-character`. Both are required on new items; `readQuestion` reads an older item without them as `cinema`, and `quote`, `soundtrack`, `emoji-plot` or `trivia` by its body (ADR 0008). A quote stored before `original` existed has only its line, and plays as such. They overlap with `domain` and `topic` for now; those stay as they are.
+Besides its kind (the body's shape), every stored question has a **category** and a **type** within it, so a game can ask for one sort of question whatever its shape. Categories (`QuestionCategory`): `cinema` for everything in Robaplanos, `music` for La Gira. Types (`QuestionType`): `trivia` (written from facts), `quote` (collected lines), `soundtrack` (kept iTunes tracks), `emoji-plot` (the plot in emojis), with room for `title`, `actor-photo`, `frame`, `higher-lower`, `odd-one-out` and `match-character`. Both are required on new items; `readQuestion` reads an older item without them as `cinema`, and `quote`, `soundtrack`, `emoji-plot` or `trivia` by its body (ADR 0008). A quote stored before `original` existed has only its line, and plays as such. They overlap with `domain` and `topic` for now; those stay as they are.
 
 Limits: question 200 characters, answer and option 80, quote 240, a fact or a truth 160. An option never repeats the answer, ignoring case and accents.
 

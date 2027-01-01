@@ -1,6 +1,6 @@
 # Inventory
 
-Everything Moviola depends on outside this repository, and every file inside it that holds configuration. Keep it up to date when you add, rename or retire something. Never write secret values here, only names and where they live.
+Everything Robaplanos depends on outside this repository, and every file inside it that holds configuration. Keep it up to date when you add, rename or retire something. Never write secret values here, only names and where they live.
 
 Last reviewed: 2026-12-26.
 
@@ -62,14 +62,16 @@ Outside `eu-west-3`: the CloudFront certificate (in `us-east-1`) and the DNS rec
 
 | Stage | Domain |
 | --- | --- |
-| `prod` | `moviola.agp.cat` |
-| any other | `<stage>.moviola.agp.cat` (e.g. `dev.moviola.agp.cat`) |
+| `prod` | `robaplanos.agp.cat` |
+| any other | `<stage>.robaplanos.agp.cat` (e.g. `dev.robaplanos.agp.cat`) |
+
+The former addresses, `moviola.agp.cat` and `<stage>.moviola.agp.cat`, are aliases of the same CloudFront distribution and redirect to the new ones (`infra/web.ts`).
 
 | What | Value (checked 2026-12-26) |
 | --- | --- |
 | Registrar | Dinahosting s.l. (<https://dinahosting.com>). Registered 2013-06-06, **expires 2028-06-06**. |
 | DNS | Route 53 public hosted zone `agp.cat`, in the same account. Its name servers match the ones the registry delegates to. |
-| Records | `dev.moviola.agp.cat`, created by SST. None for `moviola.agp.cat` until `prod` is deployed. |
+| Records | `robaplanos.agp.cat`, `dev.robaplanos.agp.cat` and the former `moviola.agp.cat` and `dev.moviola.agp.cat`, created by SST. Each stage's new record appears with its first deploy after the rename. |
 
 ## Secrets
 

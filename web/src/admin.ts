@@ -113,7 +113,7 @@ function header(): HTMLElement {
 		token = null
 		showLogin()
 	}
-	return el('header', { class: 'top' }, el('h1', { text: 'Moviola · Banco de preguntas' }), DEMO ? el('span', { class: 'tag', text: 'demo' }) : null, token ? out : null)
+	return el('header', { class: 'top' }, el('h1', { text: 'Robaplanos · Banco de preguntas' }), DEMO ? el('span', { class: 'tag', text: 'demo' }) : null, token ? out : null)
 }
 
 function showLogin(message = '') {

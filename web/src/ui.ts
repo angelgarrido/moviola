@@ -244,7 +244,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		setHtml(
 			'marquee',
 			`
-			<img class="brand" src="/logo.svg" alt="Moviola">
+			<img class="brand" src="/logo.svg" alt="Robaplanos">
 			${
 				s.phase === 'rebound'
 					? '<div class="turn"><span class="kicker">¡Rebote!</span><span class="who">¿Quién lo pide?</span></div>'

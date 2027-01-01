@@ -1,4 +1,4 @@
-// The question bank's vocabulary. Game-neutral: films (Moviola) and music (La Gira) use the same kinds
+// The question bank's vocabulary. Game-neutral: films (Robaplanos) and music (La Gira) use the same kinds
 // of question and the same items; only the entity kinds, the collectors and the query templates differ.
 
 import { sameText } from './text.js'
@@ -48,7 +48,7 @@ export enum Topic {
 	Soundtrack = 'soundtrack',
 }
 
-/** The broad field a question belongs to: everything in Moviola is cinema; music is for La Gira */
+/** The broad field a question belongs to: everything in Robaplanos is cinema; music is for La Gira */
 export enum QuestionCategory {
 	Cinema = 'cinema',
 	Music = 'music',

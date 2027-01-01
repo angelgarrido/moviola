@@ -1,6 +1,6 @@
 # Empezar a desarrollar
 
-Moviola es una app de [SST](https://sst.dev): `web/` (Vite + TypeScript, sin framework), `functions/` (API y autorizador de IoT) y `sst.config.ts`. Las reglas de trabajo están en [`CLAUDE.md`](../../CLAUDE.md).
+Robaplanos es una app de [SST](https://sst.dev): `web/` (Vite + TypeScript, sin framework), `functions/` (API y autorizador de IoT) y `sst.config.ts`. Las reglas de trabajo están en [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Cómo está montado
 
@@ -39,7 +39,7 @@ Al hacer commit, un gancho de Husky comprueba con Biome los ficheros preparados 
 
 ## Desplegar
 
-Perfil `moviola-temp`, región `eu-west-3`. Dominio: `moviola.agp.cat` en `prod` y `{stage}.moviola.agp.cat` en el resto.
+Perfil `moviola-temp`, región `eu-west-3`. Dominio: `robaplanos.agp.cat` en `prod` y `{stage}.robaplanos.agp.cat` en el resto. Las direcciones antiguas (`moviola.agp.cat` y `{stage}.moviola.agp.cat`) redirigen a las nuevas. El nombre interno de la app sigue siendo `moviola`: no lo cambiéis, o SST crearía una app nueva sin datos ni secretos.
 
 Se despliega desde GitHub Actions (`.github/workflows/deploy.yml`):
 
@@ -59,7 +59,7 @@ Desplegar desde el portátil (`npm run deploy:dev`) sigue funcionando, pero solo
 
 ### Preparar el despliegue desde GitHub (una vez por repositorio)
 
-Ya está hecho para Moviola. Los pasos completos, con los comandos y válidos también para La Gira, están en [`github-deploy-setup.md`](github-deploy-setup.md).
+Ya está hecho para Robaplanos. Los pasos completos, con los comandos y válidos también para La Gira, están en [`github-deploy-setup.md`](github-deploy-setup.md).
 
 | Script | Qué hace |
 | --- | --- |

@@ -15,6 +15,6 @@ coverage
 .claude/settings.local.json
 .claude/worktrees/
 
-# Generated locally: SST writes web/sst-env.d.ts (web does not read it), quiz:seed writes the seed file
-web/sst-env.d.ts
+# Generated locally by quiz:seed. (The sst-env.d.ts files are generated too, but they are committed:
+# a fresh clone needs their types to build before its first deploy.)
 seed.jsonl

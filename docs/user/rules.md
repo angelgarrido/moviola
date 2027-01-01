@@ -2,7 +2,7 @@
 
 ## Empezar rápido
 
-1. Abrid Moviola en la tele y pulsad «Crear partida». La primera vez pide el código de anfitrión.
+1. Abrid Robaplanos en la tele y pulsad «Crear partida». La primera vez pide el código de anfitrión.
 2. Escanead el QR con el móvil y elegid equipo (o jugad todos desde la tele).
 3. Pulsad «Jugar», que ya está marcado: se juega con los ajustes de siempre. Para cambiarlos, «Editar partida».
 4. ¿La sabéis? «¡Lo sé!» y decidla en voz alta.
