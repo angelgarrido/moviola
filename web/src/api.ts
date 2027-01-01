@@ -185,14 +185,19 @@ export function makeSoundtrack(token: string): (film: { id: number; title: strin
 		return async () => ({ url: DEMO_CLIP, by: 'la demo', composer: 'la orquesta de la demo', track: { title: 'Tema principal', artist: 'La orquesta de la demo', album: 'Banda sonora de la demo' } })
 	return async (film) => {
 		const query = new URLSearchParams({ id: String(film.id), title: film.title, year: String(film.year), ...(film.original ? { original: film.original } : {}) })
+		// Not `AbortSignal.timeout`, which older TV browsers lack
+		const abort = new AbortController()
+		const timeout = setTimeout(() => abort.abort(), 6000)
 		try {
-			const response = await fetch(`${API_URL}/soundtrack?${query}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) })
+			const response = await fetch(`${API_URL}/soundtrack?${query}`, { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
 			if (!response.ok) return null
 			const { track, question } = await response.json()
 			if (!track?.previewUrl) return null
 			return { url: track.previewUrl, by: 'iTunes', ...(track.artist ? { composer: track.artist } : {}), ...(typeof question === 'string' ? { question } : {}), track: trackInfo(track) }
 		} catch {
 			return null
+		} finally {
+			clearTimeout(timeout)
 		}
 	}
 }

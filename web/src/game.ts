@@ -392,12 +392,12 @@ export function phoneOptions(change: unknown): Partial<Options> {
 	const given = change as Record<string, unknown>
 	const accepted: Record<string, unknown> = {}
 	for (const [key, values] of Object.entries(OPTION_CHOICES)) {
-		if (Object.hasOwn(given, key) && (values as unknown[]).includes(given[key])) accepted[key] = given[key]
+		if ((values as unknown[]).includes(given[key])) accepted[key] = given[key]
 	}
 	for (const key of SWITCHES) if (typeof given[key] === 'boolean') accepted[key] = given[key]
 	const { cats, weights } = given
 	if (Array.isArray(cats) && cats.every((i) => Number.isInteger(i) && i >= 0 && i < CATEGORIES.length)) accepted.cats = [...new Set(cats)]
-	if (Object.hasOwn(given, 'weights')) {
+	if (weights !== undefined) {
 		const checked = clueWeights(weights)
 		if (Object.values(checked).some((weight) => weight > 0)) accepted.weights = checked
 	}
@@ -1689,7 +1689,7 @@ export class Game {
 		s.turn++
 		if (s.turn >= s.opts.rounds * s.teams.length) {
 			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
-			s.played = structuredClone(this.played)
+			s.played = clone(this.played)
 			const { heist, cast } = this
 			s.souvenir = { design: firstDesign(s.teams, heist, this.deps.random), date: this.deps.today?.() ?? '', cast, ...(heist ? { heist } : {}) }
 			this.current = null

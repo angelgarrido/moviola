@@ -22,6 +22,7 @@ No issue. A full game with a real TV and phones. Things to look at:
 - **The phone.** The one-screen layout on the phones people actually bring.
 - **The TV remote.** The arrows and the focus on the TV's own browser, and the TV layout on a real TV (only a desktop browser at TV sizes has been checked).
 - **An older LG TV**: the curtain, the frame, the clues and «¡Robo!» show on the TV where they were missing (fixed against Chrome 87 on a computer, not yet seen on that TV).
+- **A 2021 LG TV** (Chrome 79): the game starts and a game reaches the results (checked with that browser on a computer, not yet on a TV). Boxes sit closer together there, because it has no flex `gap`.
 - **The Content-Security-Policy** ([#72](https://github.com/angelgarrido/moviola/issues/72)): no CSP errors in the console during a game with a trailer. Close #72 after.
 - **Quiz clues and categories with real data**, and the 5-second trailer on a TV browser.
 - **«Escenas de sofá»** (only checked in the demo, on a computer, with today's Chromium and with Chrome 87): how smoothly the scenes and the camera move on the older LG TV, and whether the close-ups are fair for 3 points. All 100 planned scenes are in.

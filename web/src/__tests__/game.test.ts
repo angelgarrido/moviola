@@ -17,6 +17,7 @@ import {
 	PLACED_MS,
 	POINTS,
 	POSTER_LEAD_MS,
+	phoneOptions,
 	REBOUND_OFFER_MS,
 } from '../game'
 import { GUARD_MS } from '../guard'
@@ -2558,6 +2559,36 @@ describe('old browsers', () => {
 		} finally {
 			globalThis.structuredClone = realClone
 			Array.prototype.at = realAt
+		}
+	})
+
+	it('reaches the results with their list of questions without structuredClone', async () => {
+		const { structuredClone: realClone } = globalThis
+		delete (globalThis as any).structuredClone
+		try {
+			const { game, s } = await newGame({ weights: only('characters'), steal: false, rebound: false, lineRebound: false, rounds: 1 })
+			for (let turn = 0; turn < 2; turn++) {
+				await game.command(s.actor, rightGuess(game))
+				await game.command(s.actor, { a: 'slot', i: slotFor(game, s.actor, true) })
+				await game.command(s.actor, { a: 'next' })
+				if (s.phase === 'pass') await game.command(s.actor, { a: 'ready' })
+			}
+			expect(s.phase).toBe('end')
+			expect(s.played).toHaveLength(2)
+		} finally {
+			globalThis.structuredClone = realClone
+		}
+	})
+
+	it("takes a phone's settings without Object.hasOwn (Chrome 93)", () => {
+		const realHasOwn = Object.hasOwn
+		delete (Object as any).hasOwn
+		try {
+			const accepted = phoneOptions({ rounds: 5, weights: only('characters'), constructor: 1 })
+			expect(accepted.weights).toEqual(only('characters'))
+			expect(Object.keys(accepted)).not.toContain('constructor')
+		} finally {
+			Object.hasOwn = realHasOwn
 		}
 	})
 })
