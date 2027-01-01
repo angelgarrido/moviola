@@ -1,6 +1,6 @@
 # ![Robaplanos](assets/brand/logo-horizontal.svg)
 
-**Un fotograma. 6 minijuegos. Risas por doquier.**
+**Un fotograma. 7 minijuegos. Risas por doquier.**
 
 ![Los personajes de Robaplanos](docs/images/personajes.png)
 
@@ -17,6 +17,7 @@ Robaplanos es el juego de cine para jugar con tus amigos y tu familia delante de
 - **Reparto.** Primero salen los secundarios y al final el protagonista.
 - **Personajes.** Lo mismo, pero solo con los nombres de los personajes.
 - **Sinopsis.** El argumento, con el título tachado.
+- **Escenas de sofá.** Nuestros personajes interpretan una escena famosa, a su manera. Primero se ve muy de cerca.
 - **Línea del tiempo.** ¿La habéis acertado? Colocadla por año entre las que ya tenéis.
 
 Y si otro equipo se atasca, se la podéis robar.

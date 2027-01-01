@@ -30,6 +30,7 @@ import { openGuide } from './guideView'
 import { formatJoinCode, INVITE_REFRESH_MS, INVITE_RETRY_MS, parseJoinCode } from './invite'
 import { type Channel, openChannel } from './realtime'
 import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel } from './reload'
+import { demoScenes, SCENES } from './scenes/catalog'
 import { newPadId, seal, unseal } from './seal'
 import { closedSnapshot, closingReply, readSavedHost, readSavedPad, startupPlan } from './session'
 import { playClip, stopClip, unlockSound } from './sound'
@@ -295,6 +296,7 @@ async function host(session: Session, saved?: unknown) {
 			emojis: (film) => fetchEmojiPlot(session, film.id),
 			contentFilms: (cats) => fetchContentFilms(session, cats),
 			turnQuestions: (film) => fetchTurnQuestions(session, film.id),
+			scenes: DEMO ? demoScenes(40) : SCENES,
 			bank: questionBank(session),
 			soloBest: soloBest(),
 			today: () => new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),

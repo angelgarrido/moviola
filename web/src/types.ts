@@ -22,7 +22,7 @@ export interface BankEmoji {
 	weight: number
 }
 
-export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities' | 'draw' | 'mime'
+export type ClueKind = 'frame' | 'poster' | 'cast' | 'characters' | 'synopsis' | 'soundtrack' | 'emoji' | 'quiz' | 'curiosities' | 'draw' | 'mime' | 'scene'
 
 /** One line of a «Dibújala» drawing: the phone's id for it, an ink and a width by index, and x,y pairs on the paper (see `drawing.ts`) */
 export interface Stroke {
@@ -79,6 +79,11 @@ export type Clue =
 	 */
 	| { kind: 'draw'; acting: boolean; ratio?: number; strokes: Stroke[] }
 	| { kind: 'mime'; acting: boolean }
+	/**
+	 * «Escenas de sofá»: a famous scene acted out by the characters, drawn by every device from its number
+	 * (`scenes/`). `level` opens it from a close-up (0) to the whole scene (2), which brings its hint.
+	 */
+	| { kind: 'scene'; scene: number; level: number; extra: string[] }
 
 export interface Card {
 	year: number

@@ -38,6 +38,8 @@ export default defineConfig({
 				'web/src/spatial.ts',
 				'web/src/lightning.ts',
 				'web/src/phoneCard.ts',
+				'web/src/scenes/camera.ts',
+				'web/src/scenes/catalog.ts',
 				'web/src/drawing.ts',
 				'web/src/seal.ts',
 				'web/src/posters.ts',

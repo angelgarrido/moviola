@@ -5,7 +5,7 @@
 import { fitsDeck } from './catalog'
 import { CATEGORIES } from './categories'
 import { clone } from './clone'
-import { ACTED_KINDS, buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
+import { ACTED_KINDS, buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, sceneClue, soundtrackClue } from './clues'
 import { addBatch, paperRatio, removeStroke } from './drawing'
 import { GUARDED_ACTS, situationKey } from './guard'
 import {
@@ -150,6 +150,11 @@ export interface Deps {
 	 * answers included (they only ever reach the screen). Without it neither kind is played.
 	 */
 	turnQuestions?: (film: { id: number }) => Promise<{ quiz: BankQuestion[]; curiosities: BankCuriosity[] }>
+	/**
+	 * The drawn scenes («Escenas de sofá») by the TMDB id of their film: the scene's number and the hint
+	 * that comes with the whole of it. Without it no turn is a scene turn.
+	 */
+	scenes?: ReadonlyMap<number, { scene: number; hint: string }>
 	/** The question bank, for the lightning round; without it the round is all generated questions */
 	bank?: QuestionBank
 	/** The solo player's best score on this screen; without it a solo game keeps no record */
@@ -165,9 +170,10 @@ export interface ContentFilms {
 	curiosities: number[]
 }
 
-/** The kinds a turn can draw a listed film for (`Deps.contentFilms`) */
-type ListedKind = keyof ContentFilms
-const LISTED_KINDS: ClueKind[] = ['emoji', 'quiz', 'curiosities']
+/** The kinds a turn can draw a listed film for: those the bank lists (`Deps.contentFilms`), and the drawn scenes (`Deps.scenes`) */
+type BankListedKind = keyof ContentFilms
+type ListedKind = BankListedKind | 'scene'
+const LISTED_KINDS: ClueKind[] = ['emoji', 'quiz', 'curiosities', 'scene']
 /** The kinds whose material needs a lookup while the turn loads */
 const LOOKED_UP: ClueKind[] = ['soundtrack', ...LISTED_KINDS]
 /** At most one curiosity per level */
@@ -513,7 +519,7 @@ export class Game {
 	/** Goes up with every game, so the bank's answer for an earlier game is dropped */
 	private bankGame = 0
 	/** The films the bank has content for, per kind, asked for once per game (`Deps.contentFilms`) */
-	private contentFilmIds: Promise<Record<ListedKind, Set<number>>> | null = null
+	private contentFilmIds: Promise<Record<BankListedKind, Set<number>>> | null = null
 	/** Listed films this game found outside the chosen categories, or without what a turn needs */
 	private listedRejected = new Set<number>()
 	/** The buttons' situation last published, and when it changed (see `guard.ts`) */
@@ -2151,24 +2157,25 @@ export class Game {
 		if (kind === 'soundtrack') return !!this.deps.soundtrack
 		if (kind === 'emoji') return !!this.deps.emojis
 		if (kind === 'quiz' || kind === 'curiosities') return !!this.deps.turnQuestions
+		if (kind === 'scene') return !!this.deps.scenes
 		return true
 	}
 
 	/**
 	 * The listed kind this turn rolls, so it draws a film from the pool that the bank has that content
 	 * for; null to draw as usual. The kind is rolled with the same weights as the clue itself, so each
-	 * comes up as often as it would if every film had its content. Only with `Deps.contentFilms`.
+	 * comes up as often as it would if every film had its content. Only for the kinds this screen has a list for.
 	 */
 	private rollListedKind(): ListedKind | null {
 		const chosen = this.chosenKinds()
-		const listed = (kind: ClueKind) => LISTED_KINDS.includes(kind) && this.canLookUp(kind)
-		if (!this.deps.contentFilms || !chosen.some(listed)) return null
+		const listed = (kind: ClueKind) => LISTED_KINDS.includes(kind) && this.canLookUp(kind) && (kind === 'scene' || !!this.deps.contentFilms)
+		if (!chosen.some(listed)) return null
 		const kind = pickWeighted(chosen, (k) => this.snap.opts.weights[k], this.deps.random())
 		return listed(kind) ? (kind as ListedKind) : null
 	}
 
 	/**
-	 * A film for a listed kind, drawn uniformly from every film the bank lists for it that belongs to the
+	 * A film for a listed kind, drawn uniformly from every film listed for it that belongs to the
 	 * chosen categories, wherever it sits in the catalog. Before, only the films in the pool (the one or
 	 * two pages fetched so far) could be drawn, so a game kept landing on the few listed films those pages
 	 * held. Never a film this game played; one played in earlier games only when no other is left. Whether
@@ -2176,6 +2183,22 @@ export class Game {
 	 * that doesn't is remembered for the game; after a few misses the turn draws as usual.
 	 */
 	private async drawListedFilm(kind: ListedKind) {
+		const listed = kind === 'scene' ? [...this.deps.scenes!.keys()] : await this.bankFilms(kind)
+		const inGame = new Set(this.films.map((film) => film.id))
+		const open = listed.filter((id) => !inGame.has(id) && !this.listedRejected.has(id))
+		const unplayed = open.filter((id) => !this.deps.played.has(id))
+		const candidates = unplayed.length ? unplayed : open
+		for (let tries = 0; tries < LISTED_TRIES && candidates.length; tries++) {
+			const [id] = candidates.splice(Math.floor(this.deps.random() * candidates.length), 1)
+			const drawn = await this.takeListed(id)
+			if (drawn) return drawn
+			this.listedRejected.add(id)
+		}
+		return null
+	}
+
+	/** The films the bank lists for a kind, asked for once per game */
+	private async bankFilms(kind: BankListedKind): Promise<number[]> {
 		const empty = () => ({ emoji: new Set<number>(), quiz: new Set<number>(), curiosities: new Set<number>() })
 		const ids = (list: unknown) => new Set(Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [])
 		this.contentFilmIds ??= this.deps.contentFilms!(this.snap.opts.cats).then(
@@ -2186,18 +2209,7 @@ export class Game {
 				return empty()
 			},
 		)
-		const listed = (await this.contentFilmIds)[kind]
-		const inGame = new Set(this.films.map((film) => film.id))
-		const open = [...listed].filter((id) => !inGame.has(id) && !this.listedRejected.has(id))
-		const unplayed = open.filter((id) => !this.deps.played.has(id))
-		const candidates = unplayed.length ? unplayed : open
-		for (let tries = 0; tries < LISTED_TRIES && candidates.length; tries++) {
-			const [id] = candidates.splice(Math.floor(this.deps.random() * candidates.length), 1)
-			const drawn = await this.takeListed(id)
-			if (drawn) return drawn
-			this.listedRejected.add(id)
-		}
-		return null
+		return [...(await this.contentFilmIds)[kind]]
 	}
 
 	/** A listed film with its frames when it fits the chosen categories and no saga this game played; null when not */
@@ -2311,6 +2323,10 @@ export class Game {
 				// One of the film's variants by weight (its votes), as every bank question is drawn
 				const [plot] = pickBank(fit, 1, () => false, this.deps.random)
 				return plot ? { levels: emojiClue(plot.emojis, plot.variant, detail), review: [{ id: plot.id, text: plot.emojis }] } : null
+			}
+			if (kind === 'scene') {
+				const found = this.deps.scenes!.get(movie.id)
+				return found ? { levels: sceneClue(found.scene, found.hint) } : null
 			}
 			const found = await this.deps.turnQuestions!({ id: movie.id })
 			return kind === 'quiz' ? this.quizLevels(movie, found?.quiz) : this.curiosityLevels(movie, detail, found?.curiosities)

@@ -16,10 +16,11 @@ export const CLUE_KINDS: { id: ClueKind; name: string }[] = [
 	{ id: 'curiosities', name: 'Curiosidades' },
 	{ id: 'draw', name: 'Dibújala' },
 	{ id: 'mime', name: 'Mímica' },
+	{ id: 'scene', name: 'Escenas de sofá' },
 ]
 
 /** The default for how often each kind comes up; 0 leaves it out. The pictures are the heart of the game */
-export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2 }
+export const CLUE_WEIGHTS: Record<ClueKind, number> = { frame: 6, poster: 3, cast: 1, characters: 1, synopsis: 1, soundtrack: 1, emoji: 3, quiz: 2, curiosities: 2, draw: 2, mime: 2, scene: 3 }
 
 /**
  * The kinds a player performs, drawing or acting the film for their own team. They need someone to
@@ -222,6 +223,11 @@ export function soundtrackClue(clip: SoundtrackClip, detail: any, movie: Titles)
  */
 export function emojiClue(emojis: string, variant: EmojiVariant, detail: any): Clue[] {
 	return extras(detail ?? {}).map((extra) => ({ kind: 'emoji' as const, emojis, variant, extra }))
+}
+
+/** The levels of an «Escenas de sofá» turn: a close-up, a wider view, and the whole scene with its hint */
+export function sceneClue(scene: number, hint: string): Clue[] {
+	return [0, 1, 2].map((level) => ({ kind: 'scene' as const, scene, level, extra: level === 2 ? [hint] : [] }))
 }
 
 /** The kicker an «Emojis» clue shows on the TV and the phones, so players know what the emojis draw */
