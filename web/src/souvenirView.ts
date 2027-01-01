@@ -1,5 +1,5 @@
 // The results screen's souvenir: the night's poster, who played (typed on a phone, and on the TV's poster
-// as it is typed), «Otro póster», «Guardar», «Compartir» and the box to leave us a message.
+// as it is typed), «Guardar», «Compartir» and the box to leave us a message.
 // Its fields stay out of the HTML `ui.ts` repaints, so a repaint never loses what someone is writing.
 import { MAX_CAST } from './game'
 import { mailedPoster, savePoster } from './posterImage'
@@ -50,7 +50,7 @@ export function createSouvenirView(root: HTMLElement, team: (s: Snapshot) => num
 		const cast = writes ? `<label>¿Quién ha jugado?<input type="text" data-souvenir="cast" data-keep="1" maxlength="${MAX_CAST}" autocomplete="off" placeholder="Ana, Luis, la abuela…"></label>` : ''
 		return `<div class="souvenir"><div class="poster" data-souvenir="poster"></div>
 			${cast}
-			<div class="souvenir-actions">${writes ? '<button class="ghost" data-souvenir="another">Otro póster</button>' : ''}<button data-souvenir="save">Guardar</button>${actions.emailPoster ? '<button data-souvenir="share" aria-expanded="false">Compartir</button>' : ''}</div>
+			<div class="souvenir-actions"><button data-souvenir="save">Guardar</button>${actions.emailPoster ? '<button data-souvenir="share" aria-expanded="false">Compartir</button>' : ''}</div>
 			<p class="muted" data-souvenir="saved" role="status"></p>
 			${actions.emailPoster ? shareHtml : ''}</div>`
 	}

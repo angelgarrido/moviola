@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, firstSentence, givesYearAway, maskTitle, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from '../clues'
+import {
+	buildClue,
+	CLUE_KINDS,
+	CLUE_WEIGHTS,
+	clueWeights,
+	curiosityClue,
+	emojiClue,
+	emojiCount,
+	firstSentence,
+	givesYearAway,
+	maskTitle,
+	maskYear,
+	POSTER_EFFECTS,
+	pickWeighted,
+	soundtrackClue,
+} from '../clues'
 
 const movie = { title: 'El Faro Rojo', original: 'The Red Lighthouse' }
 const characters = ['Marina Vega', 'Himself', 'El farero de El Faro Rojo', 'Tomás Llor (uncredited)', 'Sí mismo', '', 'Doctora Paz']
@@ -349,5 +364,17 @@ describe('the hidden poster effects', () => {
 		}
 		expect(buildClue('poster', detail, movie)?.map((level) => level.kind === 'poster' && level.path)).toEqual(['/clean.jpg', '/clean.jpg', '/clean.jpg'])
 		expect(buildClue('poster', { images: { posters: [{ file_path: '/es.jpg', iso_639_1: 'es' }] } }, movie)).toBeNull()
+	})
+})
+
+describe('emojiCount', () => {
+	it.each([
+		['👦👦🍾🔫🚓💥', 6],
+		['🌊🗼👻', 3],
+		['👨‍👩‍👧 🦈', 2], // a family joined with zero-width joiners is one emoji; the space is not one
+		['❤️🔥', 2], // an emoji with its variation selector
+		['', 0],
+	])('counts %s as %i', (text, count) => {
+		expect(emojiCount(text)).toBe(count)
 	})
 })

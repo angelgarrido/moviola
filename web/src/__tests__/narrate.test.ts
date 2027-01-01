@@ -369,6 +369,10 @@ describe('the card that opens the timeline', () => {
 })
 
 describe('what is at stake', () => {
+	it('speaks to the team in turn only on its own phone: another team is told what is at stake', () => {
+		expect([stakes(snapshot(), 0), stakes(snapshot(), 1), stakes(snapshot(), null)]).toEqual(['Jugáis por 3 puntos', 'Por 3 puntos', 'Jugáis por 3 puntos'])
+	})
+
 	const place = { msg: '', tone: 'info' as const, help: '', line: [] }
 	it.each([
 		['a clean guess', snapshot(), 'Jugáis por 3 puntos'],

@@ -704,8 +704,11 @@ html.pad-game .meta .me { flex: 0 1 auto; min-width: 0; overflow: hidden; text-o
 html.pad-game .meta button.small { padding: 4px 10px; font-size: 12px; flex: none; }
 /* Stretch: the stage is a size container, so it only gets the width it is given */
 html.pad-game .layout { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-html.pad-game .stage { flex: 1 1 0; min-height: 16px; container-type: size; justify-content: center; }
-html.pad-game .screen-box { height: 100%; justify-content: center; gap: 6px; }
+/* The screen gets the height left under the turn's steps, not the whole stage: at 100% of the stage it
+   spilled over the header above and the scores below. The screen box is what its sizes measure. */
+html.pad-game .stage { flex: 1 1 0; justify-content: center; }
+/* At least the time bar's room: with no room for the screen, the bar alone is left and must not spill */
+html.pad-game .screen-box { flex: 1 1 0; min-height: 18px; container-type: size; justify-content: center; gap: 6px; }
 html.pad-game .screen { width: min(100cqw, calc((100cqh - 20px) * 16 / 9)); }
 @container (max-height: 110px) { html.pad-game .screen { display: none; } }
 html.pad-game .side { flex: 0 1 auto; min-height: 0; gap: 8px; }
@@ -724,7 +727,7 @@ html.pad-game button.blitz-pick { padding: 12px 16px; }
 html.pad-game .stage:has(.phone-card:not([hidden])) { flex: none; container-type: normal; }
 /* A long text (a synopsis) scrolls inside its card instead of pushing the controls off the screen */
 html.pad-game .phone-card { max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
-html.pad-game .screen-box:has(.phone-card:not([hidden])) { height: auto; min-height: 0; }
+html.pad-game .screen-box:has(.phone-card:not([hidden])) { flex: none; height: auto; min-height: 0; container-type: normal; }
 .phone-card { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px;
 	text-align: center; border-radius: 16px; border: 3px solid #05070c; background: radial-gradient(80% 70% at 50% 40%, #16213a, #05070c); box-shadow: 0 0 0 2px var(--team); }
 .phone-card .blitz { gap: 8px; }
@@ -849,7 +852,9 @@ button.weight.off .weight-state { background: var(--line); color: var(--muted); 
    On the screen the question takes the clue's place: big enough to read from the sofa, A–D in two
    columns, the right one lit at the reveal. On a phone, four large buttons. */
 .clue-music { margin: 0; font-size: clamp(64px, 22 * var(--cqh), 220px); line-height: 1; animation: pulse 2.4s ease-in-out infinite; }
-.clue-emojis { margin: 0; font-size: clamp(48px, 18 * var(--cqh), 180px); line-height: 1.1; letter-spacing: .08em; text-align: center; }
+/* As big as the height allows, but never so big that they wrap: `--n` is how many emojis there are, so all of
+   them fit on one row of the screen, also on a phone's small copy of it */
+.clue-emojis { margin: 0; font-size: clamp(22px, min(18 * var(--cqh), 78 * var(--cqw) / (var(--n, 4) * 1.1)), 180px); line-height: 1.1; letter-spacing: .08em; text-align: center; white-space: nowrap; }
 .clue-credit { margin: 0; font-size: clamp(12px, 1.6 * var(--cqw), 18px); opacity: 0.75; }
 .blitz { display: flex; flex-direction: column; align-items: center; gap: 1.6vh; width: 100%; max-width: 1100px; }
 .blitz-film { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: clamp(18px, 4 * var(--cqw), 40px); letter-spacing: .04em; }
@@ -874,6 +879,8 @@ button.weight.off .weight-state { background: var(--line); color: var(--muted); 
 .blitz-who { font-weight: 700; margin: 0; }
 /* The results screen's bank questions: compact, so a phone only scrolls with many of them */
 /* The results' list of every question: it scrolls inside the page, big enough to read from the sofa */
+/* «Todas las preguntas», folded behind its button until someone asks */
+.played { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .played-list { list-style: decimal inside; padding: 0 8px 0 0; margin: 0; display: flex; flex-direction: column; gap: 12px; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; }
 .played-list li { padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, .04); font-size: clamp(15px, 1.6vw, 22px); }
 .played-list li p { margin: 0 0 6px; }
