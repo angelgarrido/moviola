@@ -17,7 +17,7 @@ import { PendingOptions } from './pendingOptions'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { paintScene, preloadScenes, sceneHtml } from './scenes/view'
-import { isMuted, playSound, setMuted, unlockSound } from './sound'
+import { isMuted, onSoundChange, playSound, setMuted, soundOn, unlockSound } from './sound'
 import { createSouvenirView, type SouvenirActions } from './souvenirView'
 import { arrowDirection } from './spatial'
 import { beat, clockTicks, REVEAL_DONE } from './tempo'
@@ -54,6 +54,7 @@ const MIN_HEADLINE_PX = 28
 
 const SKELETON = `
 <header class="marquee" id="marquee"></header>
+<button class="sound-hint" id="soundHint" data-ui="soundUnlock" hidden>🔇 Sin sonido: pulsa OK o toca aquí para activarlo</button>
 <div class="layout" id="layout">
 	<section class="stage">
 		<div class="tv-head"><div class="turn-stage" id="turnStage"></div><p class="stakes tv-stakes" id="stakes"></p></div>
@@ -232,6 +233,20 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		]
 		return `<dl class="pad-info">${rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>`
 	}
+
+	/**
+	 * The TV says so when it can't play sound: a browser only allows it after a tap or a key press on the
+	 * page, and a TV that reloaded mid-game, or whose game a phone started, may have had none. Trying here
+	 * works where the browser remembers an earlier gesture; where not, the first OK or tap unlocks it.
+	 */
+	function renderSoundHint(s: Snapshot) {
+		const blocked = ctx.role === 'host' && s.phase !== 'lobby' && s.phase !== 'end' && !isMuted() && !soundOn()
+		if (blocked) unlockSound()
+		$('soundHint').hidden = !blocked
+	}
+	onSoundChange(() => {
+		if (snap) renderSoundHint(snap)
+	})
 
 	function renderMarquee(s: Snapshot) {
 		const actor = s.teams[s.actor]
@@ -1767,13 +1782,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	// ── Entrada del usuario ─────────────────────────────────────────────────────
 
-	if (ctx.role !== 'viewer') {
-		// Sound needs a user gesture first; the tap on «Empezar» (or any other) unlocks it. Phones only
-		// use it for the «your turn» chime when they can't vibrate.
-		root.addEventListener('pointerdown', unlockSound)
-		root.addEventListener('keydown', unlockSound)
-	}
-
 	// Left and right on a clue kind's row change its weight instead of moving on; taken before the
 	// arrows' focus moving (in main.ts), which leaves a key alone once it is handled
 	root.addEventListener('keydown', (event) => {
@@ -1808,6 +1816,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return ctx.act(team, cmd)
 		}
 		const host = ctx.host
+		if (data.ui === 'soundUnlock') {
+			unlockSound()
+			return renderSoundHint(snap)
+		}
 		if (data.ui === 'sound') {
 			setMuted(!isMuted())
 			return renderMarquee(snap)
@@ -1959,6 +1971,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		$('layout').hidden = !inGame
 		$('full').hidden = inGame
 		renderMarquee(s)
+		renderSoundHint(s)
 		if (inGame) {
 			questionsOpen = false // the next results start folded
 			setHtml('turnStage', turnStageHtml(s))

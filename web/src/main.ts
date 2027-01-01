@@ -131,6 +131,12 @@ function saveHostCode(code: string) {
 
 // ── Inicio ──────────────────────────────────────────────────────────────────
 
+// The first tap or key press anywhere, on any screen, unlocks the sound. On the TV, «Crear partida» is
+// often the only one it ever gets, since a phone can start the game; a listener added with the game's
+// screen came too late for it. Captured, so no handler can swallow it.
+document.addEventListener('pointerdown', unlockSound, true)
+document.addEventListener('keydown', unlockSound, true)
+
 function home() {
 	app.innerHTML = `<div class="home">
 		<h1><img src="/logo.svg" alt="Robaplanos"></h1>

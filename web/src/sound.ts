@@ -29,13 +29,29 @@ export function setMuted(value: boolean) {
 	}
 }
 
-/** Browsers only allow sound after a user gesture: call this from a click or key press */
+/**
+ * Browsers only allow sound after a user gesture: call this from a click or key press. Outside one it
+ * still tries, which works where the page already had a gesture (the browser remembers it) and does
+ * nothing where it didn't.
+ */
 export function unlockSound() {
 	if (typeof AudioContext === 'undefined') return
 	const fresh = !audio
 	audio ??= new AudioContext()
-	if (audio.state === 'suspended') void audio.resume()
-	if (fresh) void loadRecordings(audio)
+	if (fresh) {
+		audio.onstatechange = () => soundListener?.()
+		void loadRecordings(audio)
+	}
+	if (audio.state === 'suspended') void audio.resume().catch(() => {})
+}
+
+/** Whether sound can play now: false until a gesture has unlocked it */
+export const soundOn = () => audio?.state === 'running'
+
+let soundListener: (() => void) | null = null
+/** Called when sound starts or stops being able to play, so the screen can say so */
+export function onSoundChange(listener: () => void) {
+	soundListener = listener
 }
 
 /** Plays one variant of the sound, picked by `seed` so a repeated moment doesn't always sound the same */
