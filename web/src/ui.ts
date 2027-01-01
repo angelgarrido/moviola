@@ -5,7 +5,7 @@ import { type Announcement, announce } from './announce'
 import { imageUrl } from './api'
 import { CATEGORIES } from './categories'
 import { characterSvg, IDLE_ACTS, type Mood, pickMood } from './characters'
-import { CLUE_KINDS, CLUE_WEIGHTS, EMOJI_KICKERS, MAX_WEIGHT } from './clues'
+import { CLUE_KINDS, CLUE_WEIGHTS, EMOJI_KICKERS, emojiCount, MAX_WEIGHT } from './clues'
 import { CREDITS, type Credit, SOUND_CREDITS, SPECIAL_THANKS } from './credits'
 import { INK_COLORS, INK_WIDTHS, MAX_BATCH, MAX_INK, MAX_STROKES, PAPER } from './drawing'
 import { confetti, MOTION, replay } from './fx'
@@ -461,7 +461,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			return `${kicker}<ul class="clue-characters">${clue.names.map((name) => `<li>${esc(name)}</li>`).join('')}</ul>${extra}`
 		}
 		if (clue.kind === 'curiosities') return `${kicker}<ul class="clue-curiosities">${clue.texts.map((text) => `<li>${esc(text)}</li>`).join('')}</ul>${extra}`
-		if (clue.kind === 'emoji') return `${kicker}<p class="clue-emojis" aria-label="Emojis">${esc(clue.emojis)}</p>${extra}`
+		if (clue.kind === 'emoji') return `${kicker}<p class="clue-emojis" aria-label="Emojis" style="--n:${emojiCount(clue.emojis)}">${esc(clue.emojis)}</p>${extra}`
 		if (clue.kind === 'soundtrack') {
 			// Apple's terms for iTunes previews: say who provides it
 			return `${kicker}<p class="clue-music" aria-hidden="true">🎵</p>${extra}<p class="clue-credit">Vista previa cortesía de ${esc(clue.audio.by)}</p>`
@@ -939,7 +939,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const step = ctx.role === 'pad' && !s.error ? padStep(s, ctx.team) : null
 		if (step) html = `<p class="step ${step.tone}">${esc(step.text)}</p>${html}`
 		// What the move in play is worth, so the whole team knows what it is going for
-		const stake = ctx.role === 'pad' && !s.error ? stakes(s) : null
+		const stake = ctx.role === 'pad' && !s.error ? stakes(s, ctx.team) : null
 		if (stake) html = `<p class="stakes">${esc(stake)}</p>${html}`
 		tapGuard.shown(html, performance.now())
 		const strip = root.querySelector<HTMLElement>('#controls .strip')
@@ -1230,6 +1230,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	const souvenir = createSouvenirView(root, (s) => (ctx.role === 'pad' ? ctx.team : ctx.host && s.teams.every((t) => !t.pads) ? s.teams[0].id : null), ctx.act, ctx.souvenir)
 	const device = ctx.host ? 'tv' : 'phone'
 
+	/** Whether this screen has unfolded «Todas las preguntas»; a new game folds it again */
+	let questionsOpen = false
+
 	/** Every question of the game in play order (each turn, each lightning question): what it was, the right answer and how each team did */
 	function questionsHtml(s: Snapshot) {
 		if (!s.played?.length) return ''
@@ -1248,7 +1251,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			const shown = (q.shown ?? []).map((text) => `<p class="played-sub">${esc(text)}</p>`).join('')
 			return `<li><p class="played-kind">${esc(q.kind)}</p><p class="played-text">${esc(q.text)}</p>${shown}<p>Respuesta: <b>${esc(q.answer)}</b></p><div class="played-results">${results}</div></li>`
 		})
-		return `<h2>Todas las preguntas</h2><ol class="played-list">${items.join('')}</ol>`
+		// Folded by default: the night is about the poster and the scores, the list is there for whoever asks
+		const toggle = `<button class="ghost wide" data-ui="questions" aria-expanded="${questionsOpen}">${questionsOpen ? 'Ocultar las preguntas' : `Ver todas las preguntas (${items.length})`}</button>`
+		return `<div class="played">${toggle}${questionsOpen ? `<ol class="played-list">${items.join('')}</ol>` : ''}</div>`
 	}
 
 	function endHtml(s: Snapshot) {
@@ -1813,6 +1818,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		if (data.ui === 'guide') return openGuide() // only the TV draws this button
 		if (data.ink) return useInkTool(data.ink, Number(data.i))
+		if (data.ui === 'questions') {
+			questionsOpen = !questionsOpen
+			return setHtml('full', endHtml(snap))
+		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
@@ -1951,6 +1960,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		$('full').hidden = inGame
 		renderMarquee(s)
 		if (inGame) {
+			questionsOpen = false // the next results start folded
 			setHtml('turnStage', turnStageHtml(s))
 			const line = tvLine(s)
 			setHtml('tvLine', line ? `<span class="${line.tone}">${esc(line.text)}</span>` : '')

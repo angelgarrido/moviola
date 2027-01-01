@@ -284,3 +284,14 @@ export function turnClip(s: Pick<Snapshot, 'phase' | 'clue' | 'offer'>): string 
 	const guessing = s.phase === 'guess' || (s.phase === 'rebound' && s.offer?.kind === 'rebound')
 	return guessing ? s.clue.audio.url : null
 }
+
+/**
+ * How many emojis a clue shows, as the eye counts them: a family joined with zero-width joiners is one,
+ * and spaces are none. The screens size the row by it, so every emoji fits. Without `Intl.Segmenter`
+ * (some older TV browsers) it counts code points, which can only make the row smaller, never cut it.
+ */
+export function emojiCount(text: string): number {
+	const Segmenter = (Intl as { Segmenter?: new () => { segment(text: string): Iterable<{ segment: string }> } }).Segmenter
+	const parts = Segmenter ? Array.from(new Segmenter().segment(text), (part) => part.segment) : Array.from(text)
+	return parts.filter((part) => part.trim() && !/^[‍️]$/.test(part)).length
+}
