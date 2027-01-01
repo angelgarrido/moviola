@@ -13,9 +13,10 @@ import type { Snapshot } from './types'
 export const GUARD_MS = 1500
 /**
  * The orders that change the turn or the score. Not «¡Lo sé!», «¡Robo!» or «¡Rebote!»: holding them
- * back would spoil the race they are. Nor aiming at a gap, which only points.
+ * back would spoil the race they are. Nor aiming at a gap, which only points, nor «Colocar aquí»,
+ * which only confirms the gap the team has just aimed at: nothing else ever takes its place.
  */
-export const GUARDED_ACTS = ['uncover', 'judge', 'giveup', 'skip', 'slot', 'hint', 'open']
+export const GUARDED_ACTS = ['uncover', 'judge', 'giveup', 'skip', 'hint', 'open']
 
 /**
  * What the buttons on offer depend on: when it changes, other buttons take the place of the ones that

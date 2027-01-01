@@ -55,8 +55,7 @@ const SKELETON = `
 <header class="marquee" id="marquee"></header>
 <div class="layout" id="layout">
 	<section class="stage">
-		<div class="turn-stage" id="turnStage"></div>
-		<p class="stakes tv-stakes" id="stakes"></p>
+		<div class="tv-head"><div class="turn-stage" id="turnStage"></div><p class="stakes tv-stakes" id="stakes"></p></div>
 		<p class="tv-line" id="tvLine" role="status"></p>
 		<div class="screen-box"><div class="screen closed" id="screen">
 			<div class="img" id="img"></div>
@@ -1479,12 +1478,16 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const order = ['guess', 'place', 'done']
 		const step = (id: 'guess' | 'place', label: string) => {
 			const at = order.indexOf(stage.step) - order.indexOf(id)
-			return `<li class="${at === 0 ? 'on' : at > 0 ? 'done' : ''}">${label}</li>`
+			const [number, name] = label.split(' · ')
+			return `<li class="${at === 0 ? 'on' : at > 0 ? 'done' : ''}">${number}<span class="step-name"> · ${name}</span></li>`
 		}
 		const actor = s.teams[s.actor]
 		const note = stage.note ? `<span class="note" style="--n:${s.phase === 'rebound' ? 'var(--amber)' : (actor?.color ?? 'var(--amber)')}">${esc(stage.note)}</span>` : ''
-		const whose = stage.solo ? '' : `<b>Turno de ${esc(owner.name)}</b>`
-		return `<div class="turn-stage-in${note ? ' noted' : ''}" style="--c:${owner.color}">${whose}<ol>${step('guess', '1 · Adivinar')}${step('place', '2 · Colocar')}</ol>${note}</div>`
+		// The team in turn, in its colour; «Turno de» only where there is room for it (see style.css)
+		const whose = stage.solo ? '' : `<b><span class="whose">Turno de </span>${esc(owner.name)}</b>`
+		// The TV has room to say what each step is; a phone keeps them short
+		const [guess, place] = ctx.role === 'pad' ? ['1 · Adivinar', '2 · Colocar'] : ['1 · Adivina la peli', '2 · Colócala en la línea']
+		return `<div class="turn-stage-in${note ? ' noted' : ''}" style="--c:${owner.color}">${whose}<ol>${step('guess', guess)}${step('place', place)}</ol>${note}</div>`
 	}
 
 	// ── «Dibújala» and «Mímica» ─────────────────────────────────────────────────

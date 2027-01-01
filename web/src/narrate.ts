@@ -189,7 +189,7 @@ export function stageCard(s: Snapshot, team: number | null): StageCard | null {
 
 /**
  * What the move in play is worth, in a few words for a badge on the TV and the phones, so everyone
- * knows what is at stake: «Por 3 puntos», «Robo por 3 · −2 si falla», «Colocar: +2 · −1 si falla».
+ * knows what is at stake: «Jugáis por 3 puntos», «Robo por 3 · −2 si falla», «Colocar: +2 · −1 si falla».
  * Nothing while a verdict is showing or between turns.
  */
 export function stakes(s: Snapshot): string | null {
@@ -197,7 +197,8 @@ export function stakes(s: Snapshot): string | null {
 		const worth = s.guess.worth
 		if (s.kind === 'steal') return `Robo por ${worth} · ${minus(POINTS.stealPenalty)} si falla`
 		if (s.kind === 'rebound') return `Rebote por ${worth}`
-		return `Por ${worth} ${worth === 1 ? 'punto' : 'puntos'}`
+		// Spoken to the team in turn: «jugáis», or «juegas» to the one player
+		return `${s.teams.length === 1 ? 'Juegas' : 'Jugáis'} por ${worth} ${worth === 1 ? 'punto' : 'puntos'}`
 	}
 	if (s.phase === 'place' && s.place && !s.place.result) {
 		if (s.kind === 'stealLine') return `Colocar: +${POINTS.stolenPlaced} · ${minus(POINTS.stealPenalty)} si falla`

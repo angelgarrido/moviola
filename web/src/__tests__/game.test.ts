@@ -4399,15 +4399,12 @@ describe('a tap that changes the turn or the score waits for the screen to settl
 		expect(s.guess?.worth).toBe(POINTS.opened)
 	})
 
-	it('«Colocar aquí» right after the card arrives is ignored', async () => {
+	it('«Colocar aquí» never waits: the team already chose the gap by aiming at it', async () => {
 		const { game, s, clock } = await guarded({ aloud: false })
 		clock.at(10_000)
 		await game.command(0, rightGuess(game))
 		expect(s.phase).toBe('place')
 		clock.at(10_100)
-		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
-		expect([s.phase, s.place?.result]).toEqual(['place', undefined])
-		clock.at(10_000 + GUARD_MS)
 		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
 		expect([s.phase, s.teams[0].score]).toEqual(['reveal', POINTS.clean + POINTS.placed])
 	})

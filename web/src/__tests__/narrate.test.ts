@@ -371,10 +371,11 @@ describe('the card that opens the timeline', () => {
 describe('what is at stake', () => {
 	const place = { msg: '', tone: 'info' as const, help: '', line: [] }
 	it.each([
-		['a clean guess', snapshot(), 'Por 3 puntos'],
-		['after a help', snapshot({ guess: guess({ worth: 2 }) }), 'Por 2 puntos'],
-		['the last help', snapshot({ guess: guess({ worth: 1 }) }), 'Por 1 punto'],
-		['the answer being judged', snapshot({ guess: guess({ claimed: true }) }), 'Por 3 puntos'],
+		['a clean guess', snapshot(), 'Jugáis por 3 puntos'],
+		['after a help', snapshot({ guess: guess({ worth: 2 }) }), 'Jugáis por 2 puntos'],
+		['the last help', snapshot({ guess: guess({ worth: 1 }) }), 'Jugáis por 1 punto'],
+		['the answer being judged', snapshot({ guess: guess({ claimed: true }) }), 'Jugáis por 3 puntos'],
+		['one player', { ...snapshot(), teams: snapshot().teams.slice(0, 1) }, 'Juegas por 3 puntos'],
 		['a steal', snapshot({ actor: 2, kind: 'steal', guess: guess({ worth: 3 }) }), 'Robo por 3 · −2 si falla'],
 		['a film rebound', snapshot({ actor: 1, kind: 'rebound', guess: guess({ worth: 2 }) }), 'Rebote por 2'],
 		['placing on the own turn', snapshot({ phase: 'place', guess: undefined, place }), 'Colocar: +2 · −1 si falla'],
