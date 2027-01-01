@@ -5,8 +5,9 @@ import { demoScenes, SCENE_CARDS, SCENES } from '../catalog'
 import { scenes as to020 } from '../drawings/scenes-001-020'
 import { scenes as to040 } from '../drawings/scenes-021-040'
 import { scenes as to060 } from '../drawings/scenes-041-060'
+import { scenes as to080 } from '../drawings/scenes-061-080'
 
-const drawn = { ...to020, ...to040, ...to060 }
+const drawn = { ...to020, ...to040, ...to060, ...to080 }
 const numbers = Object.keys(drawn).map(Number)
 
 /** The films' titles, in the scenes' order: a hint may not use any of their words */
@@ -39,6 +40,30 @@ const TITLES = [
 		'Fiebre del sábado noche',
 	],
 	...['Flashdance', 'Pretty Woman', 'Love Actually', 'Solo en casa', 'Eduardo Manostijeras', 'Pesadilla antes de Navidad', 'Crepúsculo', 'El resplandor', 'El exorcista', 'It'],
+	...[
+		'La máscara',
+		'Señora Doubtfire, papá de por vida',
+		'Jumanji',
+		'Harry Potter y la piedra filosofal',
+		'El señor de los anillos: La comunidad del anillo',
+		'Gladiator (El gladiador)',
+		'300',
+		'Piratas del Caribe: La maldición de la Perla Negra',
+		'El gran Lebowski',
+		'Trainspotting',
+	],
+	...[
+		'Amélie',
+		'El laberinto del fauno',
+		'Origen',
+		'Del revés (Inside Out)',
+		'2001: Una odisea del espacio',
+		'El planeta de los simios',
+		'Encuentros en la tercera fase',
+		'Independence Day',
+		'Men in Black (Hombres de negro)',
+		'El show de Truman',
+	],
 ]
 const SMALL_WORDS = ['a', 's', 'el', 'la', 'los', 'las', 'de', 'del', 'en', 'y', 'e', 't', 'lo', 'que', 'se']
 const wordsOf = (text: string) =>
