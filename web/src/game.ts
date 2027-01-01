@@ -57,7 +57,9 @@ export const POINTS = {
 	placed: 2,
 	wrong: -1,
 	misplaced: -1,
-	stealPenalty: -3,
+	/** A thief who places the stolen card right: less than the team in turn gets, so a steal never pays more than playing your own turn */
+	stolenPlaced: 1,
+	stealPenalty: -2,
 	lightning: 1,
 	lightningBonus: 1,
 	lightningFastest: 1,
@@ -1499,7 +1501,7 @@ export class Game {
 		const last = log[log.length - 1]
 		const help =
 			kind === 'stealLine'
-				? `Colocadla en vuestra línea: +${POINTS.placed} si encaja, ${POINTS.stealPenalty} si no. «No lo sé» no resta.`
+				? `Colocadla en vuestra línea: +${POINTS.stolenPlaced} si encaja, ${POINTS.stealPenalty} si no. «No lo sé» no resta.`
 				: kind === 'lineRebound'
 					? `Rebote de línea: si encaja en la vuestra, os la quedáis y +${POINTS.placed}. Fallar no resta.`
 					: `Colocadla en vuestra línea de tiempo por año de estreno: +${POINTS.placed} si encaja, ${POINTS.misplaced} si no. «No lo sé» no resta.`
@@ -1555,8 +1557,8 @@ export class Game {
 			this.award(team, turn.ownerPoints + (fits ? POINTS.placed : POINTS.misplaced))
 			this.log(fits ? `${where}: bien, +${POINTS.placed} y se la queda.` : `${where}: mal, ${POINTS.misplaced}.`, fits ? 'good' : 'bad')
 		} else if (s.kind === 'stealLine') {
-			this.award(team, fits ? POINTS.placed : POINTS.stealPenalty)
-			this.log(fits ? `${where}: bien, +${POINTS.placed}.` : `${where}: mal, ${POINTS.stealPenalty}.`, fits ? 'good' : 'bad')
+			this.award(team, fits ? POINTS.stolenPlaced : POINTS.stealPenalty)
+			this.log(fits ? `${where}: bien, +${POINTS.stolenPlaced}.` : `${where}: mal, ${POINTS.stealPenalty}.`, fits ? 'good' : 'bad')
 		} else {
 			if (fits) this.award(team, POINTS.placed)
 			this.log(fits ? `Rebote de línea: ${where}, se la queda, +${POINTS.placed}.` : `Rebote de línea: ${where}, tampoco encaja.`, fits ? 'good' : 'bad')

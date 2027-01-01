@@ -12,7 +12,7 @@ import { confetti, MOTION, replay } from './fx'
 import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
-import { attentionKey, padStep, tvLine } from './narrate'
+import { attentionKey, padStep, stakes, tvLine } from './narrate'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
@@ -59,6 +59,7 @@ const SKELETON = `
 <header class="marquee" id="marquee"></header>
 <div class="layout" id="layout">
 	<section class="stage">
+		<p class="stakes tv-stakes" id="stakes"></p>
 		<p class="tv-line" id="tvLine" role="status"></p>
 		<div class="screen-box"><div class="screen closed" id="screen">
 			<div class="img" id="img"></div>
@@ -901,6 +902,9 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		// On a phone, the first thing to read is what your team should do now
 		const step = ctx.role === 'pad' && !s.error ? padStep(s, ctx.team) : null
 		if (step) html = `<p class="step ${step.tone}">${esc(step.text)}</p>${html}`
+		// What the move in play is worth, so the whole team knows what it is going for
+		const stake = ctx.role === 'pad' && !s.error ? stakes(s) : null
+		if (stake) html = `<p class="stakes">${esc(stake)}</p>${html}`
 		tapGuard.shown(html, performance.now())
 		const strip = root.querySelector<HTMLElement>('#controls .strip')
 		const stripScroll = strip ? { line: strip.dataset.line, top: strip.scrollTop } : null
@@ -1832,6 +1836,8 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (inGame) {
 			const line = tvLine(s)
 			setHtml('tvLine', line ? `<span class="${line.tone}">${esc(line.text)}</span>` : '')
+			const stake = stakes(s)
+			setHtml('stakes', stake ? esc(stake) : '')
 			renderStage(s, previous)
 			renderSeats(s)
 			renderControls(s)

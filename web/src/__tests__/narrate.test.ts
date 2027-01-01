@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultOptions } from '../game'
-import { attentionKey, padStep, tvLine } from '../narrate'
+import { attentionKey, padStep, stakes, tvLine } from '../narrate'
 import type { Snapshot } from '../types'
 
 const guess = (extra: Partial<NonNullable<Snapshot['guess']>> = {}): Snapshot['guess'] => ({
@@ -23,7 +23,7 @@ describe('TV line', () => {
 	it.each([
 		['the team in turn guessing', snapshot(), 'Adivina Rojos · vale 3'],
 		['a rebound', snapshot({ actor: 1, kind: 'rebound', guess: guess({ worth: 2 }) }), 'Rebote para Azules · vale 2'],
-		['a steal', snapshot({ actor: 2, kind: 'steal', guess: guess({ worth: 3 }) }), '¡Verdes roba! · vale 3 · −3 si falla'],
+		['a steal', snapshot({ actor: 2, kind: 'steal', guess: guess({ worth: 3 }) }), '¡Verdes roba! · vale 3 · −2 si falla'],
 		['the moviola running', snapshot({ guess: guess({ hinting: true, worth: 1 }) }), 'Moviola en marcha · vale 1'],
 		['«¡Lo sé!»', snapshot({ guess: guess({ claimed: true }) }), '¡Rojos lo sabe! Escuchad su respuesta'],
 		['the uncovered title', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), '«Tiburón» · ¿lo ha dicho bien Rojos?'],
@@ -147,7 +147,7 @@ describe('step on each phone', () => {
 		['the answering team once uncovered', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), 0, 'Un rival decide si la habéis acertado.'],
 		['a rival after «¡Lo sé!»', snapshot({ guess: guess({ claimed: true }) }), 1, 'Escuchad a Rojos y, cuando la hayan dicho, pulsad «Destapar».'],
 		['a rival once uncovered', snapshot({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), 2, '¿La dijeron bien? Decidid: Acertó, Solo la saga o Falló.'],
-		['a rival who can steal', snapshot(), 1, 'Responde Rojos. Si la sabéis, ¡robad! (−3 si falláis)'],
+		['a rival who can steal', snapshot(), 1, 'Responde Rojos. Si la sabéis, ¡robad! (−2 si falláis)'],
 		["a rival who can't steal", snapshot({ guess: guess({ stealable: false }) }), 1, 'Responde Rojos. Esperad vuestro turno.'],
 		['the placing team', snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] } }), 0, 'Colocad la película en vuestra línea: tocad un hueco y confirmad.'],
 		['another team while placing', snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] } }), 2, 'Rojos está colocando la película.'],
@@ -292,5 +292,31 @@ describe('solo mode', () => {
 		['the uncovered title', alone({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), '¿Era esa? Sé sincero: Acertó, Solo la saga o Falló.'],
 	])('the phone tells the player alone to judge: %s', (_, s, text) => {
 		expect(padStep(s, 0)?.text).toBe(text)
+	})
+})
+
+describe('what is at stake', () => {
+	const place = { msg: '', tone: 'info' as const, help: '', line: [] }
+	it.each([
+		['a clean guess', snapshot(), 'Por 3 puntos'],
+		['after a help', snapshot({ guess: guess({ worth: 2 }) }), 'Por 2 puntos'],
+		['the last help', snapshot({ guess: guess({ worth: 1 }) }), 'Por 1 punto'],
+		['the answer being judged', snapshot({ guess: guess({ claimed: true }) }), 'Por 3 puntos'],
+		['a steal', snapshot({ actor: 2, kind: 'steal', guess: guess({ worth: 3 }) }), 'Robo por 3 · −2 si falla'],
+		['a film rebound', snapshot({ actor: 1, kind: 'rebound', guess: guess({ worth: 2 }) }), 'Rebote por 2'],
+		['placing on the own turn', snapshot({ phase: 'place', guess: undefined, place }), 'Colocar: +2 · −1 si falla'],
+		['a thief placing', snapshot({ phase: 'place', guess: undefined, actor: 2, kind: 'stealLine', place }), 'Colocar: +1 · −2 si falla'],
+		['a line rebound', snapshot({ phase: 'place', guess: undefined, actor: 1, kind: 'lineRebound', place }), 'Colocar: +2 · fallar no resta'],
+	] as const)('%s', (_, s, text) => {
+		expect(stakes(s)).toBe(text)
+	})
+
+	it.each([
+		['a guess with no value yet', snapshot({ guess: guess({ worth: undefined }) })],
+		['the verdict on a gap', snapshot({ phase: 'place', guess: undefined, place: { ...place, result: { slot: 0, ok: true } } })],
+		['the reveal', snapshot({ phase: 'reveal', guess: undefined })],
+		['the lobby', snapshot({ phase: 'lobby', guess: undefined })],
+	])('says nothing during %s', (_, s) => {
+		expect(stakes(s)).toBeNull()
 	})
 })
