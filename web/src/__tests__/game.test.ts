@@ -18,6 +18,7 @@ import {
 	POSTER_LEAD_MS,
 	REBOUND_OFFER_MS,
 } from '../game'
+import { GUARD_MS } from '../guard'
 import type { BankCuriosity, BankQuestion, LightningFilm } from '../lightning'
 import type { Clue, ClueKind, Command, Options, Snapshot, Tmdb } from '../types'
 
@@ -4375,6 +4376,97 @@ describe('setting up and starting the game from a controller', () => {
 		await game.command(1, { a: 'start' })
 		expect([s.phase, s.turn]).toEqual(['place', 0])
 		expect(s.teams.map((team) => team.timeline)).toEqual(timelines)
+	})
+	it("a controller changes its own team's character, only in the lobby", async () => {
+		const { game, s } = lobbyGame()
+		const before = s.teams.map((team) => team.avatar)
+		await game.command(1, { a: 'avatar' })
+		expect(s.teams[0].avatar).toBe(before[0])
+		expect(s.teams[1].avatar).not.toBe(before[1])
+		const chosen = s.teams[1].avatar
+		await game.command(1, { a: 'start' })
+		await game.command(1, { a: 'avatar' })
+		expect(s.teams[1].avatar).toBe(chosen)
+	})
+})
+
+describe('a tap that changes the turn or the score waits for the screen to settle', () => {
+	/**
+	 * Several people tap at once on a team's phones: whoever is a moment late must not land on the button
+	 * that took the place of the one they meant. The wait counts on the screen, from the moment the
+	 * situation changed, whichever phone sent the tap and however late its copy of the state arrived.
+	 */
+	const guarded = async (options: Partial<Options> = {}) => {
+		let t = 0
+		const clock = { now: () => t, at: (ms: number) => void (t = ms) }
+		const { game, s } = await newGame({ aloud: true, steal: false, ...options }, 2, { now: clock.now, tapGuardMs: GUARD_MS })
+		return { game, s, clock }
+	}
+
+	it('«Destapar» right after «¡Lo sé!» is ignored, and taken once the wait is over', async () => {
+		const { game, s, clock } = await guarded()
+		clock.at(10_000)
+		await game.command(0, { a: 'know' })
+		clock.at(10_000 + GUARD_MS - 1)
+		await game.command(1, { a: 'uncover' })
+		expect(s.guess?.answer).toBeUndefined()
+		clock.at(10_000 + GUARD_MS)
+		await game.command(1, { a: 'uncover' })
+		expect(s.guess?.answer?.title).toBe(secret(game).title)
+	})
+
+	it('a verdict tapped right after the title is uncovered scores nothing', async () => {
+		const { game, s, clock } = await guarded()
+		clock.at(10_000)
+		await game.command(0, { a: 'know' })
+		clock.at(20_000)
+		await game.command(1, { a: 'uncover' })
+		clock.at(20_500) // a second phone of the rival team, still tapping for «Destapar»
+		await game.command(1, { a: 'judge', v: 'wrong' })
+		expect([s.phase, s.teams[0].score, s.guess?.answer?.title]).toEqual(['guess', 0, secret(game).title])
+		clock.at(20_000 + GUARD_MS)
+		await game.command(1, { a: 'judge', v: 'right' })
+		expect([s.phase, s.actor]).toEqual(['place', 0])
+	})
+
+	it('«No lo sé» right after a steal does not throw the steal away', async () => {
+		const { game, s, clock } = await guarded({ steal: true })
+		clock.at(10_000)
+		await game.command(1, { a: 'steal' })
+		clock.at(10_300)
+		await game.command(1, { a: 'giveup' })
+		expect([s.phase, s.actor, s.kind, s.teams[1].score]).toEqual(['guess', 1, 'steal', 0])
+	})
+
+	it('«Última pista» right after «Más pista» is ignored, so the film keeps its value', async () => {
+		const { game, s, clock } = await guarded({ zoom: true })
+		clock.at(10_000)
+		await game.command(0, { a: 'open' })
+		clock.at(10_200)
+		await game.command(0, { a: 'hint' })
+		expect(s.guess?.worth).toBe(POINTS.opened)
+	})
+
+	it('«Colocar aquí» right after the card arrives is ignored', async () => {
+		const { game, s, clock } = await guarded({ aloud: false })
+		clock.at(10_000)
+		await game.command(0, rightGuess(game))
+		expect(s.phase).toBe('place')
+		clock.at(10_100)
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect([s.phase, s.place?.result]).toEqual(['place', undefined])
+		clock.at(10_000 + GUARD_MS)
+		await game.command(0, { a: 'slot', i: slotFor(game, 0, true) })
+		expect([s.phase, s.teams[0].score]).toEqual(['reveal', POINTS.clean + POINTS.placed])
+	})
+
+	it('«¡Lo sé!» and «¡Robo!» are races: they are never held back', async () => {
+		const { game, s, clock } = await guarded({ steal: true })
+		clock.at(10_000)
+		await game.command(1, { a: 'steal' })
+		clock.at(10_001)
+		await game.command(1, { a: 'know' })
+		expect([s.actor, s.kind, s.guess?.claimed]).toEqual([1, 'steal', true])
 	})
 })
 

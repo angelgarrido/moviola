@@ -341,6 +341,8 @@ export type Command =
 	| { a: 'setup' }
 	/** Lobby only: a controller renames its own team */
 	| { a: 'rename'; name: string }
+	/** Lobby only: a controller moves its own team on to the next character */
+	| { a: 'avatar' }
 	/** Lobby only, from any team's controller: a change to the settings, checked by the screen (see `phoneOptions`) */
 	| { a: 'opts'; change: Partial<Options> }
 	/** Lobby only, from any team's controller: «Jugar» */

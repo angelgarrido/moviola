@@ -357,6 +357,10 @@ html.tv-game [data-phase="place"] .line-row .chip small { font-size: clamp(11px,
 .lobby.one-step { grid-template-columns: minmax(0, 1fr); }
 .team-name { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-weight: 500; }
 .team-name input { font-size: 18px; border-color: var(--c); }
+.team-me { display: flex; align-items: flex-end; gap: 12px; margin: 10px 0 0; }
+.team-me .team-name { flex: 1 1 auto; min-width: 0; margin: 0; }
+.team-me .token { width: 64px; height: 68px; cursor: pointer; }
+.team-me-hint { margin: 4px 0 10px; font-size: 13px; }
 .join { align-items: center; text-align: center; }
 .qr { background: #fff; border-radius: 14px; padding: 8px; width: min(260px, 70%); }
 .qr svg { display: block; width: 100%; height: auto; }
