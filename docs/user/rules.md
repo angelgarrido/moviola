@@ -41,7 +41,7 @@
 
 - La respuesta se dice en voz alta por defecto; escribir el título es la alternativa. En voz alta, el equipo que lo sabe pulsa «¡Lo sé!» y lo dice; después un rival pulsa «Destapar», el título sale en la pantalla y ese rival decide si acertó. Nadie juzga su propia respuesta. Si ningún rival tiene mando, los botones salen en la pantalla.
 - Tiempo para responder (en la sala de espera: 20, 30 o 45 segundos, o sin límite; 30 por defecto): si el equipo no responde a tiempo, cuenta como «No lo sé» y pasa el rebote. El equipo del rebote y el que roba tienen la mitad; si se les acaba, el rebote es «Paso» y el robo cuenta como fallido. «¡Lo sé!» para el reloj, y la moviola lo detiene mientras se ve. El póster oculto tiene sus propios 15 segundos, y «Dibújala» y «Mímica» su minuto. Colocar en la línea de tiempo también tiene ese tiempo (la mitad en un rebote de línea); si se acaba, cuenta como «No lo sé» al colocar.
-- «No lo sé» nunca resta. Fallar sí: −1 al fallar la película (escribiendo, solo si fallan los dos intentos), −1 al colocar en un hueco equivocado y −3 en un robo fallido.
+- «No lo sé» nunca resta. Fallar sí: −1 al fallar la película (escribiendo, solo si fallan los dos intentos), −1 al colocar en un hueco equivocado y −2 en un robo fallido.
 - Dificultad del fotograma (en la sala de espera): «Recorte ampliado», por defecto, enseña primero un trozo ampliado del fotograma, y «Abrir plano» lo enseña entero; «Fotograma completo» lo enseña entero desde el principio.
 - Dos intentos para decir la película: 3 puntos a la primera vista, 2 con el plano abierto, 1 tras la moviola. Otra película de la misma saga asegura 1 punto. También para el equipo del rebote y para el que roba: si dicen (o escriben) otra de la saga se llevan ese punto y no la penalización.
 - En cuanto se acaba la adivinanza (se acierte o no), la pantalla muestra el título para que todos sepan qué película era; el año sigue oculto hasta el final, porque es lo que se coloca. El reloj se para en ese mismo momento, sea cual sea la prueba y la forma en que acabe (acierto, fallo, «No lo sé» o tiempo).
@@ -77,7 +77,7 @@
 - Rebote de película: si el equipo dice «No lo sé» o falla escribiendo, el siguiente tiene un intento por 2 puntos; fallarlo resta 1. Con el título ya destapado no hay rebote.
 - Rebote de línea: si la coloca mal o dice «No lo sé», el siguiente puede colocarla en la suya (+2 y se la queda; fallar no resta).
 - Un rebote, de película o de línea, va a un solo equipo y una sola vez. Con dos equipos pasa solo al otro. Con tres o más hay que pedirlo: sale el botón «¡Rebote!» y se lo lleva el primero que lo pulse; si nadie lo pulsa en 10 segundos, no hay rebote.
-- Robo: mientras otro equipo adivina, cualquiera puede pulsar ¡Robo! (2 por equipo y partida). Si acierta se lleva los puntos de la película y la coloca en su línea; cada fallo, de película o de línea, le resta 3. Durante un robo siguen valiendo los rebotes.
+- Robo: mientras otro equipo adivina, cualquiera puede pulsar ¡Robo! (2 por equipo y partida). Si acierta se lleva los puntos que valía la película en ese momento (3, 2 o 1) y la coloca en su línea: +1 si encaja, no +2 como el equipo del turno, para que robar nunca dé más que jugar tu propio turno (como mucho 3 + 1). Cada fallo, de película o de línea, le resta 2. Durante un robo siguen valiendo los rebotes.
 
 ### Modo solitario
 

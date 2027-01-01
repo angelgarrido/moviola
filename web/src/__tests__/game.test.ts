@@ -277,26 +277,28 @@ describe('robo', () => {
 		await game.command(1, rightGuess(game))
 		expect([s.phase, s.actor, s.kind]).toEqual(['place', 1, 'stealLine'])
 		await game.command(1, { a: 'slot', i: slotFor(game, 1, true) })
-		expect(s.teams[1].score).toBe(POINTS.clean + POINTS.placed)
+		// The film's value and 1 for placing it: less than the 3 + 2 the team in turn would have had
+		expect(s.teams[1].score).toBe(3 + 1)
+		expect(POINTS.clean + POINTS.stolenPlaced).toBeLessThan(POINTS.clean + POINTS.placed)
 		expect(s.teams[0].score).toBe(0)
 		expect(s.teams[1].timeline).toHaveLength(2)
 	})
 
-	it('a failed steal costs 3 and returns the turn to its owner with its tries', async () => {
+	it('a failed steal costs 2 and returns the turn to its owner with its tries', async () => {
 		const { game, s } = await newGame()
 		await game.command(0, wrongGuess(game))
 		await game.command(1, { a: 'steal' })
 		await game.command(1, wrongGuess(game))
-		expect(s.teams[1].score).toBe(POINTS.stealPenalty)
+		expect(s.teams[1].score).toBe(-2)
 		expect([s.phase, s.actor, s.kind, s.guess?.triesLeft]).toEqual(['guess', 0, 'turn', 1])
 	})
 
-	it('a thief who places in the wrong gap loses 3 and the line rebounds to the next team', async () => {
+	it('a thief who places in the wrong gap loses 2 and the line rebounds to the next team', async () => {
 		const { game, s } = await newGame()
 		await game.command(1, { a: 'steal' })
 		await game.command(1, rightGuess(game))
 		await game.command(1, { a: 'slot', i: slotFor(game, 1, false) })
-		expect(s.teams[1].score).toBe(POINTS.clean + POINTS.stealPenalty)
+		expect(s.teams[1].score).toBe(3 - 2)
 		expect([s.phase, s.actor, s.kind]).toEqual(['place', 0, 'lineRebound'])
 	})
 

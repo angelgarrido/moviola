@@ -186,3 +186,26 @@ export function stageCard(s: Snapshot, team: number | null): StageCard | null {
 	if (s.kind === 'lineRebound') return card('Rebote de línea', `Ahora coloca ${actor}`)
 	return card('Línea de tiempo', `Coloca ${actor}`)
 }
+
+/**
+ * What the move in play is worth, in a few words for a badge on the TV and the phones, so everyone
+ * knows what is at stake: «Por 3 puntos», «Robo por 3 · −2 si falla», «Colocar: +2 · −1 si falla».
+ * Nothing while a verdict is showing or between turns.
+ */
+export function stakes(s: Snapshot): string | null {
+	if (s.phase === 'guess' && s.guess?.worth != null) {
+		const worth = s.guess.worth
+		if (s.kind === 'steal') return `Robo por ${worth} · ${minus(POINTS.stealPenalty)} si falla`
+		if (s.kind === 'rebound') return `Rebote por ${worth}`
+		return `Por ${worth} ${worth === 1 ? 'punto' : 'puntos'}`
+	}
+	if (s.phase === 'place' && s.place && !s.place.result) {
+		if (s.kind === 'stealLine') return `Colocar: +${POINTS.stolenPlaced} · ${minus(POINTS.stealPenalty)} si falla`
+		if (s.kind === 'lineRebound') return `Colocar: +${POINTS.placed} · fallar no resta`
+		return `Colocar: +${POINTS.placed} · ${minus(POINTS.misplaced)} si falla`
+	}
+	return null
+}
+
+/** A penalty with a real minus sign, as the rest of the screen writes it */
+const minus = (points: number) => `−${Math.abs(points)}`
