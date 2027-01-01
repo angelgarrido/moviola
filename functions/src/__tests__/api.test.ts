@@ -478,6 +478,17 @@ describe('admin login throttling', () => {
 
 describe('what the players send from the results screen', () => {
 	const email = { email: 'ana@example.com', image: Buffer.from([0xff, 0xd8, 0xff]).toString('base64') }
+	beforeEach(() => vi.stubEnv('POSTER_EMAIL', 'on'))
+	afterEach(() => vi.unstubAllEnvs())
+
+	it.each([undefined, ''])('nobody can email the poster while sharing is switched off (%j), and messages still arrive', async (off) => {
+		vi.stubEnv('POSTER_EMAIL', off)
+		souvenirMock.send.mockClear()
+		expect((await call('POST', '/poster-email', { body: email, token: await padToken() })).status).toBe(404)
+		expect(souvenirMock.send).not.toHaveBeenCalled()
+		expect((await call('POST', '/feedback', { body: { text: 'hola' }, token: await padToken() })).status).toBe(200)
+		souvenirMock.messages.length = 0
+	})
 
 	it.each(['/feedback', '/poster-email'])('%s needs a room token, and an admin one is none', async (path) => {
 		expect((await call('POST', path, { body: { text: 'hola', ...email } })).status).toBe(401)

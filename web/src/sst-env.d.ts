@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly VITE_REALTIME_AUTHORIZER: string
   readonly VITE_TOPIC_PREFIX: string
   readonly VITE_STAGE: string
+  readonly VITE_POSTER_EMAIL: string
   readonly VITE_BUILD_TIME: string
   readonly VITE_VERSION: string
 }

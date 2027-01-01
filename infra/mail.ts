@@ -5,4 +5,10 @@
 
 import { domain } from './stage.js'
 
+/**
+ * «Compartir» on the results screen and the API route behind it. Off until there is a privacy notice and
+ * AWS has granted production access; 'on' brings both back on every stage.
+ */
+export const posterEmail: 'on' | 'off' = 'off'
+
 export const posterMail = new sst.aws.Email('PosterMail', { sender: domain })

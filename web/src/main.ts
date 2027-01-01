@@ -438,7 +438,8 @@ function browserStorage(): Storage | null {
 
 const souvenirActions = (session: Session): SouvenirActions => ({
 	sendMessage: (text) => sendMessage(session, text),
-	emailPoster: (email, image, merch) => emailPoster(session, email, image, merch),
+	// Sharing is switched off in infra/mail.ts for now; `VITE_POSTER_EMAIL=on npm run demo` shows it
+	...(import.meta.env.VITE_POSTER_EMAIL === 'on' ? { emailPoster: (email, image, merch) => emailPoster(session, email, image, merch) } : {}),
 })
 
 /** The question bank through the API, with what this screen showed lately kept in the browser */

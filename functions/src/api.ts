@@ -199,7 +199,8 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 	}
 
 	// From the results screen, any device of the room: a message for us, or the poster to an email address
-	if (method === 'POST' && (path === 'feedback' || path === 'poster-email')) {
+	// while sharing is switched on (infra/mail.ts)
+	if (method === 'POST' && (path === 'feedback' || (path === 'poster-email' && process.env.POSTER_EMAIL === 'on'))) {
 		const claims = bearer(event)
 		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
 		const input = bodyOf(event.body)
