@@ -6,8 +6,9 @@ import { scenes as to020 } from '../drawings/scenes-001-020'
 import { scenes as to040 } from '../drawings/scenes-021-040'
 import { scenes as to060 } from '../drawings/scenes-041-060'
 import { scenes as to080 } from '../drawings/scenes-061-080'
+import { scenes as to100 } from '../drawings/scenes-081-100'
 
-const drawn = { ...to020, ...to040, ...to060, ...to080 }
+const drawn = { ...to020, ...to040, ...to060, ...to080, ...to100 }
 const numbers = Object.keys(drawn).map(Number)
 
 /** The films' titles, in the scenes' order: a hint may not use any of their words */
@@ -63,6 +64,30 @@ const TITLES = [
 		'Independence Day',
 		'Men in Black (Hombres de negro)',
 		'El show de Truman',
+	],
+	...[
+		'Atrapado en el tiempo',
+		'El sexto sentido',
+		'Joker',
+		'La La Land (La ciudad de las estrellas)',
+		'Spider-Man',
+		'Superman',
+		'Mad Max: Furia en la carretera',
+		'Speed (Máxima potencia)',
+		'Thelma & Louise',
+		'La tentación vive arriba',
+	],
+	...[
+		'Desayuno con diamantes',
+		'Los pájaros',
+		'El gran dictador',
+		'Náufrago',
+		'Coco',
+		'Mi vecino Totoro',
+		'El club de los poetas muertos',
+		'Jungla de cristal',
+		'Sonrisas y lágrimas',
+		'El doctor Frankenstein',
 	],
 ]
 const SMALL_WORDS = ['a', 's', 'el', 'la', 'los', 'las', 'de', 'del', 'en', 'y', 'e', 't', 'lo', 'que', 'se']

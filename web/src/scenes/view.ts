@@ -12,6 +12,7 @@ const FILES: (() => Promise<{ scenes: Record<number, Scene> }>)[] = [
 	() => import('./drawings/scenes-021-040'),
 	() => import('./drawings/scenes-041-060'),
 	() => import('./drawings/scenes-061-080'),
+	() => import('./drawings/scenes-081-100'),
 ]
 const MOVE_MS = 750
 
