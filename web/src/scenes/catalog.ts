@@ -36,6 +36,30 @@ export const SCENE_CARDS: SceneCard[] = [
 	card(18, 408, 'La manzana le ha sentado fatal. Suerte que no vive sola.'),
 	card(19, 11224, 'El zapato le vale. Ahora faltan otros siete.'),
 	card(20, 10020, 'Ella baila de maravilla. Él solo intenta no pisarla con las pezuñas.'),
+	// La sirenita · Aladdin · Toy Story · Buscando a Nemo · Up
+	card(21, 10144, 'Canta de maravilla y se peina con los cubiertos. Quiere tener pies.'),
+	card(22, 812, 'La alfombra vuela sola, pero los semáforos son para todos.'),
+	card(23, 862, 'Hasta el infinito... o hasta donde llegue el petardo.'),
+	card(24, 12, 'Los peces son amigos, no comida. Lo repiten en cada reunión.'),
+	card(25, 14160, 'Se muda sin hacer la maleta: la casa entera se va con globos.'),
+	// Ratatouille · WALL·E · Frozen · Shrek · Monstruos S.A.
+	card(26, 2062, 'El secreto del chef está debajo del gorro, y tiene bigotes.'),
+	card(27, 10681, 'Siglos limpiando solo y por fin tiene una cita. Le lleva una planta.'),
+	card(28, 109445, 'Lo ha soltado todo, y ahora no hay quien venda un helado.'),
+	card(29, 808, 'Sale de su casita del pantano. Se ha terminado el papel.'),
+	card(30, 585, 'El que asusta a los niños se ha llevado el susto de su vida.'),
+	// 101 dálmatas · Peter Pan · El libro de la selva · Pinocho · Dumbo
+	card(31, 12230, 'La señora quiere un abrigo nuevo. Ellos son muchísimos, y con manchas.'),
+	card(32, 10693, 'La segunda estrella a la derecha. Su sombra prefiere el autobús.'),
+	card(33, 9325, 'Busca lo más vital: un río, una barriga y unos plátanos.'),
+	card(34, 10895, 'Ha dicho tantas mentiras que ya tiende ahí la colada.'),
+	card(35, 11360, 'Con esas orejas, la pluma era lo de menos.'),
+	// Matrix · Forrest Gump · Pulp Fiction · El padrino · El silencio de los corderos
+	card(36, 603, 'Si eliges la pastilla roja, aprendes a esquivar aceitunas.'),
+	card(37, 13, 'La vida es como una caja de bombones: alguien se los ha comido.'),
+	card(38, 680, 'La mujer del jefe quiere bailar, y quiere el trofeo.'),
+	card(39, 238, 'Te hará una oferta que no podrás rechazar. El gato, tampoco.'),
+	card(40, 274, 'Un doctor muy educado, detrás del cristal. No lo invites a cenar.'),
 ]
 
 /** The scenes by their film, as the engine asks for them (`Deps.scenes`) */
