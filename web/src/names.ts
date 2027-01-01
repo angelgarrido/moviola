@@ -1,7 +1,11 @@
 // Identidad de los equipos: color, personaje y un nombre gracioso por defecto (se puede cambiar).
 import { CHARACTERS } from './characters'
 
-export const TEAM_COLORS = ['#ff5d5d', '#4da3ff', '#3ecf8e', '#c77dff', '#ffb347', '#ff7ac6']
+/**
+ * Blue and orange first. No red and no gold: red is a wrong answer and gold a right one, so a team in
+ * either colour read as a verdict. The green is a teal, away from the green of points won.
+ */
+export const TEAM_COLORS = ['#4da3ff', '#ff8c42', '#2ec4b6', '#b57bff', '#ff7ac6', '#a3d94a']
 /** Personajes disponibles (ver `characters.ts`) */
 export const AVATARS: string[] = [...CHARACTERS]
 

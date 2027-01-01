@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultOptions } from '../game'
-import { attentionKey, padStep, tvLine } from '../narrate'
+import { attentionKey, padStep, stageCard, turnStage, tvLine } from '../narrate'
 import type { Snapshot } from '../types'
 
 const guess = (extra: Partial<NonNullable<Snapshot['guess']>> = {}): Snapshot['guess'] => ({
@@ -292,5 +292,62 @@ describe('solo mode', () => {
 		['the uncovered title', alone({ guess: guess({ claimed: true, answer: { title: 'Tiburón' } }) }), '¿Era esa? Sé sincero: Acertó, Solo la saga o Falló.'],
 	])('the phone tells the player alone to judge: %s', (_, s, text) => {
 		expect(padStep(s, 0)?.text).toBe(text)
+	})
+})
+
+describe('where the turn is', () => {
+	const placing = (extra: Partial<Snapshot> = {}) => snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] }, ...extra })
+
+	it.each([
+		['the team in turn guessing', snapshot(), { owner: 0, step: 'guess', note: null }],
+		['a steal', snapshot({ actor: 2, kind: 'steal' }), { owner: 0, step: 'guess', note: 'Robo de Verdes' }],
+		['a film rebound', snapshot({ actor: 1, kind: 'rebound' }), { owner: 0, step: 'guess', note: 'Rebote: juega Azules' }],
+		['a rebound on offer', snapshot({ phase: 'rebound', guess: undefined, offer: { kind: 'rebound', from: 0 } }), { owner: 0, step: 'guess', note: '¡Rebote en juego!' }],
+		[
+			'a line rebound on offer',
+			snapshot({ phase: 'rebound', guess: undefined, offer: { kind: 'lineRebound', from: 0, title: 'Tiburón' } }),
+			{ owner: 0, step: 'place', note: '¡Rebote de línea en juego!' },
+		],
+		['«Era esta película»', snapshot({ phase: 'answer', guess: undefined, solution: { title: 'Tiburón' } }), { owner: 0, step: 'guess', note: null }],
+		['the team in turn placing', placing(), { owner: 0, step: 'place', note: null }],
+		['a thief placing', placing({ actor: 2, kind: 'stealLine' }), { owner: 0, step: 'place', note: 'Verdes robó la película' }],
+		['a line rebound', placing({ actor: 1, kind: 'lineRebound' }), { owner: 0, step: 'place', note: 'Rebote de línea: coloca Azules' }],
+		['the reveal', snapshot({ phase: 'reveal', guess: undefined, reveal: { title: 'Tiburón', year: 1975, log: [], last: false } }), { owner: 0, step: 'done', note: null }],
+	] as const)('%s', (_, s, stage) => {
+		expect(turnStage(s)).toEqual(stage)
+	})
+
+	it.each(['lobby', 'pass', 'loading', 'lightning', 'end'] as const)('has no turn to show in %s', (phase) => {
+		expect(turnStage(snapshot({ phase, guess: undefined }))).toBeNull()
+	})
+})
+
+describe('the card that opens the timeline', () => {
+	const placing = (extra: Partial<Snapshot> = {}) => snapshot({ phase: 'place', guess: undefined, place: { msg: '', tone: 'info', help: '', line: [] }, ...extra })
+
+	it.each([
+		['the team in turn', placing(), null, { headline: 'Línea de tiempo', detail: 'Coloca Rojos', team: 0 }],
+		['a thief', placing({ actor: 2, kind: 'stealLine' }), null, { headline: 'Línea de tiempo', detail: 'Verdes robó la película: la coloca en su línea', team: 2 }],
+		['a line rebound', placing({ actor: 1, kind: 'lineRebound' }), null, { headline: 'Rebote de línea', detail: 'Ahora coloca Azules', team: 1 }],
+		['the placing team, on its phone', placing(), 0, { headline: '¡Os toca colocar!', detail: 'En vuestra línea de tiempo', team: 0 }],
+		['a thief, on its phone', placing({ actor: 2, kind: 'stealLine' }), 2, { headline: '¡Os toca colocar!', detail: 'La habéis robado: a vuestra línea', team: 2 }],
+		['a line rebound, on its phone', placing({ actor: 1, kind: 'lineRebound' }), 1, { headline: '¡Os toca colocar!', detail: 'Rebote de línea: en vuestra línea', team: 1 }],
+		['another team, on its phone', placing({ actor: 1, kind: 'lineRebound' }), 0, { headline: 'Rebote de línea', detail: 'Ahora coloca Azules', team: 1 }],
+	] as const)('names who places: %s', (_, s, team, card) => {
+		expect(stageCard(s, team)).toEqual({ key: `${s.turn}:${s.kind}:${s.actor}`, ...card })
+	})
+
+	it('comes again when the card passes to another team, not on every repaint', () => {
+		const first = stageCard(placing(), null)
+		expect(stageCard(placing({ v: 9 }), null)?.key).toBe(first?.key)
+		expect(stageCard(placing({ actor: 1, kind: 'lineRebound' }), null)?.key).not.toBe(first?.key)
+	})
+
+	it.each([
+		['while the gap just placed shows its verdict', placing({ place: { msg: '', tone: 'bad', help: '', line: [], result: { slot: 1, ok: false } } })],
+		['while guessing', snapshot()],
+		['on the reveal', snapshot({ phase: 'reveal', guess: undefined })],
+	])('shows nothing %s', (_, s) => {
+		expect(stageCard(s, null)).toBeNull()
 	})
 })

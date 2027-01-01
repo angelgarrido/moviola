@@ -150,12 +150,14 @@ El **degradado de marca** va de ámbar a naranja en diagonal. Se reserva para el
 
 | Equipo | Valor |
 | --- | --- |
-| 1 | `#ff5d5d` |
-| 2 | `#4da3ff` |
-| 3 | `#3ecf8e` |
-| 4 | `#c77dff` |
-| 5 | `#ffb347` |
-| 6 | `#ff7ac6` |
+| 1 | `#4da3ff` |
+| 2 | `#ff8c42` |
+| 3 | `#2ec4b6` |
+| 4 | `#b57bff` |
+| 5 | `#ff7ac6` |
+| 6 | `#a3d94a` |
+
+Ningún equipo es rojo ni dorado: son los colores del fallo y del acierto, y un equipo rojo parecía un fallo.
 
 **El color del equipo que tiene el control tiñe toda la sala:** el nombre en la marquesina, las bombillas, el resplandor de la pantalla, el fondo y su butaca. Es la respuesta visual a "¿a quién le toca?" y nunca se usa para otra cosa mientras dura el turno.
 
@@ -164,7 +166,8 @@ El **degradado de marca** va de ámbar a naranja en diagonal. Se reserva para el
 | Nombre | Valor | Uso |
 | --- | --- | --- |
 | Acierto | `#3ecf8e` | Puntos ganados, mensajes de acierto |
-| Fallo | `#e5484d` | Puntos perdidos, errores |
+| Acierto (cartel) | `#ffd24a` | El cartel y el destello de un acierto, con estrellas doradas |
+| Fallo | `#e5484d` | Puntos perdidos, errores, el cartel de un fallo |
 
 El verde y el rojo de significado no cuentan como colores de equipo: van siempre con texto ("+2", "−2") y nunca como única señal.
 
