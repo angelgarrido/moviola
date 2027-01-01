@@ -6,6 +6,7 @@ import {
 	ApiError,
 	createRoom,
 	DEMO,
+	emailPoster,
 	fetchBankQuestions,
 	fetchContentFilms,
 	fetchEmojiPlot,
@@ -17,6 +18,7 @@ import {
 	makeTmdb,
 	type Session,
 	sendBankVotes,
+	sendMessage,
 } from './api'
 import { characterSvg } from './characters'
 import { clone } from './clone'
@@ -31,6 +33,7 @@ import { browserReloadEnv, buildLabel, offersReload, reloadLatest, versionLabel 
 import { newPadId, seal, unseal } from './seal'
 import { closedSnapshot, closingReply, readSavedHost, readSavedPad, startupPlan } from './session'
 import { playClip, stopClip, unlockSound } from './sound'
+import type { SouvenirActions } from './souvenirView'
 import { arrowDirection, nearestInDirection } from './spatial'
 import { cachedDiscover } from './tmdbCache'
 import type { Options, PadMessage, Sealed, Snapshot } from './types'
@@ -64,7 +67,7 @@ document.getElementById('buildVersion')!.textContent = versionLabel(import.meta.
 
 // ── Remote control ──────────────────────────────────────────────────────────
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
 
 /**
  * The arrows move focus to the nearest control that way, as a TV's own menus do: many TV browsers don't
@@ -77,7 +80,7 @@ document.addEventListener('keydown', (event) => {
 	const direction = arrowDirection(event)
 	if (!direction) return
 	const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
-	if (active instanceof HTMLInputElement && (direction === 'left' || direction === 'right')) return
+	if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && (direction === 'left' || direction === 'right')) return
 	const controls = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0)
 	const from = active && controls.includes(active) ? active : null
 	const target = from
@@ -294,6 +297,7 @@ async function host(session: Session, saved?: unknown) {
 			turnQuestions: (film) => fetchTurnQuestions(session, film.id),
 			bank: questionBank(session),
 			soloBest: soloBest(),
+			today: () => new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),
 		},
 		session.room,
 	)
@@ -335,8 +339,6 @@ async function host(session: Session, saved?: unknown) {
 			pads.set(message.pad, { team: message.team, seen: Date.now(), device: message.device })
 			countPads()
 			channel?.publish(outgoing(clone(game.snap))) // quien acaba de llegar necesita el estado ya
-		} else if (message.t === 'vote') {
-			game.vote(message.pad, message.q, message.v) // the engine checks the question is open to votes
 		} else if (message.t === 'addTeam') {
 			game.addTeam() // the engine ignores it outside the lobby or with the room full
 		} else if (message.t === 'cmd') {
@@ -371,6 +373,7 @@ async function host(session: Session, saved?: unknown) {
 		search: makeTmdb(session.token),
 		act: (team, cmd) => void game.command(team, cmd),
 		closeRoom: (next) => void closeRoom(next),
+		souvenir: souvenirActions(session),
 		reload,
 	})
 	channel = openChannel(session, onPadMessage, (status) => ui?.setStatus(status))
@@ -433,6 +436,11 @@ function browserStorage(): Storage | null {
 	}
 }
 
+const souvenirActions = (session: Session): SouvenirActions => ({
+	sendMessage: (text) => sendMessage(session, text),
+	emailPoster: (email, image, merch) => emailPoster(session, email, image, merch),
+})
+
 /** The question bank through the API, with what this screen showed lately kept in the browser */
 function questionBank(session: Session): QuestionBank {
 	const ids = new Set<string>()
@@ -445,7 +453,7 @@ function questionBank(session: Session): QuestionBank {
 	return {
 		questions: (films) => fetchBankQuestions(session, films),
 		yearHints: (years) => fetchYearHints(session, years),
-		votes: (counts) => void sendBankVotes(session, counts).catch(() => {}), // lost votes only cost a little ranking
+		votes: (counts) => void sendBankVotes(session, counts).catch(() => {}), // lost counts only cost a little variety
 		recent: {
 			has: (id) => ids.has(id),
 			add: (id) => {
@@ -644,7 +652,7 @@ async function join(room: string, invite: string | undefined) {
 			search: makeTmdb(session.token),
 			changeTeam,
 			act: (teamId, cmd) => channel.publish({ t: 'cmd', pad: padId, team: teamId, cmd } satisfies PadMessage),
-			vote: (q, v) => channel.publish({ t: 'vote', pad: padId, q, v } satisfies PadMessage),
+			souvenir: souvenirActions(session),
 		})
 		if (latest) ui.update(latest)
 		hello()

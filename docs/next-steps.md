@@ -33,6 +33,10 @@ Then a person tags the release (`git tag v1.1.0 && git push origin v1.1.0`), whi
 - **Rate limits and a cost cap** ([#18](https://github.com/angelgarrido/moviola/issues/18)): parked, to decide later. Until then nothing limits requests or AWS spend; an AWS budget alert is the cheapest safety net.
 - **A phone that drops out mid-game** can only rejoin with the code, and the code only shows in the lobby. Decide whether the TV shows it during a game too.
 
+- **The poster by email.** Before it works for everyone, the owner asks AWS for SES production access in `eu-west-3` (until then it only reaches addresses verified in SES). Before `prod`, the page needs a privacy notice and a way to ask for an address to be deleted. The merchandise itself doesn't exist yet: the addresses wait in the `Data` table (`pk` `merch`).
+- **What replaces the votes.** Without them nothing hides a wrong question by itself; watch the messages in `/admin` and keep the weekly bank review.
+- **The saved poster on a real iPhone.** Saving goes through the share sheet there, and was only tried in Chromium.
+
 ## 3. More kinds of rounds
 
 The four quiz clues (hidden poster, cast, characters, synopsis) use data TMDB already gives. The next ones need something new, and are planned together with La Gira so the work is done once.

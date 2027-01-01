@@ -15,6 +15,11 @@ declare module "sst" {
       "name": string
       "type": "sst.aws.Dynamo"
     }
+    "PosterMail": {
+      "configSet": string
+      "sender": string
+      "type": "sst.aws.Email"
+    }
     "QuizCollectDLQ": {
       "type": "sst.aws.Queue"
       "url": string

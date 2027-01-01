@@ -98,6 +98,26 @@ export interface Team {
 	pads: number
 }
 
+/** A successful steal: the film `thief` took from `from` (team ids) and the points it brought */
+export interface Heist {
+	thief: number
+	from: number
+	title: string
+	points: number
+}
+
+/** The night's poster, on the results screen: every device draws the same one from this and the teams (`posters.ts`) */
+export interface Souvenir {
+	/** One of `DESIGN_IDS` */
+	design: string
+	/** The day of the game, as the poster prints it */
+	date: string
+	/** Who played, as any team's phone types it */
+	cast: string
+	/** The best steal of the game, if there was one */
+	heist?: Heist
+}
+
 export interface Options {
 	cats: number[]
 	/** How often each clue kind comes up, from 0 (never) to 9; each turn draws one of them by weight */
@@ -230,12 +250,8 @@ export interface Snapshot {
 	}
 	/** A solo game's end: the best score on this screen (this one included) and whether this game set it */
 	solo?: { best: number; record: boolean }
-	/**
-	 * The results screen's list of everything from the bank played in this game (lightning and «Quiz»
-	 * questions, curiosities, emoji plots), with their right answer (the film, for a clue) and
-	 * the anonymous totals of the phones' votes, to vote on them at leisure. Only in the `end` phase.
-	 */
-	bankReview?: { id: string; text: string; answer: string; film?: { title: string; poster?: string }; votes: Record<BankVote, number> }[]
+	/** The night's poster, in the `end` phase only */
+	souvenir?: Souvenir
 	/**
 	 * The results screen's list of every question of the game in play order: each turn and each lightning
 	 * question, with its answer and how each team did. Only in the `end` phase: it names every title.
@@ -287,11 +303,8 @@ export interface PlayedQuestion {
 	 * didn't pick, a team that only placed the card); `points`, what the question or turn earned it.
 	 */
 	results: { team: number; ok: boolean | null; points: number }[]
-	/**
-	 * The ids to vote on in `bankReview`: the bank content it showed, or, for what the game built from
-	 * TMDB, `tmdb-<kind>-<film>` (a lightning kind as `blitz_<kind>`)
-	 */
-	votes: string[]
+	/** Every text a «Curiosidades» turn showed: several for one question */
+	shown?: string[]
 }
 
 /** One-off effect: confetti, the announcer card, points that jump… */
@@ -336,6 +349,9 @@ export type Command =
 	| { a: 'ready' }
 	/** On the reveal or the clapperboard, from any team: stop the countdown that would press the button by itself */
 	| { a: 'wait' }
+	/** End of the game only, from any team's controller: who played, sent while it is typed, and another poster */
+	| { a: 'cast'; text: string }
+	| { a: 'poster' }
 	/** End of the game only, from any team's controller: play another game, or go back to the lobby */
 	| { a: 'again' }
 	| { a: 'setup' }
@@ -362,13 +378,5 @@ export type PadMessage =
 	| { t: 'cmd'; pad: string; team: number; cmd: Command }
 	/** From the team picker, before the phone belongs to any team, so it cannot be a team's `Command` */
 	| { t: 'addTeam'; pad: string }
-	/**
-	 * A phone's opinion of a bank question, on the results screen. Per phone, not per team, so it is not a
-	 * `Command`; the screen only counts them, and sends the counts without saying which phone voted what.
-	 */
-	| { t: 'vote'; pad: string; q: string; v: BankVote }
-
-/** 👍 Bien · ⚠️ Incorrecta · 👎 Floja */
-export type BankVote = 'like' | 'wrong' | 'dislike'
 
 export type Tmdb = (path: string, params?: Record<string, string | number | boolean>) => Promise<any>

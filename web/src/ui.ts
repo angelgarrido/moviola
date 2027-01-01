@@ -17,9 +17,10 @@ import { PendingOptions } from './pendingOptions'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
+import { createSouvenirView, type SouvenirActions } from './souvenirView'
 import { arrowDirection } from './spatial'
 import { beat, clockTicks, REVEAL_DONE } from './tempo'
-import type { BankVote, Clue, ClueKind, Command, Fx, Options, PerformerSecret, Role, Snapshot, Stroke, Team, Tmdb, TrackInfo } from './types'
+import type { Clue, ClueKind, Command, Fx, Options, PerformerSecret, Role, Snapshot, Stroke, Team, Tmdb, TrackInfo } from './types'
 
 export interface UiContext {
 	role: Role
@@ -34,8 +35,8 @@ export interface UiContext {
 	joinCode?: string
 	/** Controllers and viewers: play for `team` instead, or go back to the team picker when none is given */
 	changeTeam?: (team?: number) => void
-	/** Phones only: this phone's vote on a bank question, on the results screen */
-	vote?: (question: string, vote: BankVote) => void
+	/** What the results screen sends to the server: a message for us, the poster by email */
+	souvenir: SouvenirActions
 	/** Only on the screen: close the room for everyone, then open a new lobby or go to the home screen */
 	closeRoom?: (next: 'lobby' | 'home') => void
 	/** Only on the screen, on every stage but prod: «Recargar la última versión» */
@@ -44,12 +45,6 @@ export interface UiContext {
 
 /** How long a lightning or «Quiz» verdict stays on the TV: shorter than the reveal, so the pace holds */
 const VERDICT_MS = 1600
-
-const VOTE_BUTTONS: [BankVote, string][] = [
-	['like', '👍 Bien'],
-	['wrong', '⚠️ Incorrecta'],
-	['dislike', '👎 Floja'],
-]
 
 const esc = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -156,7 +151,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	function setHtml(id: string, html: string) {
 		if (lastHtml.get(id) === html) return false
 		const target = $(id)
-		const typing = target.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && document.activeElement.dataset.keep === '1'
+		const typing = target.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.keep === '1'
 		if (typing) return false // se repinta al salir del campo (ver focusout)
 		const focused = target.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
 		lastHtml.set(id, html)
@@ -374,9 +369,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 
 	/** Under a year question: one event of that year, on the TV and on the phones */
 	const hintHtml = (hint?: string) => (hint ? `<p class="blitz-hint">Pista: ese año ${esc(hint)}</p>` : '')
-
-	/** What this phone voted on each bank question, so its button stays pressed; the screen keeps the count */
-	const myVotes = new Map<string, BankVote>()
 
 	/** On a phone (and on the screen for teams without one): A–D to tap, then how it went */
 	function lightningControlsHtml(s: Snapshot) {
@@ -1229,22 +1221,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	}
 
 	/**
-	 * Every question of the game in play order (each turn, each lightning question): what it was, the right
-	 * answer, how each team did, and the votes. A phone votes on each (its own vote stays pressed), the TV
-	 * shows the anonymous totals. The only place to vote, so play never stops for it.
+	 * The results screen's souvenir. The TV gives its orders only when no team has a phone: with phones it
+	 * just shows the poster they change.
 	 */
+	const souvenir = createSouvenirView(root, (s) => (ctx.role === 'pad' ? ctx.team : ctx.host && s.teams.every((t) => !t.pads) ? s.teams[0].id : null), ctx.act, ctx.souvenir)
+	const device = ctx.host ? 'tv' : 'phone'
+
+	/** Every question of the game in play order (each turn, each lightning question): what it was, the right answer and how each team did */
 	function questionsHtml(s: Snapshot) {
 		if (!s.played?.length) return ''
-		const review = new Map((s.bankReview ?? []).map((q) => [q.id, q]))
-		const voteHtml = (id: string, label?: string) => {
-			const q = review.get(id)
-			if (!q) return ''
-			const what = label ? `<p class="played-sub">${esc(label)}</p>` : ''
-			const row = ctx.vote
-				? `<div class="row">${VOTE_BUTTONS.map(([vote, name]) => `<button class="ghost small" data-ui="vote" data-q="${esc(id)}" data-v="${vote}" aria-pressed="${myVotes.get(id) === vote}">${name}</button>`).join('')}</div>`
-				: `<p class="muted">${VOTE_BUTTONS.map(([vote, name]) => `${name} ${q.votes[vote]}`).join(' · ')}</p>`
-			return what + row
-		}
 		const items = s.played.map((q) => {
 			const results = q.results.length
 				? q.results
@@ -1257,12 +1242,10 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 						})
 						.join('')
 				: '<span class="muted">Nadie la acertó</span>'
-			// Several ids: the curiosities of one turn, each voted on its own
-			const votes = q.votes.length > 1 ? q.votes.map((id) => voteHtml(id, review.get(id)?.text)).join('') : voteHtml(q.votes[0])
-			return `<li><p class="played-kind">${esc(q.kind)}</p><p class="played-text">${esc(q.text)}</p><p>Respuesta: <b>${esc(q.answer)}</b></p><div class="played-results">${results}</div>${votes}</li>`
+			const shown = (q.shown ?? []).map((text) => `<p class="played-sub">${esc(text)}</p>`).join('')
+			return `<li><p class="played-kind">${esc(q.kind)}</p><p class="played-text">${esc(q.text)}</p>${shown}<p>Respuesta: <b>${esc(q.answer)}</b></p><div class="played-results">${results}</div></li>`
 		})
-		const hint = ctx.vote ? 'Votad cada pregunta desde el móvil: el voto es anónimo y podéis cambiarlo hasta empezar otra partida.' : 'Se vota desde los móviles; el voto es anónimo.'
-		return `<h2>Todas las preguntas</h2><p class="muted">${hint}</p><ol class="played-list">${items.join('')}</ol>`
+		return `<h2>Todas las preguntas</h2><ol class="played-list">${items.join('')}</ol>`
 	}
 
 	function endHtml(s: Snapshot) {
@@ -1270,15 +1253,22 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		const top = Math.max(1, ...sorted.map((t) => t.score))
 		const tie = sorted.length > 1 && sorted[0].score === sorted[1].score && sorted[0].timeline.length === sorted[1].timeline.length
 		const title = s.solo?.record ? '¡Nuevo récord!' : sorted.length < 2 ? 'Fin de la partida' : tie ? '¡Empate!' : `Gana ${esc(sorted[0].name)}`
+		const podium = `<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>`
 		return `<div class="panel end">
 			<h2 class="winner" style="color:${tie ? 'inherit' : sorted[0].color}">${title}</h2>
 			${s.solo ? `<p class="muted">Tu récord en esta pantalla: <b>${s.solo.best} puntos</b></p>` : ''}
-			${ctx.role === 'pad' && ctx.team != null ? `<div class="end-actions">${actButton(ctx.team, 'again', 'Jugar otra', 'primary wide big')}${actButton(ctx.team, 'setup', 'Cambiar equipos o ajustes', 'ghost wide')}</div>` : ''}
-			<div class="podium">${sorted.map((team, i) => `<div class="bar" style="--c:${team.color};--w:${Math.max(6, Math.round((Math.max(0, team.score) / top) * 100))}%;--d:${i * 0.15}s"><i></i><div><span class="pos">${i + 1}º</span><span class="token">${chr(team, i === 0 && !tie ? 'party' : tie ? 'happy' : 'sulk')}</span><span><b>${esc(team.name)}</b> · ${team.score} puntos · ${team.timeline.length} películas</span></div></div>`).join('')}</div>
-			<h2>Líneas de tiempo</h2>
-			${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
+			<div class="end-night">
+				${souvenir.posterHtml(s, device)}
+				<div class="end-side">
+					${ctx.role === 'pad' && ctx.team != null ? `<div class="end-actions">${actButton(ctx.team, 'again', 'Jugar otra', 'primary wide big')}${actButton(ctx.team, 'setup', 'Cambiar equipos o ajustes', 'ghost wide')}</div>` : ''}
+					${ctx.host ? '<div class="row"><button class="primary" data-ui="start">Jugar otra</button><button class="ghost" data-ui="lobby">Cambiar equipos o ajustes</button></div>' : ''}
+					${podium}
+					<h2>Líneas de tiempo</h2>
+					${s.teams.map((team) => `<p><b style="color:${team.color}">${esc(team.name)}</b><br><span class="muted">${team.timeline.map((c) => `${c.year} ${esc(c.title)}`).join(' · ')}</span></p>`).join('')}
+					${souvenir.messageHtml(s, device)}
+				</div>
+			</div>
 			${questionsHtml(s)}
-			${ctx.host ? '<div class="row"><button class="primary" data-ui="start">Jugar otra</button><button class="ghost" data-ui="lobby">Cambiar equipos o ajustes</button></div>' : ''}
 			${creditsHtml()}
 		</div>`
 	}
@@ -1816,11 +1806,6 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		if (data.ui === 'guide') return openGuide() // only the TV draws this button
 		if (data.ink) return useInkTool(data.ink, Number(data.i))
-		if (data.ui === 'vote' && data.q && data.v) {
-			myVotes.set(data.q, data.v as BankVote)
-			ctx.vote?.(data.q, data.v as BankVote)
-			return snap.phase === 'end' ? setHtml('full', endHtml(snap)) : renderControls(snap)
-		}
 		if (data.ui === 'changeTeam') return ctx.changeTeam?.()
 		if (data.ui === 'switchTeam') return ctx.changeTeam?.(Number(data.team))
 		if (data.ui === 'step') {
@@ -1867,7 +1852,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		}
 		if (data.ui === 'endGameYes' || data.ui === 'homeYes') {
 			confirming = null
-			// Ends the game first, so its votes are counted, then closes the room
+			// Ends the game first, so what it showed is counted, then closes the room
 			host.backToLobby()
 			return ctx.closeRoom?.(data.ui === 'endGameYes' ? 'lobby' : 'home')
 		}
@@ -1974,6 +1959,7 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			// A new visit to the lobby (after a game) starts again from the game's settings
 			if (s.phase !== 'lobby') lobbyStep = 'start'
 			setHtml('full', s.phase === 'lobby' ? lobbyHtml(s) : endHtml(s))
+			souvenir.update(s)
 			// Arriving in the lobby (a new room, or back from a game) with nothing focused yet
 			if (s.phase === 'lobby' && (!document.activeElement || document.activeElement === document.body)) focusLobbyStep()
 			lastHtml.delete('controls')

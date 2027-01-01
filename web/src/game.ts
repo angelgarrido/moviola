@@ -24,15 +24,16 @@ import {
 	yearHintsOf,
 } from './lightning'
 import { AVATARS, freshAvatar, funnyName, TEAM_COLORS } from './names'
+import { firstDesign, nextDesign } from './posters'
 import type {
 	ActorKind,
 	BankEmoji,
-	BankVote,
 	Card,
 	Clue,
 	ClueKind,
 	Command,
 	Fx,
+	Heist,
 	LineItem,
 	LogLine,
 	Options,
@@ -93,10 +94,9 @@ export const LIGHTNING_SHOW_MS = 3000
 export const LIGHTNING_END_MS = 5000
 /** Bank questions in a round of five; the generated ones fill the rest */
 const BANK_PER_ROUND = 2
-const BANK_VOTES: BankVote[] = ['like', 'wrong', 'dislike']
-/** More than a room can have phones: the API refuses counts above it */
-const MAX_VOTERS = 30
-/** The most questions the API takes in one request of votes (`MAX_QUESTIONS` in functions/src/quiz/votes.ts) */
+/** The most names the poster has room for, in letters */
+export const MAX_CAST = 90
+/** The most questions the API takes in one request of counts (`MAX_QUESTIONS` in functions/src/quiz/votes.ts) */
 const VOTES_PER_REQUEST = 20
 /** Fewer questions than this and the round is skipped: early in a game there may be too few films */
 const LIGHTNING_MIN = 3
@@ -135,7 +135,7 @@ export interface Deps {
 	soundtrack?: (film: { id: number; title: string; original?: string; year: number }) => Promise<SoundtrackClip | null>
 	/**
 	 * The film's emoji questions from the question bank (its title, its plot, or both), each with its bank
-	 * id for the results screen's votes; empty or null when it has none. The turn picks one by weight.
+	 * id to count its showing; empty or null when it has none. The turn picks one by weight.
 	 * Without it no turn is an «Emojis» turn.
 	 */
 	emojis?: (film: { id: number }) => Promise<BankEmoji[] | null>
@@ -154,6 +154,8 @@ export interface Deps {
 	bank?: QuestionBank
 	/** The solo player's best score on this screen; without it a solo game keeps no record */
 	soloBest?: { get(): number | null; set(score: number): void }
+	/** Today, as the souvenir poster prints it; without it the poster has no date */
+	today?: () => string
 }
 
 /** The films the bank lists per looked-up kind; the same shape as `ContentFilms` in functions/src/quiz/forGame.ts */
@@ -175,21 +177,21 @@ const MIN_CURIOSITIES = 2
 /**
  * A turn's clue levels as looked up: `quiz`, the right option of a «Quiz» turn, which stays private;
  * `used`, the bank questions and texts it shows, which the game's lightning rounds must not ask again.
- * `review`: the bank content it shows, with its answer, for the results screen's votes; `counted` when
- * the API counted its showing already (a soundtrack track), so the votes don't count it twice.
+ * `review`: the bank content it shows, to count its showing and list it in the results; `counted` when
+ * the API counted it already (a soundtrack track).
  */
 interface Picked {
 	levels: Clue[]
 	quiz?: { answer: number }
 	track?: TrackInfo
 	used?: { ids: string[]; keys: string[] }
-	review?: { id: string; text: string; answer: string; counted?: boolean }[]
+	review?: { id: string; text: string; counted?: boolean }[]
 }
 
 export interface QuestionBank {
 	/** The stored questions about these films, answers included (they only ever reach the screen) */
 	questions(tmdbIds: number[]): Promise<BankQuestion[]>
-	/** A round's anonymous counts, once its summary is over */
+	/** What a game showed, once it is over */
 	votes(counts: BankVoteCounts[]): void
 	/** Bank questions this screen showed lately, so the next games skip them */
 	recent: { has(id: string): boolean; add(id: string): void }
@@ -299,8 +301,12 @@ interface Turn {
 	 * and the drawing so far. The phone's id is the key to its sealed title, so it never goes out.
 	 */
 	act?: { kind: 'draw' | 'mime'; pad: string | null; ratio?: number; strokes: Stroke[] } | null
-	/** The bank content this turn shows, the scores when it started and who answered right or wrong, for the results. Missing in older saves. */
-	bank?: string[]
+	/** The texts from the bank this turn shows when there are several, the scores when it started and who answered right or wrong, for the results. Missing in older saves. */
+	shown?: string[]
+	/** The turn's content came from the bank, which counts its showings itself */
+	fromBank?: boolean
+	/** The team whose steal guessed the film */
+	thief?: number
 	scores?: number[]
 	answers?: Record<number, boolean>
 	/** Every try at placing the card this turn, for the reveal. Missing in older saves. */
@@ -413,6 +419,8 @@ export interface SavedGame {
 	/** Films already seen in this game, for the lightning round; missing in older saves */
 	films?: LightningFilm[]
 	played?: PlayedQuestion[]
+	heist?: Heist
+	cast?: string
 }
 
 /** Checks the whole shape before anything is touched: a half-applied restore would leave the screen broken */
@@ -458,6 +466,10 @@ export class Game {
 	private films: LightningFilm[] = []
 	/** Every question of this game so far, in play order, for the results (`Snapshot.played`) */
 	private played: PlayedQuestion[] = []
+	/** The steal that brought the most points so far, for the souvenir poster */
+	private heist: Heist | undefined
+	/** Who plays, as typed on the last poster: «Jugar otra» is usually the same people */
+	private cast = ''
 	/** The best-known films of each director seen, by TMDB person id, fetched before a lightning round */
 	private directorFilms = new Map<number, string[]>()
 	/**
@@ -479,10 +491,10 @@ export class Game {
 	} | null = null
 	/**
 	 * Everything from the bank shown in this game (lightning questions, a «Quiz» turn's question, curiosities,
-	 * an emoji plot), and each phone's vote on it, cast on the results screen only. `film` is its TMDB id.
-	 * The counts leave once, when the results screen closes (`flushVotes`).
+	 * an emoji plot) or built from TMDB. `film` is its TMDB id. The counts leave once, when the results
+	 * screen closes (`flushShown`).
 	 */
-	private bankShown = new Map<string, { film: number; text: string; answer: string; counted?: boolean; votes: Map<string, BankVote> }>()
+	private bankShown = new Map<string, { film: number; counted?: boolean }>()
 	private blitzId = 0
 	/** Bank questions fetched for this game's films, the films already asked about, and the questions already played */
 	private bankPool: BankQuestion[] = []
@@ -635,6 +647,8 @@ export class Game {
 			frameId: this.frameId,
 			films: this.films,
 			played: this.played,
+			heist: this.heist,
+			cast: this.cast,
 		})
 	}
 
@@ -656,6 +670,8 @@ export class Game {
 		this.frameId = saved.frameId
 		this.films = saved.films ?? []
 		this.played = saved.played ?? []
+		this.heist = saved.heist
+		this.cast = saved.cast ?? ''
 		this.pendingFx = []
 		// A clock started after the reload must not take the id of one the screens still show
 		const clocks = [saved.current?.clock, saved.current?.guest, saved.current?.placeClock]
@@ -716,7 +732,7 @@ export class Game {
 		const s = this.snap
 		if (s.phase !== 'lobby' && s.phase !== 'end') return
 		if (!s.opts.cats.length) return this.fail('Elige al menos una categoría.')
-		this.flushVotes()
+		this.flushShown()
 		this.pool = []
 		this.replays = []
 		this.seen.clear()
@@ -732,6 +748,7 @@ export class Game {
 		this.bankAsked.clear()
 		this.bankUsed.clear()
 		this.played = []
+		this.heist = undefined
 		this.yearHints.clear()
 		this.usedYearHints.clear()
 		this.lightningAsked.clear()
@@ -760,7 +777,7 @@ export class Game {
 
 	/** From the end of a game, or from the middle of one when the screen ends it */
 	backToLobby() {
-		this.flushVotes()
+		this.flushShown()
 		this.current = null
 		this.blitz = null
 		this.gameId++
@@ -779,7 +796,6 @@ export class Game {
 			error: undefined,
 			autoPress: undefined,
 			lightning: undefined,
-			bankReview: undefined,
 		})
 		this.emit()
 	}
@@ -820,6 +836,10 @@ export class Game {
 			// With the game over nobody has the turn, so any team's controller may do what the screen's buttons do
 			if (s.phase !== 'end') return
 			return cmd.a === 'again' ? this.start() : this.backToLobby()
+		}
+		if (cmd.a === 'cast' || cmd.a === 'poster') {
+			if (!s.souvenir) return
+			return cmd.a === 'cast' ? this.setCast(cmd.text) : this.changePoster()
 		}
 		if (s.phase === 'lightning') return cmd.a === 'pick' ? this.pick(teamId, cmd.i) : cmd.a === 'next' ? this.skipLightningWait() : undefined
 		if (s.phase === 'rebound') return cmd.a === 'rebound' ? this.takeRebound(teamId) : undefined
@@ -915,7 +935,7 @@ export class Game {
 			if (this.gameId !== game) return
 			for (const id of picked?.used?.ids ?? []) this.bankUsed.add(id)
 			for (const key of picked?.used?.keys ?? []) this.lightningAsked.add(key)
-			for (const { id, text, answer, counted } of picked?.review ?? []) this.bankShown.set(id, { film: movie.id, text, answer, counted, votes: new Map() })
+			for (const { id, counted } of picked?.review ?? []) this.bankShown.set(id, { film: movie.id, counted })
 			this.films.push(filmFor(movie, detail, [main, ...extra]))
 			if (this.lightningAfter(s.turn)) {
 				this.fetchBank()
@@ -940,7 +960,8 @@ export class Game {
 				ownerPoints: 0,
 				busy: false,
 				log: [],
-				bank: picked?.review?.map((item) => item.id),
+				fromBank: !!picked?.review?.length,
+				shown: picked?.review && picked.review.length > 1 ? picked.review.map((item) => item.text) : undefined,
 				scores: s.teams.map((team) => team.score),
 				answers: {},
 				attempts: [],
@@ -1032,6 +1053,7 @@ export class Game {
 		const actor = s.teams[s.actor]
 		this.fx('correct', actor.id)
 		if (s.kind === 'steal') {
+			turn.thief = actor.id
 			this.award(actor, this.filmValue())
 			this.log(`¡Robo! ${actor.name} la adivina y se queda la película.`, 'good')
 			return this.endQuestion({ team: actor.id, kind: 'stealLine' })
@@ -1661,8 +1683,9 @@ export class Game {
 		s.turn++
 		if (s.turn >= s.opts.rounds * s.teams.length) {
 			Object.assign(s, { phase: 'end', frame: undefined, clue: undefined, reveal: undefined, autoPress: undefined })
-			this.reviewBank()
 			s.played = structuredClone(this.played)
+			const { heist, cast } = this
+			s.souvenir = { design: firstDesign(s.teams, heist, this.deps.random), date: this.deps.today?.() ?? '', cast, ...(heist ? { heist } : {}) }
 			this.current = null
 			this.keepSoloBest()
 			this.fx('end')
@@ -1865,11 +1888,11 @@ export class Game {
 		const { id, index } = blitz
 		blitz.picks = new Map()
 		blitz.askedAt = this.deps.now()
-		const { question, answer } = blitz.questions[index]
+		const { question } = blitz.questions[index]
 		const banked = question.bank
 		if (banked) {
 			const film = this.bankPool.find((q) => q.id === banked)!.film
-			this.bankShown.set(banked, { film, text: question.text, answer: question.options[answer], votes: new Map() })
+			this.bankShown.set(banked, { film })
 			this.bankUsed.add(banked)
 			this.deps.bank?.recent.add(banked)
 		}
@@ -1980,51 +2003,26 @@ export class Game {
 		})
 	}
 
-	/**
-	 * A bank question's film, by its TMDB id, for the results. A question whose answer was the film
-	 * didn't name it while asked; the results do, now that it's over.
-	 */
-	private bankFilm(id: number) {
-		const film = this.films.find((f) => f.id === id)
-		return film && { title: film.title, ...(film.poster ? { poster: film.poster } : {}) }
-	}
-
-	/**
-	 * A phone's vote on anything from the bank played in the game, on the results screen only, so the
-	 * game's pace never waits for votes. One per phone and question; a later one replaces it.
-	 */
-	vote(pad: string, questionId: string, vote: BankVote) {
-		const entry = this.bankShown.get(questionId)
-		if (this.snap.phase !== 'end' || !entry || typeof pad !== 'string' || !BANK_VOTES.includes(vote)) return
-		if (!entry.votes.has(pad) && entry.votes.size >= MAX_VOTERS) return
-		entry.votes.set(pad, vote)
-		this.reviewBank()
+	/** Who played, typed on a phone while the poster shows it: text only, on one line and no longer than it has room for */
+	private setCast(text: unknown) {
+		if (typeof text !== 'string') return
+		this.cast = text.replace(/\s+/g, ' ').trimStart().slice(0, MAX_CAST)
+		this.snap.souvenir!.cast = this.cast
 		this.emit()
 	}
 
-	private countVotes(votes: Map<string, BankVote>) {
-		const count = (vote: BankVote) => [...votes.values()].filter((v) => v === vote).length
-		return { like: count('like'), wrong: count('wrong'), dislike: count('dislike') }
+	private changePoster() {
+		const souvenir = this.snap.souvenir!
+		souvenir.design = nextDesign(souvenir.design, this.snap.teams, souvenir.heist)
+		this.emit()
 	}
 
-	/** The results screen's list: only totals, never which phone voted what */
-	private reviewBank() {
-		const review = [...this.bankShown].map(([id, { film: filmId, text, answer, votes }]) => {
-			const film = this.bankFilm(filmId)
-			return { id, text, answer, ...(film ? { film } : {}), votes: this.countVotes(votes) }
-		})
-		this.snap.bankReview = review.length ? review : undefined
-	}
-
-	/** Once per game, when the results close (or the game is ended early): only counts leave the screen */
-	private flushVotes() {
-		const counts = [...this.bankShown].map(([id, { film, counted, votes }]) => {
-			const { like, wrong, dislike } = this.countVotes(votes)
-			return { id, film, shown: counted ? 0 : 1, likes: like, dislikes: dislike, wrong }
-		})
+	/** Once per game, when the results close (or the game is ended early): what it showed, so the bank can vary it */
+	private flushShown() {
+		const counts = [...this.bankShown].map(([id, { film, counted }]) => ({ id, film, shown: counted ? 0 : 1, likes: 0, dislikes: 0, wrong: 0 }))
 		this.bankShown.clear()
-		this.snap.bankReview = undefined
 		this.snap.played = undefined
+		this.snap.souvenir = undefined
 		for (let from = 0; from < counts.length; from += VOTES_PER_REQUEST) this.deps.bank?.votes(counts.slice(from, from + VOTES_PER_REQUEST))
 	}
 
@@ -2304,7 +2302,7 @@ export class Game {
 			if (kind === 'soundtrack') {
 				const clip = await this.deps.soundtrack!({ id: movie.id, title: movie.title, original: movie.original, year: movie.year })
 				if (!clip) return null
-				const review = clip.question ? [{ id: clip.question, text: `Banda sonora${clip.composer ? ` (${clip.composer})` : ''}`, answer: movie.title, counted: true }] : []
+				const review = clip.question ? [{ id: clip.question, text: `Banda sonora${clip.composer ? ` (${clip.composer})` : ''}`, counted: true }] : []
 				return { levels: soundtrackClue(clip, detail, movie), review, ...(clip.track ? { track: clip.track } : {}) }
 			}
 			if (kind === 'emoji') {
@@ -2312,7 +2310,7 @@ export class Game {
 				const fit = (Array.isArray(found) ? found : []).filter((e) => typeof e?.emojis === 'string' && (e.variant === 'title' || e.variant === 'plot'))
 				// One of the film's variants by weight (its votes), as every bank question is drawn
 				const [plot] = pickBank(fit, 1, () => false, this.deps.random)
-				return plot ? { levels: emojiClue(plot.emojis, plot.variant, detail), review: [{ id: plot.id, text: plot.emojis, answer: movie.title }] } : null
+				return plot ? { levels: emojiClue(plot.emojis, plot.variant, detail), review: [{ id: plot.id, text: plot.emojis }] } : null
 			}
 			const found = await this.deps.turnQuestions!({ id: movie.id })
 			return kind === 'quiz' ? this.quizLevels(movie, found?.quiz) : this.curiosityLevels(movie, detail, found?.curiosities)
@@ -2334,7 +2332,7 @@ export class Game {
 			if (!built || built.keys.some((key) => this.lightningAsked.has(key))) continue
 			const { question } = built
 			const clue: Clue = { kind: 'quiz', film: question.film ?? { title: movie.title }, text: maskYear(question.text, movie.year), options: question.options }
-			const review = [{ id: q.id, text: clue.text, answer: question.options[built.answer] }]
+			const review = [{ id: q.id, text: clue.text }]
 			return { levels: [clue], quiz: { answer: built.answer }, used: { ids: [q.id], keys: built.keys }, review }
 		}
 		return null
@@ -2353,7 +2351,7 @@ export class Game {
 				movie,
 			),
 			used: { ids: chosen.map((c) => c.id), keys: chosen.map(keyOf) },
-			review: chosen.map((c) => ({ id: c.id, text: c.text, answer: movie.title })),
+			review: chosen.map((c) => ({ id: c.id, text: c.text })),
 		}
 	}
 
@@ -2429,18 +2427,25 @@ export class Game {
 			return ok !== null || points ? [{ team: team.id, ok, points }] : []
 		})
 		const name = CLUE_KINDS.find((k) => k.id === kind)?.name ?? kind
-		const votes = turn.bank?.length ? turn.bank : [this.tmdbFeedback(kind, movie.id, name, film)]
-		this.played.push({ round: 'turn', kind: name, text: quiz ? quiz.text : '¿Qué película es?', answer: quiz && turn.quiz ? `${quiz.options[turn.quiz.answer]} · ${film}` : film, results, votes })
+		const points = turn.thief !== undefined && turn.scores ? s.teams[turn.thief].score - turn.scores[turn.thief] : 0
+		if (turn.thief !== undefined && points > (this.heist?.points ?? 0)) this.heist = { thief: turn.thief, from: s.owner, title: movie.title, points }
+		if (!turn.fromBank) this.countTmdb(kind, movie.id)
+		this.played.push({
+			round: 'turn',
+			kind: name,
+			text: quiz ? quiz.text : '¿Qué película es?',
+			answer: quiz && turn.quiz ? `${quiz.options[turn.quiz.answer]} · ${film}` : film,
+			results,
+			...(turn.shown ? { shown: turn.shown } : {}),
+		})
 	}
 
 	/**
-	 * What the game built from TMDB, to vote on at the end like the bank's content: one id per kind and
-	 * film (`tmdb-<kind>-<film>`), which the API keeps as its own feedback row. Film 0: about no one film.
+	 * Counts a showing of what the game built from TMDB, like the bank's content: one id per kind and film
+	 * (`tmdb-<kind>-<film>`), which the API keeps as its own feedback row. Film 0: about no one film.
 	 */
-	private tmdbFeedback(kind: string, film: number, text: string, answer: string) {
-		const id = `tmdb-${kind}-${film}`
-		if (!this.bankShown.has(id)) this.bankShown.set(id, { film, text, answer, votes: new Map() })
-		return id
+	private countTmdb(kind: string, film: number) {
+		this.bankShown.set(`tmdb-${kind}-${film}`, { film })
 	}
 
 	/** A lightning question for the results, once judged: every team, right, wrong or without an answer */
@@ -2449,11 +2454,11 @@ export class Game {
 		const picks = this.snap.lightning!.reveal!.picks ?? []
 		const text = question.quote ? `${question.text} «${question.quote.line}»` : question.text
 		const results = picks.map((pick, team) => ({ team, ok: pick === null ? null : pick === answer, points: pick === answer ? POINTS.lightning : 0 }))
-		// A generated question is about the film it names, if one: the votes say which kinds are too hard
+		// A generated question is about the film it names, if one
 		const title = built.film ?? question.film?.title
 		const film = this.films.find((f) => f.title === title)?.id ?? 0
-		const votes = question.bank ? [question.bank] : [this.tmdbFeedback(`blitz_${question.kind}`, film, question.text, question.options[answer])]
-		this.played.push({ round: 'lightning', kind: 'Ronda relámpago', text, answer: question.options[answer], results, votes })
+		if (!question.bank) this.countTmdb(`blitz_${question.kind}`, film)
+		this.played.push({ round: 'lightning', kind: 'Ronda relámpago', text, answer: question.options[answer], results })
 	}
 
 	/** An answer judged, for the TV's check or cross: the team, and the points it earned with it */

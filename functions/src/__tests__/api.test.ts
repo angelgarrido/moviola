@@ -9,6 +9,7 @@ vi.mock('sst', () => ({
 		SecretHostCode: { value: 'la casa de la moviola' },
 		SecretAdminKey: { value: 'llave-de-admin-de-prueba-larga' },
 		Data: { name: 'tabla-de-prueba' },
+		PosterMail: { sender: 'example.com' },
 	},
 }))
 // The bank in memory: what the soundtrack route keeps stays between the tests of one file
@@ -17,6 +18,17 @@ vi.mock('../quiz/dynamoStore', async () => {
 	const store = memoryStore()
 	return { dynamoStore: () => store, adminStore: () => memoryAdminStore(store) }
 })
+
+const souvenirMock = vi.hoisted(() => ({ messages: [] as { id: string; text: string; createdAt: string }[], send: vi.fn(async (_email: unknown) => {}) }))
+vi.mock('../souvenirStore', () => ({
+	souvenirStore: () => ({
+		addMessage: async (message: (typeof souvenirMock.messages)[number]) => void souvenirMock.messages.push(message),
+		messages: async () => souvenirMock.messages,
+		take: async () => true,
+		addMerchAddress: async () => {},
+	}),
+	posterSender: () => souvenirMock.send,
+}))
 
 // The bank is tested on its own (quiz/__tests__); here only who may reach it and what it is given
 const bankMock = vi.hoisted(() => ({
@@ -461,5 +473,34 @@ describe('admin login throttling', () => {
 		expect((await login(bad)).status).toBe(429)
 		vi.setSystemTime((start + 900) * 1000)
 		expect((await login(good)).status).toBe(200)
+	})
+})
+
+describe('what the players send from the results screen', () => {
+	const email = { email: 'ana@example.com', image: Buffer.from([0xff, 0xd8, 0xff]).toString('base64') }
+
+	it.each(['/feedback', '/poster-email'])('%s needs a room token, and an admin one is none', async (path) => {
+		expect((await call('POST', path, { body: { text: 'hola', ...email } })).status).toBe(401)
+		const admin = (await call('POST', '/admin/login', { body: { code: 'la casa de la moviola', key: 'llave-de-admin-de-prueba-larga' } })).data.token
+		expect(admin).toEqual(expect.any(String))
+		expect((await call('POST', path, { body: { text: 'hola', ...email }, token: admin })).status).toBe(401)
+		expect(souvenirMock.messages).toEqual([])
+		expect(souvenirMock.send).not.toHaveBeenCalled()
+	})
+
+	it('only the admin page reads the messages', async () => {
+		expect((await call('POST', '/feedback', { body: { text: '¡Otra!' }, token: await padToken() })).status).toBe(200)
+		expect((await call('GET', '/admin/messages', { token: await hostToken() })).status).toBe(401)
+		const admin = (await call('POST', '/admin/login', { body: { code: 'la casa de la moviola', key: 'llave-de-admin-de-prueba-larga' } })).data.token
+		expect((await call('GET', '/admin/messages', { token: admin })).data.messages).toEqual([{ id: expect.any(String), text: '¡Otra!', createdAt: new Date(NOW_MS).toISOString() }])
+	})
+
+	it('an email that fails says so without the address in the answer or the log', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		souvenirMock.send.mockRejectedValueOnce(new Error('Email address is not verified: ana@example.com'))
+		const { status, data } = await call('POST', '/poster-email', { body: email, token: await padToken() })
+		expect(status).toBe(502)
+		expect(JSON.stringify([data, log.mock.calls])).not.toContain('ana@example.com')
+		log.mockRestore()
 	})
 })

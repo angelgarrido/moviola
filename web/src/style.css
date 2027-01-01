@@ -38,8 +38,8 @@ footer { font-size: 12px; color: var(--muted); text-align: center; padding: 8px 
 	-webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 24px 60px -32px #000; }
 label { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-input[type="text"], input[type="password"], input:not([type]), select { font: inherit; color: var(--text); background: var(--solid); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
-input:focus, select:focus { outline: 0; border-color: var(--team); box-shadow: 0 0 0 3px color-mix(in srgb, var(--team) 30%, transparent); }
+input[type="text"], input[type="password"], input[type="email"], input:not([type]), select, textarea { font: inherit; color: var(--text); background: var(--solid); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
+input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--team); box-shadow: 0 0 0 3px color-mix(in srgb, var(--team) 30%, transparent); }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--amber); }
 button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 13px 16px; cursor: pointer; color: var(--text); background: rgba(255, 255, 255, .04); border: 1px solid var(--line);
 	transition: transform .12s, filter .12s, border-color .15s, background .15s; }
@@ -158,6 +158,21 @@ button.pick[aria-pressed="true"]::before { content: "✓ "; }
 /* On a phone in the lobby the other teams are buttons to switch to */
 button.seat.switch { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 button.seat.switch small { display: block; color: var(--muted); font-weight: 400; }
+/* The results screen: the night's poster, and beside it on a wide screen how everyone did */
+.end-night, .end-side, .souvenir, .share, .message-box { display: flex; flex-direction: column; gap: 12px; }
+.end-night { gap: 20px; }
+.poster > svg { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 24px 60px -24px #000; }
+.souvenir-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.souvenir-actions button { flex: 1 1 auto; }
+.souvenir p:empty, .message-box p:empty { display: none; }
+.share { border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+textarea { display: block; resize: vertical; }
+@media (min-width: 900px) {
+	.end-night { flex-direction: row; align-items: flex-start; }
+	/* The whole poster fits under the title, whatever the screen's height */
+	.souvenir { flex: 0 0 auto; width: min(46%, 47vh); }
+	.end-side { flex: 1 1 0; min-width: 0; }
+}
 /* The end of the game on a phone: play again within reach of the thumb */
 .end-actions { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
 .seat:nth-child(2n) .token { animation-delay: -1.1s; } .seat:nth-child(3n) .token { animation-delay: -2s; }
@@ -844,7 +859,6 @@ button.weight.off .weight-state { background: var(--line); color: var(--muted); 
 .played-result.ok { color: var(--ok); }
 .played-result.ko { color: var(--red); }
 .played-result.none { color: var(--muted); }
-.played-list button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 .blitz-picks { display: grid; grid-template-columns: 1fr; gap: 10px; }
 button.blitz-pick { text-align: left; padding: 16px; font-size: 18px; border-radius: 14px; background: var(--solid); border: 1px solid var(--line); color: var(--text); }
 button.blitz-pick b { font-family: var(--display); color: var(--amber); font-size: 24px; margin-right: 10px; }

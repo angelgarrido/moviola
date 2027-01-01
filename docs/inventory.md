@@ -47,9 +47,10 @@ Last reviewed: 2026-12-26.
 Resources for each stage:
 
 - **`Web`** (`sst.aws.StaticSite`): S3 and CloudFront, serving `web/dist`.
-- **`Api`** (`sst.aws.Function`): a Lambda with a Function URL. CORS allows the stage domain and `http://localhost:5173`. Linked to `Data` and `QuizCollectQueue` for the question bank's routes (`POST /quiz/questions`, `POST /quiz/content-films`, `POST /quiz/votes`).
+- **`Api`** (`sst.aws.Function`): a Lambda with a Function URL. CORS allows the stage domain and `http://localhost:5173`. Linked to `Data` and `QuizCollectQueue` for the question bank's routes (`POST /quiz/questions`, `POST /quiz/content-films`, `POST /quiz/votes`) and the results screen's messages, and to `PosterMail`.
+- **`PosterMail`** (`sst.aws.Email`, `infra/mail.ts`): the SES identity of the stage's domain, with its DKIM and DMARC records in Route 53. Sends the poster from `poster@<domain>`. In SES's sandbox until AWS grants production access ([0018](adr/0018-poster-email-through-ses.md)).
 - **`Realtime`** (`sst.aws.Realtime`): IoT Core with a custom authorizer (`functions/src/authorizer.ts`). Topics live under `moviola/<stage>`.
-- **`Data`** (`sst.aws.Dynamo`, `infra/data.ts`): the question bank's one table (`pk`/`sk`, on demand, TTL on `expiresAt`). Key layout in `functions/src/quiz/dynamoStore.ts`.
+- **`Data`** (`sst.aws.Dynamo`, `infra/data.ts`): the app's one table (`pk`/`sk`, on demand, TTL on `expiresAt`). Key layout in `functions/src/quiz/dynamoStore.ts` for the question bank, and in `functions/src/souvenirStore.ts` for the players' messages (`message`), the addresses that asked for merchandise (`merch`) and each room's allowance (`allowance`).
 - **`QuizCollectQueue`** and **`QuizWriteQueue`** (`sst.aws.Queue`, `infra/quiz.ts`), each with a dead-letter queue (`QuizCollectDLQ`, `QuizWriteDLQ`, three tries) and a worker (`functions/src/quiz/workers.ts`: `collect`, 14 min, and `write`, 10 min; one message at a time, at most two at once).
 - **`QuizNightly`** (`sst.aws.CronV2`): 04:00 Madrid, puts films that waited for the daily cap back in the collect queue.
 - **`QuizWeeklySeed`** (`sst.aws.CronV2`): Mondays 03:00 UTC, builds the seed lists again from TMDB and queues only the entities the bank has never run, at most the daily cap. Linked to `Data`, `QuizCollectQueue` and `SecretTmdbToken`.

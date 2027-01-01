@@ -30,6 +30,7 @@ label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
 .list, .detail, .feedback { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; overflow-x: auto; }
 .detail { position: sticky; top: 12px; }
 .feedback:empty { display: none; }
+.messages article { padding: 8px 0; border-bottom: 1px solid var(--line); white-space: pre-wrap; }
 .below { margin-top: 16px; display: grid; gap: 8px; justify-items: start; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }

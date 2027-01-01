@@ -1,5 +1,6 @@
 // API mínima detrás de una Function URL: crear sala, unirse y proxy de TMDB.
-// Also the question bank's two routes for the screen: questions for the lightning round, and votes.
+// Also the question bank's two routes for the screen: questions for the lightning round, and how often
+// each was shown. And what the players send from the results screen (souvenir.ts).
 // La clave de TMDB nunca sale de aquí; el proxy solo acepta las rutas que usa el juego
 // y exige un token de sala válido.
 // Creating a room needs the host code, and each role's token only reaches what `access.ts` allows.
@@ -16,6 +17,8 @@ import { bankQuestions, bankVotes, contentFilms } from './quiz/bankRoute.js'
 import { adminStore, dynamoStore } from './quiz/dynamoStore.js'
 import type { BankStore } from './quiz/store.js'
 import { parseVotes } from './quiz/votes.js'
+import { emailPoster, leaveMessage, type SendPoster, type SouvenirStore } from './souvenir.js'
+import { posterSender, souvenirStore } from './souvenirStore.js'
 import { inviteFor, isRoomCode, isValidInvite, newRoomCode, type Role, signToken, verifyToken } from './token.js'
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60
@@ -37,6 +40,13 @@ const bank: Pick<BankStore, 'questions' | 'putQuestion' | 'addVotes'> = {
 
 let admin: AdminStore | null = null
 const openAdmin = () => (admin ??= adminStore(Resource.Data.name))
+
+let souvenirs: SouvenirStore | null = null
+const openSouvenirs = () => (souvenirs ??= souvenirStore(Resource.Data.name))
+let posterMail: SendPoster | null = null
+const openPosterMail = () => (posterMail ??= posterSender(Resource.PosterMail.sender))
+/** Messages the admin page shows */
+const MAX_LISTED_MESSAGES = 200
 
 /** A question's key in an admin path: `<kind>:<id>` and the question's id, as the pipeline makes them */
 const ADMIN_QUESTION = /^admin\/questions\/([a-z]+:[A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})(?:\/(status|play))?$/
@@ -157,8 +167,8 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 		return json(200, { films })
 	}
 
-	// The phones' votes on the round's bank questions, counted by the screen: phones never call the API
-	// with them, so the votes stay anonymous and one phone can't stuff the counts
+	// How often the game's content was shown, counted by the screen. The body also takes the votes the
+	// results screen used to ask for, which the bank's weights still read.
 	if (method === 'POST' && path === 'quiz/votes') {
 		const claims = bearer(event)
 		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
@@ -184,8 +194,29 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
 			report({ outcome: 'error', error: error instanceof Error ? error.message : String(error) })
 			return null
 		})
-		// `question`: the bank id of the track, so the screen can send the players' votes on the turn
+		// `question`: the bank id of the track, so the screen can list it among what the game showed
 		return json(200, { track: found?.track ?? null, question: found?.question ?? null }, { 'cache-control': 'private, max-age=3600' })
+	}
+
+	// From the results screen, any device of the room: a message for us, or the poster to an email address
+	if (method === 'POST' && (path === 'feedback' || path === 'poster-email')) {
+		const claims = bearer(event)
+		if (!claims) return json(401, { error: 'Falta un token de sala válido' })
+		const input = bodyOf(event.body)
+		const now = new Date()
+		if (path === 'feedback') {
+			const result = await leaveMessage(openSouvenirs(), claims.room, input, { id: randomUUID(), now })
+			return json(result.status, result.body)
+		}
+		try {
+			const result = await emailPoster(openSouvenirs(), openPosterMail(), claims.room, input, now)
+			logLine({ route: 'poster-email', outcome: result.status })
+			return json(result.status, result.body)
+		} catch (error) {
+			// Only the error's name: SES's message can carry the address
+			logLine({ route: 'poster-email', outcome: 'error', error: error instanceof Error ? error.name : 'unknown' })
+			return json(502, { error: 'No hemos podido enviar el correo. Guardad el póster y compartidlo desde el móvil.' })
+		}
 	}
 
 	if (path === 'admin' || path.startsWith('admin/')) return adminRoute(method, path, event)
@@ -229,6 +260,7 @@ async function adminRoute(method: string, path: string, event: APIGatewayProxyEv
 		if (!filter) return json(400, { error: 'Filtro no válido' })
 		return json(200, { rows: sortFeedback(await openAdmin().feedback(), filter.sort) })
 	}
+	if (method === 'GET' && path === 'admin/messages') return json(200, { messages: await openSouvenirs().messages(MAX_LISTED_MESSAGES) })
 	// The path arrives percent-encoded when the client encodes the `:` of `film:603`
 	let decoded = ''
 	try {

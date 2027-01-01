@@ -54,7 +54,7 @@ export const joinRoom = (room: string, invite: string): Promise<Session> =>
 export const fetchInvite = (session: Session): Promise<string> =>
 	DEMO ? Promise.resolve(demoInvite(demoRandom)) : post<{ invite: string }>(`rooms/${encodeURIComponent(session.room)}/invite`, {}, session.token).then((data) => data.invite)
 
-/** Demo mode: made-up bank questions per film, so the lightning round and the votes can be tried without a server */
+/** Demo mode: made-up bank questions per film, so the lightning round can be tried without a server */
 const demoBank = (films: number[]): BankQuestion[] =>
 	films.flatMap((film) => [
 		{
@@ -149,9 +149,16 @@ export const fetchTurnQuestions = (session: Session, film: number): Promise<{ qu
 				curiosities: Array.isArray(data.curiosities) ? data.curiosities : [],
 			}))
 
-/** A lightning round's vote counts, anonymous; demo mode only shows them in the console */
+/** A message from the results screen; demo mode only shows it in the console */
+export const sendMessage = (session: Session, text: string): Promise<void> => (DEMO ? Promise.resolve(console.info('Mensaje', text)) : post('feedback', { text }, session.token).then(() => undefined))
+
+/** The poster (a JPEG in base64) to an email address; demo mode sends nothing and only says so in the console */
+export const emailPoster = (session: Session, email: string, image: string, merch: boolean): Promise<void> =>
+	DEMO ? Promise.resolve(console.info('Póster por correo', { email, merch, letters: image.length })) : post('poster-email', { email, image, merch }, session.token).then(() => undefined)
+
+/** How often a game showed each thing; demo mode only says it in the console */
 export const sendBankVotes = (session: Session, votes: BankVoteCounts[]): Promise<void> =>
-	DEMO ? Promise.resolve(console.info('Votos del banco', votes)) : post('quiz/votes', { votes }, session.token).then(() => undefined)
+	DEMO ? Promise.resolve(console.info('Contenido mostrado', votes)) : post('quiz/votes', { votes }, session.token).then(() => undefined)
 
 export function makeTmdb(token: string): Tmdb {
 	if (DEMO) return demoTmdb

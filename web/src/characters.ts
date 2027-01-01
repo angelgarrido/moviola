@@ -234,10 +234,15 @@ function traits(kind: Character, color: string): { body: string; behind?: string
 
 export const isCharacter = (value: string): value is Character => (CHARACTERS as readonly string[]).includes(value)
 
+/** A character's drawing without its <svg> wrapper, in the 64×68 box that starts at y = -6, to place it inside another drawing */
+export function characterArt(kind: string, color: string, mood: Mood = 'calm'): string {
+	const face = FACES[mood]
+	const { body, behind = '', front = '' } = traits(isCharacter(kind) ? kind : 'robot', color)
+	return `${behind}<path d="${body}" fill="${color}"/><path d="M12 60V47h40v13z" fill="#000" opacity=".14"/>${front}${eyes(face.eyes, face.look)}${brows(face.brows)}${MOUTHS[face.mouth]}${(face.extras ?? []).map((e) => EXTRAS[e]).join('')}`
+}
+
 /** SVG de un personaje con el color y la expresión dados */
 export function characterSvg(kind: string, color: string, mood: Mood = 'calm'): string {
 	const character: Character = isCharacter(kind) ? kind : 'robot'
-	const face = FACES[mood]
-	const { body, behind = '', front = '' } = traits(character, color)
-	return `<svg class="chr mood-${mood}" viewBox="0 -6 64 68" role="img" aria-label="${character}"><g class="chr-body">${behind}<path d="${body}" fill="${color}"/><path d="M12 60V47h40v13z" fill="#000" opacity=".14"/>${front}${eyes(face.eyes, face.look)}${brows(face.brows)}${MOUTHS[face.mouth]}${(face.extras ?? []).map((e) => EXTRAS[e]).join('')}</g></svg>`
+	return `<svg class="chr mood-${mood}" viewBox="0 -6 64 68" role="img" aria-label="${character}"><g class="chr-body">${characterArt(character, color, mood)}</g></svg>`
 }
