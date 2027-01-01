@@ -7,7 +7,7 @@ import type { Scene, View } from './kit'
 import './scenes.css'
 
 const PER_FILE = 20
-const FILES: (() => Promise<{ scenes: Record<number, Scene> }>)[] = [() => import('./drawings/scenes-001-020'), () => import('./drawings/scenes-021-040')]
+const FILES: (() => Promise<{ scenes: Record<number, Scene> }>)[] = [() => import('./drawings/scenes-001-020'), () => import('./drawings/scenes-021-040'), () => import('./drawings/scenes-041-060')]
 const MOVE_MS = 750
 
 type SceneClue = Extract<Clue, { kind: 'scene' }>

@@ -60,6 +60,30 @@ export const SCENE_CARDS: SceneCard[] = [
 	card(38, 680, 'La mujer del jefe quiere bailar, y quiere el trofeo.'),
 	card(39, 238, 'Te hará una oferta que no podrás rechazar. El gato, tampoco.'),
 	card(40, 274, 'Un doctor muy educado, detrás del cristal. No lo invites a cenar.'),
+	// Terminator 2: El juicio final · Alien, el octavo pasajero · Regreso al futuro · Los cazafantasmas · Gremlins
+	card(41, 280, 'Prometió que volvería, pero de la fondue no vuelve nadie.'),
+	card(42, 348, 'La cena iba bien hasta que los espaguetis salieron solos.'),
+	card(43, 105, 'El rayo cae a las diez y cuatro. La multa ya ha caído.'),
+	card(44, 620, 'Pensó en algo inofensivo, y salió una golosina gigante.'),
+	card(45, 927, 'Nada de darles de comer después de medianoche. Y ya es y cinco.'),
+	// Los Goonies · Karate Kid · Rocky · Dirty Dancing · Fiebre del sábado noche
+	card(46, 9340, 'El mapa del desván era bueno: el barco pirata sigue ahí.'),
+	card(47, 1885, 'Dar cera, pulir cera... y ahora, a la pata coja.'),
+	card(48, 1366, 'Entrena subiendo las escaleras. Las mecánicas estaban al lado.'),
+	card(49, 88, 'A la niña no la arrincona nadie: mira hasta dónde la suben.'),
+	card(50, 11009, 'Traje blanco, dedo al techo y la pista recién encerada.'),
+	// Flashdance · Pretty Woman · Love Actually · Solo en casa · Eduardo Manostijeras
+	card(51, 535, 'De día suelda y luego baila. La ducha va incluida.'),
+	card(52, 114, 'Viene con flores y limusina, y le dan miedo las alturas.'),
+	card(53, 508, 'Se declara en la puerta, con carteles. Ha cogido el de la pizza.'),
+	card(54, 771, 'La familia se ha ido de viaje y a él le escuece la colonia de papá.'),
+	card(55, 162, 'No le des la mano. Para el jardín, en cambio, es el mejor.'),
+	// Pesadilla antes de Navidad · Crepúsculo · El resplandor · El exorcista · It
+	card(56, 9479, 'El rey de las calabazas quiere repartir regalos. Trae calcetines.'),
+	card(57, 8966, 'Al sol no se quema: brilla. El lobo no lo ve tan claro.'),
+	card(58, 694, 'Un hotel vacío todo el invierno, y faltan dos para el parchís.'),
+	card(59, 9552, 'La niña no se encuentra bien. El puré de guisantes, tampoco.'),
+	card(60, 346364, 'En esta alcantarilla regalan globos. Tú no cojas ninguno.'),
 ]
 
 /** The scenes by their film, as the engine asks for them (`Deps.scenes`) */
