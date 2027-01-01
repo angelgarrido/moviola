@@ -2,7 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Moviola
+## Robaplanos
+
+The game was called Moviola until January 2027. **Internal names keep `moviola` on purpose:** the SST app name (renaming it makes SST create a new app, without the question bank or the secrets), the topic prefix, the deploy role, the AWS profile, the browsers' storage keys (`moviolaOptions`…), the packages and the repository. Don't "fix" them. «La moviola» is still the in-game hint.
 
 Party game where you guess the movie from a single frame. A small SST app: `web/` (Vite + TypeScript, no framework), `functions/` (API, IoT authorizer and the question bank's workers) and `infra/` (the resources, one file per concern; `sst.config.ts` keeps only the app settings). The rules are in `docs/user/rules.md`, setup and deployment in `docs/dev/quickstart.md`, how the product behaves in `docs/product/`, the design decisions in `docs/adr/` and the open items in `docs/next-steps.md`. `README.md` is the short player-facing front page.
 

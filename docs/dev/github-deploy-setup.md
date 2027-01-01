@@ -1,6 +1,6 @@
 # Setting up deploys from GitHub Actions
 
-One-time setup so that GitHub Actions can deploy an SST app to AWS without storing AWS keys: `dev` on every merge to `main`, `prod` on a `v*` tag. Written for Moviola and reusable for any of our SST repos (La Gira): change the variables in step 0 and copy `.github/workflows/deploy.yml`.
+One-time setup so that GitHub Actions can deploy an SST app to AWS without storing AWS keys: `dev` on every merge to `main`, `prod` on a `v*` tag. Written for Robaplanos and reusable for any of our SST repos (La Gira): change the variables in step 0 and copy `.github/workflows/deploy.yml`.
 
 How it fits together:
 
@@ -98,7 +98,7 @@ Optional: to approve each `prod` deploy by hand, add yourself as a required revi
 
 ## 4. The workflow
 
-Copy `.github/workflows/deploy.yml` from Moviola. It must:
+Copy `.github/workflows/deploy.yml` from Robaplanos. It must:
 
 - run on `push` to `main` and to `v*` tags, and pick the environment and stage from the ref;
 - ask for `id-token: write` only in the deploy job;

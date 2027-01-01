@@ -1,12 +1,12 @@
 # Next steps
 
-Where Moviola goes from here, in the order it makes sense to do it. Work is tracked in GitHub issues (see `docs/inventory.md`); this document gives the order and the reasons, and lists what has no issue yet. When a step is done or the order changes, update it in the same change.
+Where Robaplanos goes from here, in the order it makes sense to do it. Work is tracked in GitHub issues (see `docs/inventory.md`); this document gives the order and the reasons, and lists what has no issue yet. When a step is done or the order changes, update it in the same change.
 
 Last reviewed: 2026-12-27.
 
 ## Where we are
 
-- **Live on two stages**, deployed from GitHub Actions (#3): `dev.moviola.agp.cat` on every merge to `main`, `prod` (`moviola.agp.cat`) on a `v*` tag. `prod` runs v1.0.1.
+- **Live on two stages**, deployed from GitHub Actions (#3): `dev.robaplanos.agp.cat` on every merge to `main`, `prod` (`robaplanos.agp.cat`) on a `v*` tag. `prod` runs v1.0.1.
 - **On `dev`, not yet on `prod` and not yet played with a real TV and phones:**
   - «Siguiente turno» and «¡Acción!» press themselves after 3 s unless a team asks to wait (#82);
   - a team's phone fits one screen, with an «i» button for the details (#83);
@@ -50,7 +50,7 @@ The four quiz clues (hidden poster, cast, characters, synopsis) use data TMDB al
 
 ## 4. Decisions before publishing or charging
 
-- **The name.** MOVIOLA is a registered trademark in the United States (Filmtools Inc., class 41). Fine as a working name and for private use; it needs a decision before going public. The brand book lists alternatives.
+- **The name.** The game is called Robaplanos since January 2027; it was Moviola, a registered trademark in the United States (Filmtools Inc., class 41). Still open: nobody has searched the trademark registers for Robaplanos (OEPM, EUIPO and USPTO; classes 9, 28 and 41, plus 16 and 21 for posters and mugs). Do it before selling anything.
 - **TMDB terms.** The free API is for non-commercial use. A commercial plan is around 149 USD a month according to TMDB's forum; there is no official published price.
 - **Language.** The game speaks to «vosotros», for Spain. Other countries would need a review.
 

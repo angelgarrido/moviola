@@ -5,7 +5,7 @@
 
 ## Context
 
-Moviola and La Gira copy the same pieces: the real-time channel, room tokens and topics, the characters and the QR. Copies drift, and a security fix has to be made twice. Inside each game, the web and the functions also repeat the role type and the topic format.
+Robaplanos and La Gira copy the same pieces: the real-time channel, room tokens and topics, the characters and the QR. Copies drift, and a security fix has to be made twice. Inside each game, the web and the functions also repeat the role type and the topic format.
 
 ## Decision
 

@@ -1,12 +1,12 @@
-# ![Moviola](assets/brand/logo-horizontal.svg)
+# ![Robaplanos](assets/brand/logo-horizontal.svg)
 
 **Un fotograma. 6 minijuegos. Risas por doquier.**
 
-![Los personajes de Moviola](docs/images/personajes.png)
+![Los personajes de Robaplanos](docs/images/personajes.png)
 
-Moviola es el juego de cine para jugar con tus amigos y tu familia delante de la tele. Abrid la web en la tele, usad los móviles como mandos y a jugar.
+Robaplanos es el juego de cine para jugar con tus amigos y tu familia delante de la tele. Abrid la web en la tele, usad los móviles como mandos y a jugar.
 
-**[Jugar](https://moviola.agp.cat)**
+**[Jugar](https://robaplanos.agp.cat)**
 
 ![La sala de espera, con el QR para entrar](docs/images/tele-sala.png)
 

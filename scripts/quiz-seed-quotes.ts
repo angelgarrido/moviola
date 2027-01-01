@@ -15,7 +15,7 @@ import { FILM_SITES } from '../functions/src/quiz/sites'
 import { filmFromTmdb } from '../functions/src/quiz/tmdb'
 
 /** The same bot name the workers use, so sites can find us and block us in their robots.txt */
-const USER_AGENT = 'MoviolaQuizBot/1.0 (+https://moviola.agp.cat)'
+const USER_AGENT = 'RobaplanosQuizBot/1.0 (+https://robaplanos.agp.cat)'
 const TIMEOUT_MS = 15_000
 
 const store = dynamoStore(Resource.Data.name)
