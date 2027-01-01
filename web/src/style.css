@@ -170,7 +170,7 @@ textarea { display: block; resize: vertical; }
 @media (min-width: 900px) {
 	.end-night { flex-direction: row; align-items: flex-start; }
 	/* The whole poster fits under the title, whatever the screen's height */
-	.souvenir { flex: 0 0 auto; width: min(46%, 50vh); }
+	.souvenir { flex: 0 0 auto; width: min(46%, 47vh); }
 	.end-side { flex: 1 1 0; min-width: 0; }
 }
 /* The end of the game on a phone: play again within reach of the thumb */

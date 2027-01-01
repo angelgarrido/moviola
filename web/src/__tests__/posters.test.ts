@@ -42,6 +42,16 @@ describe('the designs', () => {
 		}
 	})
 
+	it('a line of two rows stays above the strip of films in every one', () => {
+		const teams = [team(0, 7, 'Palomiteros Anónimos'), team(1, 7, 'Los Créditos Finales')]
+		for (const design of DESIGN_IDS) {
+			const art = posterSvg({ teams, souvenir: night({ design }) }).split('<rect x="0" y="1070"')[0] // what comes before the strip
+			const rows = [...art.matchAll(/y="([\d.]+)" font-family="'DM Sans'[^>]*>([^<]*)</g)].filter(([, , text]) => text.length > 6)
+			expect(rows.length, design).toBe(2)
+			for (const [, y] of rows) expect(Number(y), design).toBeLessThanOrEqual(1056)
+		}
+	})
+
 	it('no cast leaves no empty line, and an unknown design still draws one', () => {
 		expect(posterSvg({ teams: [team(0, 5)], souvenir: night({ design: 'de-una-version-nueva' }) })).not.toContain('Reparto')
 	})

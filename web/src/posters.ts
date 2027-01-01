@@ -192,7 +192,7 @@ export const DESIGNS = {
 				}).join(' ')
 			return `${backdrop('#e6491d')}${[0, 1, 2, 3].map((k) => stroke(arm((k * Math.PI) / 2), '#fff3df', 5)).join('')}
 			${rivals[0] ? who(rivals[0], 'dizzy', 620, 760, 190, { turn: 38, color: '#fff3df' }) : ''}${who(star, 'shocked', 300, 520, 330, { turn: -24 })}
-			${title(['De entre', 'los sofás'], 500, 44, 860, 176, { fill: INK, anchor: 'middle' })}${tagline(line, 500, 1034, 900, { fill: INK, anchor: 'middle', extra: 'stroke="#e6491d" stroke-width="14" paint-order="stroke" stroke-linejoin="round"' }, 28)}`
+			${title(['De entre', 'los sofás'], 500, 44, 860, 176, { fill: INK, anchor: 'middle' })}${tagline(line, 500, 1012, 900, { fill: INK, anchor: 'middle', extra: 'stroke="#e6491d" stroke-width="14" paint-order="stroke" stroke-linejoin="round"' }, 28)}`
 		},
 	},
 	anatomia: {
@@ -215,7 +215,7 @@ export const DESIGNS = {
 				.join('')
 			return `${backdrop('#f05a28')}${shape('M70 400 L926 372 L950 1052 L48 1076 Z', CREAM)}${pieces}
 			${shape('M44 48 L952 32 L962 330 L30 352 Z', INK)}${title(['Anatomía', 'de una partida'], 500, 60, 820, 168, { fill: CREAM, anchor: 'middle' })}
-			${tagline(line, 500, 1034, 820, { fill: INK, anchor: 'middle' }, 26)}`
+			${tagline(line, 500, 1012, 820, { fill: INK, anchor: 'middle' }, 26)}`
 		},
 	},
 	luna: {
@@ -381,7 +381,7 @@ export const DESIGNS = {
 			return `<defs><clipPath id="resplandor-hole"><path d="M330 560 L420 500 L452 540 L560 480 L600 530 L690 520 L706 700 L672 860 L560 900 L500 870 L400 896 L318 840 L350 700 Z"/></clipPath></defs>
 			${backdrop('#5c1a0e')}${cells}${rect(196, 372, 608, 720, '#efe6d2')}${[0, 1].map((i) => rect(232 + i * 280, 408, 256, 620, 'none', 'stroke="#c9bb9a" stroke-width="10"')).join('')}
 			<g clip-path="url(#resplandor-hole)">${rect(190, 460, 620, 460, '#120503')}${circle(510, 890, 250, '#9fd0ff', 'opacity=".5"')}${who(star, 'evil', 290, 500, 430)}</g>${stroke('M330 560 L420 500 L452 540 L560 480 L600 530 L690 520 L706 700 L672 860 L560 900 L500 870 L400 896 L318 840 L350 700 Z', '#a98d5c', 12)}
-			${rect(0, 40, 1000, 304, '#ffd60a')}${title(['El resplandor', 'del móvil'], 500, 54, 900, 138, { fill: INK, anchor: 'middle' })}${tagline(line, 500, 318, 900, { fill: INK, anchor: 'middle' }, 24)}`
+			${rect(0, 22, 1000, 336, '#ffd60a')}${title(['El resplandor', 'del móvil'], 500, 38, 900, 138, { fill: INK, anchor: 'middle' })}${tagline(line, 500, 306, 900, { fill: INK, anchor: 'middle' }, 24)}`
 		},
 	},
 	atraco: {
