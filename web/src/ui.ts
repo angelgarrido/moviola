@@ -13,6 +13,7 @@ import { type Game, MAX_TEAMS, POINTS, POSTER_MS } from './game'
 import { TapGuard } from './guard'
 import { openGuide } from './guideView'
 import { attentionKey, padStep, stageCard, turnStage, tvLine } from './narrate'
+import { PendingOptions } from './pendingOptions'
 import { phoneStage } from './phoneCard'
 import type { ChannelStatus } from './realtime'
 import { isMuted, playSound, setMuted, unlockSound } from './sound'
@@ -64,6 +65,7 @@ const SKELETON = `
 		<div class="screen-box"><div class="screen closed" id="screen">
 			<div class="img" id="img"></div>
 			<div class="clue" id="clue" hidden></div>
+			<div class="big-line" id="bigLine" hidden></div>
 			<div class="trailer" id="trailer"></div>
 			<div class="curtain left"></div><div class="curtain right"></div>
 			<div class="leader" id="leader" hidden><b id="leaderName"></b><span id="leaderNumber"></span></div>
@@ -567,6 +569,15 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			lastFrame = 0
 		}
 
+		// On the TV, placing the card is its own stage: the screen becomes the placing team's timeline
+		const bigLine = $('bigLine')
+		const bigLineMarkup = ctx.role !== 'pad' && s.phase === 'place' && s.place ? bigLineHtml(s) : ''
+		if (bigLine.dataset.html !== bigLineMarkup) {
+			bigLine.dataset.html = bigLineMarkup
+			bigLine.innerHTML = bigLineMarkup
+		}
+		bigLine.hidden = !bigLineMarkup
+
 		const clue = $('clue')
 		// The lightning round's question takes the clue's place on the screen
 		const clueMarkup = s.phase === 'lightning' && s.lightning ? lightningStageHtml(s) : s.clue ? clueHtml(s.clue) : ''
@@ -788,6 +799,32 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			<div class="row">${actButton(actor.id, 'skip', 'No lo sé', 'ghost')}</div>
 			<div class="strip" data-line="${s.turn}:${s.kind}:${actor.id}" style="--c:${actor.color}">${line}</div>
 			${confirm}`
+	}
+
+	/**
+	 * The placing team's timeline across the whole TV screen, for the room to argue over from the sofa:
+	 * big years, the gap the team is pointing at, and its verdict once placed. The title is public from
+	 * the placement on (`place.title`); the year never shows before the reveal.
+	 */
+	function bigLineHtml(s: Snapshot) {
+		const p = s.place!
+		const actor = s.teams[s.actor]
+		const verdict = p.result ? (p.result.ok ? ' ok' : ' ko') : ''
+		const mark = p.result ? (p.result.ok ? '✓' : '✗') : '?'
+		const cards = p.line.filter((item) => 'card' in item).length
+		const row = p.line
+			.map((item) =>
+				'card' in item
+					? `<div class="big-chip"><b>${item.card.year}</b><small>${esc(item.card.title)}</small></div>`
+					: `<div class="big-gap${item.slot === p.aim ? ` aimed${verdict}` : ''}">${item.slot === p.aim ? `<i>${mark}</i>` : ''}</div>`,
+			)
+			.join('')
+		const what = p.title ? `«${esc(p.title)}»` : 'la película'
+		return `<div class="big-line-in" style="--c:${actor.color};--n:${cards}">
+			<p class="big-line-title">¿Dónde va ${what}?</p>
+			<div class="big-row">${row}</div>
+			<p class="big-line-who">Coloca <b>${esc(actor.name)}</b></p>
+		</div>`
 	}
 
 	/**
@@ -1015,8 +1052,16 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 	 */
 	function setOptions(change: Partial<Options>) {
 		if (ctx.host) return ctx.host.setOptions(change)
-		if (ctx.role === 'pad' && ctx.team != null) ctx.act(ctx.team, { a: 'opts', change })
+		if (ctx.role !== 'pad' || ctx.team == null || !snap) return
+		// The phone shows the change at once and builds the next one on it (see `pendingOptions.ts`)
+		pendingOpts.change(snap.opts, change, performance.now())
+		ctx.act(ctx.team, { a: 'opts', change })
+		setHtml('full', lobbyHtml(snap))
 	}
+
+	const pendingOpts = new PendingOptions()
+	/** The settings as this device should draw them: on a controller, with its own changes still on their way */
+	const lobbyOpts = (s: Snapshot) => (ctx.host ? s.opts : pendingOpts.current(s.opts, performance.now()))
 
 	/** Steps a kind's weight by `delta`, within 1 to `MAX_WEIGHT`; an off kind keeps it for when it comes back */
 	function stepWeight(o: Options, kind: ClueKind, delta: number) {
@@ -1096,9 +1141,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (!ctx.host) {
 			const me = ctx.team != null ? s.teams[ctx.team] : null
 			// A controller names its own team here; `data-keep` stops a repaint from eating the typing
+			// and picks its character: each tap on it brings the next one
 			const naming = me
-				? `<label class="team-name" style="--c:${me.color}">El nombre de vuestro equipo
-				<input class="name" data-keep="1" data-ui="name" data-team="${me.id}" value="${esc(me.name)}" maxlength="28"></label>`
+				? `<div class="team-me" style="--c:${me.color}">
+				<button class="token" data-ui="avatar" data-team="${me.id}" title="Cambiar personaje" aria-label="Cambiar personaje">${chr(me, 'happy')}</button>
+				<label class="team-name">El nombre de vuestro equipo
+				<input class="name" data-keep="1" data-ui="name" data-team="${me.id}" value="${esc(me.name)}" maxlength="28"></label></div>
+				<p class="muted team-me-hint">Tocad el personaje para cambiarlo.</p>`
 				: ''
 			// The other teams are buttons: one tap moves this phone there, for whoever picked the wrong one
 			const others = ctx.changeTeam
@@ -1114,13 +1163,13 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 			if (me && ctx.role === 'pad' && lobbyStep === 'config') {
 				return `<div class="panel pad-config">
 					<div class="config-head"><h2>Editar partida</h2><button class="primary" data-ui="step" data-step="start">Listo</button></div>
-					${optionsHtml(s.opts)}
+					${optionsHtml(lobbyOpts(s))}
 					${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}
 				</div>`
 			}
 			const setup =
 				me && ctx.role === 'pad'
-					? `${summaryHtml(s.opts)}
+					? `${summaryHtml(lobbyOpts(s))}
 				<div class="row play-row">${actButton(me.id, 'start', 'Jugar', 'primary big')}<button class="ghost big" data-ui="step" data-step="config">Editar partida</button></div>
 				${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}`
 					: ''
@@ -1787,19 +1836,22 @@ export function createUi(root: HTMLElement, ctx: UiContext) {
 		if (data.ui === 'steals') return setOptions(data.value === 'off' ? { steal: false } : { steal: true, stealsPerTeam: Number(data.value) })
 		if (data.ui === 'cat') {
 			const index = Number(data.i)
-			const cats = snap.opts.cats.includes(index) ? snap.opts.cats.filter((c) => c !== index) : [...snap.opts.cats, index]
+			const { cats: now } = lobbyOpts(snap)
+			const cats = now.includes(index) ? now.filter((c) => c !== index) : [...now, index]
 			return setOptions({ cats })
 		}
 		if (data.ui === 'weight') {
 			const delta = (event.target as HTMLElement).closest<HTMLElement>('[data-delta]')?.dataset.delta
-			if (delta) stepWeight(snap.opts, data.kind as ClueKind, Number(delta))
-			else toggleWeight(snap.opts, data.kind as ClueKind)
+			if (delta) stepWeight(lobbyOpts(snap), data.kind as ClueKind, Number(delta))
+			else toggleWeight(lobbyOpts(snap), data.kind as ClueKind)
 			return
 		}
 		if (data.ui === 'resetWeights') {
 			keptWeights.clear()
 			return setOptions({ weights: { ...CLUE_WEIGHTS } })
 		}
+		// A controller changes its own team's character; the screen changes any team's below
+		if (data.ui === 'avatar' && !host) return ctx.role === 'pad' && ctx.team != null ? ctx.act(ctx.team, { a: 'avatar' }) : undefined
 		if (!host) return
 		if (data.ui === 'endGame' || data.ui === 'home' || data.ui === 'confirmNo') {
 			const opener = confirming === 'home' ? 'home' : 'endGame'

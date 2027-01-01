@@ -7,6 +7,7 @@ import { CATEGORIES } from './categories'
 import { clone } from './clone'
 import { ACTED_KINDS, buildClue, CLUE_KINDS, CLUE_WEIGHTS, clueWeights, curiosityClue, emojiClue, givesYearAway, maskYear, POSTER_EFFECTS, pickWeighted, soundtrackClue } from './clues'
 import { addBatch, paperRatio, removeStroke } from './drawing'
+import { GUARDED_ACTS, situationKey } from './guard'
 import {
 	type BankCuriosity,
 	type BankQuestion,
@@ -120,6 +121,11 @@ export interface Deps {
 	random: () => number
 	/** Milliseconds from any fixed point, for the timed poster's clock */
 	now: () => number
+	/**
+	 * How long an order that changes the turn or the score (`GUARDED_ACTS`) is refused after the situation
+	 * that offers it changed; see `guard.ts`. The screen sets `GUARD_MS`; without it nothing waits.
+	 */
+	tapGuardMs?: number
 	/** Movies already played on this screen, in this game or earlier ones. A `Set` will do. */
 	played: PlayedMovies
 	onChange: (snapshot: Snapshot) => void
@@ -496,6 +502,9 @@ export class Game {
 	private contentFilmIds: Promise<Record<ListedKind, Set<number>>> | null = null
 	/** Listed films this game found outside the chosen categories, or without what a turn needs */
 	private listedRejected = new Set<number>()
+	/** The buttons' situation last published, and when it changed (see `guard.ts`) */
+	private situation = ''
+	private situationAt = Number.NEGATIVE_INFINITY
 	/** When the drawing last went out, and whether a later change is waiting for its turn (`emitInk`) */
 	private inkSentAt = Number.NEGATIVE_INFINITY
 	private inkWaiting = false
@@ -557,7 +566,15 @@ export class Game {
 	cycleAvatar(id: number) {
 		const team = this.snap.teams[id]
 		if (!team) return
-		team.avatar = AVATARS[(AVATARS.indexOf(team.avatar) + 1) % AVATARS.length]
+		// The next character no other team has: two teams with the same one can't be told apart
+		const taken = new Set(this.snap.teams.filter((other) => other.id !== id).map((other) => other.avatar))
+		const start = AVATARS.indexOf(team.avatar)
+		for (let step = 1; step < AVATARS.length; step++) {
+			const next = AVATARS[(start + step) % AVATARS.length]
+			if (taken.has(next)) continue
+			team.avatar = next
+			break
+		}
 		this.emit()
 	}
 
@@ -781,6 +798,12 @@ export class Game {
 			if (s.phase === 'lobby' && typeof cmd.name === 'string') this.renameTeam(teamId, cmd.name)
 			return
 		}
+		if (cmd.a === 'avatar') {
+			if (s.phase === 'lobby') this.cycleAvatar(teamId)
+			return
+		}
+		// A tap meant for the button that was there a moment ago, from this phone or a teammate's
+		if (GUARDED_ACTS.includes(cmd.a) && this.deps.now() - this.situationAt < (this.deps.tapGuardMs ?? 0)) return
 		if (cmd.a === 'opts' || cmd.a === 'start') {
 			// Any team's controller may set up and start the game, as the screen's own buttons do; only in the lobby
 			if (s.phase !== 'lobby') return
@@ -2450,6 +2473,11 @@ export class Game {
 	}
 
 	private emit() {
+		const situation = situationKey(this.snap)
+		if (situation !== this.situation) {
+			this.situation = situation
+			this.situationAt = this.deps.now()
+		}
 		this.snap.v++
 		if (this.pendingFx.length) this.snap.fx = this.pendingFx
 		this.pendingFx = []
